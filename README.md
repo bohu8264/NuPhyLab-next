@@ -6,6 +6,19 @@
 
 A macOS lighting studio for **NuPhy AIR65 / AIR75 / AIR100 V3, NODE75 / NODE100 (LP / HP), and Kick75 (ANSI)**, with keyboard games, audio-reactive lighting, and Codex / Claude Code task shortcuts and status lights.
 
+### Key Buddy
+
+Key Buddy is a desktop cat in NuPhy Lab for Mac. Press **F** and **J** together and watch its paws land on those keys on a miniature NuPhy KICK75. The keycaps pop up as you type. Move or click your mouse and the cat reaches for its own. It works with a MacBook’s built-in keyboard too.
+
+<p>
+  <img src="./docs/media/key-buddy-typing.png" width="320" alt="The black cat presses F and J with both paws. Both keycaps float above the KICK75.">
+  <img src="./docs/media/key-buddy-mouse.png" width="320" alt="The ginger tabby looks down and rests one paw on the mouse beside its keyboard.">
+</p>
+
+Open **Key Buddy** in the NuPhy Lab sidebar and turn it on. Allow **Input Monitoring** when prompted so the cat can follow your typing in other apps. If you don’t see Key Buddy in the sidebar, add it from **Feature Center**.
+
+Choose from five built-in cats that work offline. To make one with your own cat’s coat and markings, choose **Create my cat**, pick a photo, and click **Generate** to send it to your configured vision-capable AI model.
+
 ### Download
 
 **[Download the latest macOS installer](https://github.com/bohu8264/NuPhyLab-next/releases/latest/download/NuPhyLab-macOS-AppleSilicon.dmg)**
@@ -155,6 +168,19 @@ Enable **Feature Center → Add Drag Convert**, drag files from Finder, press Sh
 ## 中文
 
 为 **NuPhy AIR65 / AIR75 / AIR100 V3、NODE75 / NODE100（LP / HP）和 Kick75（ANSI）** 提供灯光创作、键盘游戏、声音律动，以及 Codex / Claude Code 任务快捷键和状态灯。
+
+### 键盘搭子
+
+键盘搭子是 NuPhy Lab 里的 Mac 桌面小猫。你同时按下 **F** 和 **J**，它就用两只爪子敲面前那把迷你 NuPhy KICK75，对应的键帽会浮起来。你移动或点击鼠标，它也会伸爪去摸自己的鼠标。用 MacBook 自带的键盘也能玩。
+
+<p>
+  <img src="./docs/media/key-buddy-typing.png" width="320" alt="黑猫用两只爪子同时敲下 F 和 J，对应的键帽从迷你 KICK75 上浮起。">
+  <img src="./docs/media/key-buddy-mouse.png" width="320" alt="橘虎斑转向键盘旁的鼠标，一只爪子搭在鼠标上。">
+</p>
+
+在 NuPhy Lab 左侧点开 **键盘搭子**，打开开关。按提示允许 **输入监控** 后，你在其他应用里打字，小猫也会跟着敲。如果侧栏里找不到它，到 **功能中心** 添加即可。
+
+五只内置猫都能离线使用。想换成自家猫的毛色和花纹，可以点 **生成我家的猫**，选一张照片。点击 **生成** 时，照片才会发给你配置的看图模型。
 
 ### 下载
 
