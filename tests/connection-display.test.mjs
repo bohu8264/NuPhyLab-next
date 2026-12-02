@@ -95,6 +95,46 @@ test('F07 read-only attention is not firmware age, and remains more specific tha
   assert.equal(result.devicePrimaryAction,'connect');assert.doesNotMatch(result.workBody.zh,/NuPhyIO|升级|过旧/);
 });
 
+test('only an active read-only USB recovery error explains journal ownership in Studio and Device',()=>{
+  const generic=spec.reasons.readOnly;
+  const makeReadOnly=errorCode=>usb({device:{readOnly:true,errorCode,connection:{status:'attention'}}});
+  for(const [code,zh,en] of [
+    ['BACKUP_DEVICE_MISMATCH','另一把键盘','other keyboard'],
+    ['BACKUP_SCOPE_UNCERTAIN','无法确认','could not confirm'],
+  ]) {
+    const result=derive(makeReadOnly(code));
+    assert.equal(result.reasonId,'readOnly');
+    assert.equal(result.reason.showWorkBody,true);
+    assert.equal(result.primaryAction,generic.action);
+    assert.equal(result.devicePrimaryAction,generic.devicePrimary);
+    assert.equal(result.capability.kind,'readOnly');
+    assert.deepEqual(result.workTitle,generic.title);
+    for(const [lang,detail,kept] of [['zh',zh,'已保留'],['en',en,'has kept']]) {
+      assert.ok(result.deviceBody[lang].includes(detail));
+      assert.ok(result.deviceBody[lang].includes(kept));
+      assert.ok(result.deviceBody[lang].includes('USB'));
+      assert.ok(result.workBody[lang].includes(result.deviceBody[lang]));
+      assert.ok(result.workBody[lang].includes(result.offlineCapabilities[lang]));
+    }
+    for(const [snapshot,options,expected] of [
+      [usb({device:{errorCode:code}}),{},'usbReady'],
+      [state({device:{errorCode:code}}),{},'disconnected'],
+      [makeReadOnly(code),{serviceError:'offline'},'serviceUnknown'],
+      [makeReadOnly(code),{keyRecoveryProblem:{blocking:true}},'attention'],
+    ]) {
+      const changed=derive(snapshot,options);
+      assert.equal(changed.stateId,expected);
+      assert.notEqual(changed.reason?.showWorkBody,true);
+      assert.notDeepEqual(changed.deviceBody,result.deviceBody);
+    }
+  }
+  for(const code of ['UNSUPPORTED_PROTOCOL',null,'toString']) {
+    const unchanged=derive(makeReadOnly(code));
+    assert.deepEqual(unchanged.deviceBody,generic.body);
+    assert.notEqual(unchanged.reason?.showWorkBody,true);
+  }
+});
+
 test('F08 static output with playing=false is still a current armed session, with exact mode/source copies',()=>{
   const result=derive(usb({device:{armed:true},playback:{mode:'static',playing:false}}));
   assert.equal(result.stateId,'usbReady');assert.equal(result.tone,'ready');

@@ -1,20 +1,8 @@
 import { layout, blank, hsv } from "./layout.mjs";
-import { hexToHsv, hsvToHex } from "./color.mjs";
+import { hexToHsv, hsvToHex, scaleColor } from "./color.mjs";
 
-export function scaleColor(hex, scale) {
-  return (
-    "#" +
-    [1, 3, 5]
-      .map((i) =>
-        Math.round(
-          parseInt(hex.slice(i, i + 2), 16) * Math.max(0, Math.min(1, scale)),
-        )
-          .toString(16)
-          .padStart(2, "0"),
-      )
-      .join("")
-  );
-}
+export {scaleColor} from "./color.mjs";
+
 /** Rotate rendered artwork colors without changing its stored palette or timing. */
 export function applyHueShift(colors, degrees = 0) {
   if (!Number.isFinite(degrees) || degrees < -180 || degrees > 180)

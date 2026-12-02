@@ -1,50 +1,41 @@
 import { rangeStyle } from "./rangeStyle";
 import { t as tr } from "./i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { ArrowUpRight, Play } from "lucide-react";
-import { DEFAULT_TRIGGER, TYPING_KEYS, triggerPlaybackConfig } from "../../shared/trigger.mjs";
-import { TypingCross } from "../../shared/typing-cross.mjs";
+import { DEFAULT_TRIGGER, isTypingTrigger, triggerPlaybackConfig, createTypingEffect, typingEffectDescription } from "../../shared/trigger.mjs";
 import { ColorWheel } from "./ColorWheel";
 import type { HSV } from "../../shared/color.mjs";
 import { applyArtworkAppearance } from "../../shared/render-animation.mjs";
+import { isFunctionLightKey, watchLightingKeys } from "./lightingKeyEvents";
 import { TriggerKeyRecorder } from "./TriggerKeyRecorder";
 import { Button, run } from "./primitives";
 import type { AppState, Command, Key, Notify, Scene, TriggerConfig } from "./types";
 import './inline-overlays-v6.css';
 
-export function useTriggerKeys(state: AppState | null, command: Command) {
-  const latest = useRef({ state, command });
-  latest.current = { state, command };
+export function useTriggerKeys(state: AppState | null, command: Command, layout: Key[]) {
+  const latest = useRef(command);
+  latest.current = command;
+  const config = state?.trigger?.config;
+  const typing = isTypingTrigger(config);
+  const single = typing ? undefined : config?.code;
+  const active = state?.playback.mode === 'trigger' && state.trigger?.armed && state.trigger.monitor === 'window';
   useEffect(() => {
-    const keyDown = (event: KeyboardEvent) => {
-      const { state, command } = latest.current;
-      const trigger = state?.trigger;
-      if (
-        event.defaultPrevented || state?.playback.mode !== "trigger" ||
-        !trigger?.armed || trigger.monitor !== "window" ||
-        event.repeat
-      ) return;
-      if(trigger.config.effect==='cross'){
-        const code=event.code==='F13'?'PrintScreen':event.code;
-        if(TYPING_KEYS.some(key=>key.code===code))run(command({op:'triggerKey',code}));
-        return;
-      }
-      if(event.code!==trigger.config.code||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey)return;
-      const target = event.target;
-      if (target instanceof HTMLElement && (
-        target.isContentEditable || target.closest(
+    if (!active) return;
+    return watchLightingKeys(layout, (code, press) => {
+      if (!typing) {
+        if (code !== single || press.modified) return;
+        if (press.target instanceof HTMLElement && (press.target.isContentEditable || press.target.closest(
           "input,textarea,select,button,a,[role='slider'],[role='textbox'],[role='dialog'],[contenteditable='true']",
-        )
-      )) return;
-      run(command({ op: "triggerKey", code: event.code }));
-    };
-    window.addEventListener("keydown", keyDown);
-    return () => window.removeEventListener("keydown", keyDown);
-  }, []);
+        ))) return;
+      }
+      run(latest.current({op:'triggerKey', code}));
+    }, typing || isFunctionLightKey(single), single);
+  }, [active, typing, single, layout]);
 }
 
 export function TriggerPanel({
   state, command, draft, setDraft, layout, notify, onColors, onPreviewColors,
+  previewFire, onTryTypingKey, ownsTypingOutput, editorId,
 }: {
   state: AppState | null;
   command: Command;
@@ -54,9 +45,16 @@ export function TriggerPanel({
   notify: Notify;
   onColors: (colors: string[], history?: boolean) => void;
   onPreviewColors?: (colors:string[]|null) => void;
+  previewFire: RefObject<((code:string)=>void)|null>;
+  onTryTypingKey: (code:string)=>void;
+  ownsTypingOutput: boolean;
+  editorId: string;
 }) {
   const config = draft.trigger || DEFAULT_TRIGGER;
-  const cross=config.effect==='cross',effective=triggerPlaybackConfig(config,draft.animation);
+  const typing = isTypingTrigger(config);
+  const cross = config.effect === 'cross';
+  const speedLabel = cross || config.effect === 'aurora-bloom' ? '扩散速度' : '动画速度';
+  const effective = triggerPlaybackConfig(config, draft.animation);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const colorMemory=useRef<HSV|null>(null);
@@ -65,7 +63,9 @@ export function TriggerPanel({
   const trigger = state?.trigger;
   const armed = Boolean(trigger?.armed && state?.playback.mode === "trigger");
   const [busy, setBusy] = useState(false),[error,setError]=useState('');
-  const pending=useRef(false),previewFire=useRef<((code:string)=>void)|null>(null);
+  const [previewFocused, setPreviewFocused] = useState(false);
+  const previewInput = useRef<HTMLTextAreaElement>(null);
+  const pending=useRef(false);
   const setConfig = (patch: Partial<TriggerConfig>) => {
     const current=draftRef.current,animation={...current.animation};
     if(patch.color!==undefined)delete animation.colorOverride;
@@ -73,8 +73,10 @@ export function TriggerPanel({
     draftRef.current=next;setDraft(next);
   };
   useEffect(()=>{
-    if(!cross||armed){previewFire.current=null;onPreviewColors?.(null);return;}
-    const engine=new TypingCross(layout),settings={color:effective.color,speed:effective.speed};
+    if(!typing||ownsTypingOutput){previewFire.current=null;onPreviewColors?.(null);return;}
+    const engine = createTypingEffect(layout, config.effect);
+    if (!engine) return;
+    const settings = { color: effective.color, speed: effective.speed, brightness: effective.brightness };
     let frame:number|null=null,stopped=false;
     const update=(now:number)=>{
       if(stopped)return;
@@ -86,7 +88,13 @@ export function TriggerPanel({
       if(frame===null)frame=window.requestAnimationFrame(update);
     };
     return()=>{stopped=true;previewFire.current=null;if(frame!==null)window.cancelAnimationFrame(frame);engine.clear();onPreviewColors?.(null);};
-  },[cross,armed,layout,effective.color,effective.speed,onPreviewColors]);
+  },[typing,config.effect,ownsTypingOutput,layout,effective.color,effective.speed,effective.brightness,onPreviewColors,previewFire]);
+  useEffect(() => {
+    if (!typing || ownsTypingOutput || !previewFocused) return;
+    return watchLightingKeys(layout, (code, press) => {
+      if (press.target === previewInput.current) previewFire.current?.(code);
+    }, true);
+  }, [typing, ownsTypingOutput, layout, previewFocused, previewFire]);
   const perform = async (body: Record<string, unknown>) => {
     if(pending.current)return;
     pending.current=true;setBusy(true);setError('');
@@ -94,34 +102,35 @@ export function TriggerPanel({
     catch(error){setError(error instanceof Error?error.message:'操作未完成，请重试。');throw error;}
     finally { pending.current=false;setBusy(false); }
   };
-  const hasPattern = cross ? effective.color?.toLowerCase()!=='#000000'
+  const hasPattern = typing && !cross ? (effective.brightness ?? 100) > 0
+    : cross ? effective.color?.toLowerCase()!=='#000000'
     :applyArtworkAppearance(draft.colors,draft.animation).some(value=>value.toLowerCase()!=='#000000');
   const arm = async () => {
     if(!hasPattern){notify((draft.animation.brightness??100)===0?'作品亮度为 0%，调高亮度后可启用按键触发。':'当前设置下图案没有亮起的按键，请调整颜色或作品亮度。');return;}
     const settings=triggerPlaybackConfig(config,draft.animation),colors=applyArtworkAppearance(draft.colors,draft.animation);
-    await perform({op:'triggerArm',colors,trigger:settings});
+    await perform({op:'triggerArm',colors,trigger:settings,...(typing&&{editorId,connectionSessionId:state?.device.connectionSessionId})});
     if(mounted.current)setDraft({...draftRef.current,trigger:draftRef.current.trigger||config});
   };
   const signature=(value:unknown)=>JSON.stringify(Object.entries((value??{}) as Record<string,unknown>).sort(([a],[b])=>a.localeCompare(b)));
-  const changed=cross&&armed&&signature(effective)!==signature(trigger?.config);
+  const changed=typing&&armed&&signature(effective)!==signature(trigger?.config);
   const testOnce=()=>{
-    if(cross&&!armed){previewFire.current?.('Space');return;}
-    return perform(cross?{op:'triggerFire',code:'Space'}:{op:'triggerFire'});
+    if(typing){onTryTypingKey('Space');return;}
+    return perform({op:'triggerFire'});
   };
   return <aside className="v5-properties v5-trigger-properties">
     <h3>{tr("触发规则")}</h3>
-    {cross?<>
-      <p>{tr('按任意键，从对应位置向横纵扩散。')}</p>
-      <section className="v5-trigger-color"><h3>{tr('触发颜色')}</h3>
+    {typing?<>
+      <p>{tr(typingEffectDescription(config.effect) ?? '')}</p>
+      {cross&&<section className="v5-trigger-color"><h3>{tr('触发颜色')}</h3>
         <ColorWheel color={config.color||'#ffffff'} memory={colorMemory} onChange={color=>setConfig({color:color.toLowerCase()})}/>
-      </section>
-      <label className="v5-property-field v5-trigger-speed"><span>{tr('扩散速度')}<span>{config.speed??4}</span></span>
-        <input aria-label={tr('扩散速度')} type="range" min="1" max="10" step="1" value={config.speed??4} style={rangeStyle(config.speed??4,1,10)}
+      </section>}
+      <label className="v5-property-field v5-trigger-speed"><span>{tr(speedLabel)}<span>{config.speed??4}</span></span>
+        <input aria-label={tr(speedLabel)} type="range" min="1" max="10" step="1" value={config.speed??4} style={rangeStyle(config.speed??4,1,10)}
           onChange={event=>{const speed=Number(event.target.value);if(Number.isFinite(speed)&&speed>=1&&speed<=10)setConfig({speed});}}/>
       </label>
       <p className="muted">{tr('连续按键独立叠加')}</p>
       <label className="v5-trigger-preview"><textarea rows={3} style={{width:'100%',resize:'vertical'}} aria-label={tr('在此输入以预览灯效')} placeholder={tr('在此输入以预览灯效')}
-        onKeyDown={event=>{if(!event.repeat&&!armed)previewFire.current?.(event.code);}}/></label>
+        ref={previewInput} onFocus={()=>setPreviewFocused(true)} onBlur={()=>setPreviewFocused(false)}/></label>
       <p className="muted">{tr('预览输入仅用于触发灯效，不会保存文字。')}</p>
     </>:<>
       <section className="v5-trigger-key"><TriggerKeyRecorder value={config.code} onChange={code=>setConfig({code})}/></section>
@@ -132,16 +141,16 @@ export function TriggerPanel({
       </label>
     </>}
     <div className="v5-trigger-listening"><span><i className="status-dot"/>{tr(armed?trigger?.monitor==='global'?'全局监听':'窗口内监听':'启用后开始监听')}</span>
-      <p>{tr(cross?'启用后在其他应用打字也会触发，按键照常输入。':armed&&trigger?.monitor!=='global'?'点击图案后按键。':'按键仍会正常输入。')}</p>
+      <p>{tr(typing?'启用后在其他应用打字也会触发，按键照常输入。':armed&&trigger?.monitor!=='global'?'点击图案后按键。':'按键仍会正常输入。')}</p>
     </div>
-    {changed&&<p className="inline-v6-notice">{tr('颜色和速度已修改，点击应用设置更新键盘。')}</p>}
+    {changed&&<p className="inline-v6-notice">{tr(cross ? '颜色和速度已修改，点击应用设置更新键盘。' : '速度已修改，点击应用设置更新键盘。')}</p>}
     <div className="v5-trigger-test">
-      {armed&&<Button busy={busy} disabled={!hasPattern} onClick={()=>run(arm())}>{tr('应用设置')}</Button>}
-      <Button kind="ghost" busy={busy} icon={<Play size={16}/>} disabled={cross?!hasPattern:!armed||trigger?.flashing} onClick={()=>{const result=testOnce();if(result)run(result);}}>{tr(cross?'试放一次':'试闪一次')}</Button>
-      {!cross&&!armed&&<span>{tr('启用后可试闪')}</span>}
+      {armed&&<Button busy={busy} disabled={!hasPattern || (typing&&!ownsTypingOutput)} onClick={()=>run(arm())}>{tr('应用设置')}</Button>}
+      <Button kind="ghost" busy={busy} icon={<Play size={16}/>} disabled={typing?!hasPattern:!armed||trigger?.flashing} onClick={()=>{const result=testOnce();if(result)run(result);}}>{tr(typing?'试放一次':'试闪一次')}</Button>
+      {!typing&&!armed&&<span>{tr('启用后可试闪')}</span>}
     </div>
     {trigger?.warning&&<details className="trigger-warning inline-v6-details"><summary>{tr('全局监听提示')}</summary><div className="inline-v6-detail-body"><p>{tr(trigger.warning)}</p><p>{tr('按键仍会正常输入。')}</p>{armed&&trigger.monitor==='window'&&<p>{tr('点击图案后按键。')}</p>}<Button kind="ghost" icon={<ArrowUpRight size={14}/>} onClick={()=>window.dispatchEvent(new CustomEvent('nuphylab:navigate',{detail:'permissions'}))}>{tr('管理权限')}</Button></div></details>}
     {error&&<div className="inline-v6-notice inline-v6-error" role="alert">{tr(error)}</div>}
-    {!hasPattern&&<p className="trigger-warning">{tr((draft.animation.brightness??100)===0?'作品亮度为 0%，调高亮度后可启用按键触发。':cross?'当前设置下图案没有亮起的按键，请调整颜色或作品亮度。':'当前没有亮起的按键，先选一个图案。')}</p>}
+    {!hasPattern&&<p className="trigger-warning">{tr((draft.animation.brightness??100)===0?'作品亮度为 0%，调高亮度后可启用按键触发。':typing?'当前设置下图案没有亮起的按键，请调整颜色或作品亮度。':'当前没有亮起的按键，先选一个图案。')}</p>}
   </aside>;
 }

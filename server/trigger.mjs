@@ -1,7 +1,6 @@
 import {getKeyboardProfile} from '../shared/keyboard-models.mjs';
 import { blank, getLayoutModel, layout } from "../shared/layout.mjs";
-import {TypingCross} from '../shared/typing-cross.mjs';
-import { DEFAULT_TRIGGER, validateTrigger } from "../shared/trigger.mjs";
+import { DEFAULT_TRIGGER, createTypingEffect, validateTrigger } from "../shared/trigger.mjs";
 import { validateColors } from "./storage.mjs";
 
 // A trigger owns the lighting while armed: both waiting and finished frames are black.
@@ -14,7 +13,7 @@ export class TriggerEffect {
     this.config = { ...DEFAULT_TRIGGER };
     this.colors = blank();
     this.startedAt = 0;
-    this.cross = null;
+    this.typingEffect = null;
   }
   start(colors, config = {}) {
     const nextColors = validateColors(colors);
@@ -27,22 +26,22 @@ export class TriggerEffect {
     this.flashing = false;
     this.completed = 0;
     this.startedAt = 0;
-    this.cross = nextConfig.effect === 'cross' ? new TypingCross(layout) : null;
+    this.typingEffect = createTypingEffect(layout, nextConfig.effect);
     return blank();
   }
   fire(now,code = this.config.code) {
-    if (!this.armed || !this.cross && this.flashing) return false;
+    if (!this.armed || (!this.typingEffect && this.flashing)) return false;
     if (!Number.isFinite(now)) throw new Error("触发时钟无效");
-    if (this.cross && !this.cross.fire(code,now)) return false;
+    if (this.typingEffect && !this.typingEffect.fire(code, now)) return false;
     this.startedAt = now;
     this.flashing = true;
     this.completed = 0;
     return true;
   }
   render(now) {
-    if (this.armed && this.cross) {
-      const frame=this.cross.render(now,this.config);
-      this.flashing=this.cross.activeWaves>0;
+    if (this.armed && this.typingEffect) {
+      const frame = this.typingEffect.render(now, this.config);
+      this.flashing = this.typingEffect.activeWaves > 0;
       return frame;
     }
     if (!this.armed || !this.flashing) return blank();
@@ -61,7 +60,7 @@ export class TriggerEffect {
     this.flashing = false;
     this.completed = 0;
     this.startedAt = 0;
-    this.cross = null;
+    this.typingEffect = null;
     return blank();
   }
   snapshot() {
@@ -69,7 +68,7 @@ export class TriggerEffect {
       armed: this.armed,
       flashing: this.flashing,
       completed: this.completed,
-      ...(this.cross?{activeWaves:this.cross.activeWaves}:{}),
+      ...(this.typingEffect ? {activeWaves: this.typingEffect.activeWaves} : {}),
       config: { ...this.config },
     };
   }

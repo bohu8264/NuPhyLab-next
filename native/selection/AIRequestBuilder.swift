@@ -63,9 +63,17 @@ public enum AIRequestBuilder {
             }
             body["messages"] = messages
             // Official OpenAI uses max_completion_tokens; compatible implementations
-            // generally document max_tokens. No model-name heuristics or reasoning flags.
+            // generally document max_tokens.
             let officialOpenAI = configuration.provider == .openAI && url.host?.lowercased() == "api.openai.com"
             body[officialOpenAI ? "max_completion_tokens" : "max_tokens"] = configuration.maximumOutputTokens
+            if prompt.prefersJSONObject && !stream && configuration.provider == .deepSeek &&
+                url.host?.lowercased() == "api.deepseek.com" && (url.port ?? 443) == 443 &&
+                ["/chat/completions", "/v1/chat/completions"].contains(url.path) {
+                // DeepSeek enables thinking by default, and it can use the entire
+                // token budget before emitting a small structured result.
+                body["thinking"] = ["type": "disabled"]
+                body["response_format"] = ["type": "json_object"]
+            }
         case .anthropicMessages:
             var content: [[String: Any]] = []
             if !text.isEmpty { content.append(["type": "text", "text": text]) }

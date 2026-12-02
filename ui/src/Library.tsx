@@ -23,14 +23,15 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { watchLightingKeys } from "./lightingKeyEvents";
 import { exportScenes } from "./api";
 import { Keyboard, lightingPeak } from "./Keyboard";
 import { Button, Empty, Modal, run } from "./primitives";
 import { presetCatalog } from "./presets";
 import { applyArtworkAppearance, renderAnimation } from "../../shared/render-animation.mjs";
-import { triggerPlaybackConfig } from "../../shared/trigger.mjs";
-import { TypingCross, typingCrossThumbnail } from "../../shared/typing-cross.mjs";
-import type { Preset } from "../../shared/presets.mjs";
+import { createTypingEffect, isTypingTrigger, triggerPlaybackConfig, typingEffectThumbnail } from "../../shared/trigger.mjs";
+import { audioThumbnail, createAudioPreview } from "../../shared/audio-preview.mjs";
+import { lightingPresetKind, type Preset } from "../../shared/presets.mjs";
 import type { AppState, Command, Key, Notify, Scene } from "./types";
 const effectNames: Record<string, string> = {
   static: "静态",
@@ -39,10 +40,50 @@ const effectNames: Record<string, string> = {
   wave: "波浪",
   frames: "逐帧",
 };
-const thumbnailColors=(scene:Pick<Scene,'colors'|'animation'|'trigger'>,layout:Key[])=>
-  scene.trigger?.effect==='cross'
-    ?typingCrossThumbnail(layout,triggerPlaybackConfig(scene.trigger,scene.animation).color)
-    :applyArtworkAppearance(scene.colors,scene.animation);
+type LightingKind = ReturnType<typeof lightingPresetKind>;
+export type LightingFilter = 'all' | LightingKind;
+export type PresetStyle = 'all' | 'pattern' | 'motion';
+
+const lightingKindLabels = {
+  all: ['全部灯效', 'All effects'],
+  trigger: ['按键触发', 'Key-triggered'],
+  audio: ['音乐律动', 'Music-reactive'],
+  normal: ['普通灯效', 'Standard lighting'],
+} as const;
+export function lightingKindLabel(kind: LightingFilter, en: boolean) {
+  return lightingKindLabels[kind][en ? 1 : 0];
+}
+export function matchesLightingWork(work: Scene | Preset, query: string, kind: LightingFilter, style: PresetStyle) {
+  if (kind !== 'all' && lightingPresetKind(work) !== kind) return false;
+  if ((kind === 'all' || kind === 'normal') && 'category' in work && style !== 'all' && work.category !== style) return false;
+  if (!query) return true;
+  const text = 'description' in work
+    ? [work.name, tr(work.name), work.description, tr(work.description)]
+    : [work.name, displayPresetName(work.name, tr)];
+  return text.some(value => value.toLowerCase().includes(query));
+}
+export function thumbnailColors(scene: Scene | Preset, layout: Key[]) {
+  if (scene.audio) return audioThumbnail(layout, scene.audio);
+  if (isTypingTrigger(scene.trigger)) return typingEffectThumbnail(layout, triggerPlaybackConfig(scene.trigger, scene.animation));
+  return applyArtworkAppearance(scene.colors, scene.animation);
+}
+export function LightingFilters({kind, onKind, style, onStyle, presets}: {
+  kind: LightingFilter | null; onKind: (kind: LightingFilter) => void;
+  style: PresetStyle; onStyle: (style: PresetStyle) => void; presets: boolean;
+}) {
+  const en=useLanguage()==='en';
+  return <div className="library-lighting-filters">
+    <div className="lab-library-categories" role="group" aria-label={en?'Lighting type':'灯效类型'}>
+      {(['all','trigger','audio','normal'] as const).map(value =>
+        <button key={value} type="button" aria-pressed={kind===value} onClick={()=>onKind(value)}>{lightingKindLabel(value,en)}</button>)}
+    </div>
+    {presets && (kind==='all' || kind==='normal') && <select aria-label={en?'Preset style':'预设样式'} value={style} onChange={event=>onStyle(event.target.value as PresetStyle)}>
+      <option value="all">{en?'All styles':'全部样式'}</option>
+      <option value="pattern">{tr('动态图形')}</option>
+      <option value="motion">{tr('氛围灯效')}</option>
+    </select>}
+  </div>;
+}
 export function Library({
   embedded, editLabel, playLabel, onInspect,
   state,
@@ -56,7 +97,7 @@ export function Library({
   command,
   notify,
 }: {
-  embedded?: {source:"saved"|"presets";search:string;onSearch:(value:string)=>void;onSource:(value:"saved"|"presets")=>void;showTools?:boolean;hideEmpty?:boolean};
+  embedded?: {source:"saved"|"presets";search:string;onSearch:(value:string)=>void;onSource:(value:"saved"|"presets")=>void;showTools?:boolean;hideEmpty?:boolean;kind?:LightingFilter;style?:PresetStyle;catalog?:Preset[];onResetFilters?:()=>void};
   editLabel?: string;
   playLabel?: string;
   onInspect?: (scene:Scene)=>void;
@@ -85,7 +126,10 @@ export function Library({
   const [localSource, setLocalSource] = useState<"saved" | "presets">("presets");
   const source=embedded?.source??localSource, setSource=embedded?.onSource??setLocalSource;
   const search=embedded?.search??localSearch, setSearch=embedded?.onSearch??setLocalSearch;
-  const [category, setCategory] = useState<"all" | "pattern" | "motion">("all");
+  const [localKind, setLocalKind] = useState<LightingFilter>('all');
+  const [localStyle, setLocalStyle] = useState<PresetStyle>('all');
+  const kind=embedded?.kind??localKind, style=embedded?.style??localStyle;
+  const query=search.trim().toLowerCase();
   const [previewId, setPreviewId] = useState<string>();
   const outputBlocked=Boolean(serviceError)||!state?.device.connected||state.device.readOnly===true
     ||state.device.capabilities?.perKey===false||state.firmware?.compatible===false;
@@ -96,8 +140,12 @@ export function Library({
   const triggerPlayReason=(scene:Scene)=>{
     if(!scene.trigger)return '';
     if((scene.animation.brightness??100)===0)return tr('作品亮度为 0%，调高后可启用按键触发。');
-    if(scene.trigger.effect==='cross')return triggerPlaybackConfig(scene.trigger,scene.animation).color?.toLowerCase()==='#000000'
-      ?tr('当前设置下图案没有亮起的按键，请调整颜色或作品亮度。'):'';
+    if(isTypingTrigger(scene.trigger)){
+      const config=triggerPlaybackConfig(scene.trigger,scene.animation);
+      if(config.brightness===0)return tr('作品亮度为 0%，调高后可启用按键触发。');
+      return config.effect==='cross' && config.color?.toLowerCase()==='#000000'
+        ?tr('当前设置下图案没有亮起的按键，请调整颜色或作品亮度。'):'';
+    }
     if(!layout.some(key=>scene.colors[key.index]?.toLowerCase()!=='#000000'))return tr('图案中还没有亮起的按键，先编辑图案。');
     if(!applyArtworkAppearance(scene.colors,scene.animation).some((color,index)=>layout.some(key=>key.index===index)&&color.toLowerCase()!=='#000000'))return tr('当前设置下图案没有亮起的按键，请调整颜色或作品亮度。');
     return '';
@@ -106,12 +154,10 @@ export function Library({
     if(outputBlocked||transitionBlocked||Boolean(triggerPlayReason(scene)))return;
     setPreviewId(undefined);onPlay(scene);
   };
-  const catalog = useMemo(() => layout.length ? presetCatalog(layout) : [], [layout]);
-  const matchingPresets = catalog.filter((preset) =>
-    (category === "all" || preset.category === category) &&
-    `${tr(preset.name)} ${tr(preset.description)} ${tr(preset.name)}`.toLowerCase().includes(search.trim().toLowerCase()),
-  );
-  useEffect(() => { setPreviewId(undefined); }, [source, category, search]);
+  const catalog = useMemo(() => embedded?.catalog ?? (layout.length ? presetCatalog(layout) : []), [layout,embedded?.catalog]);
+  const previewEffect = catalog.find(preset => preset.id === previewId)?.trigger?.effect;
+  const matchingPresets = catalog.filter(preset=>matchesLightingWork(preset,query,kind,style));
+  useEffect(() => { setPreviewId(undefined); setMenu(undefined); }, [source, kind, style, search]);
   useEffect(() => { setPreviewId(undefined); setRename(null); setDeleting(null); setMenu(undefined); }, [layout]);
   useEffect(() => {
     const hide = () => { if (document.hidden) setPreviewId(undefined); };
@@ -132,15 +178,13 @@ export function Library({
     setPreviewId(undefined);
     // Preset identity belongs to the catalog; each saved edit gets a fresh scene ID.
     const scene:Scene={ name: tr(preset.name), colors: preset.colors, animation: preset.animation,
-      ...(preset.trigger?{trigger:{...preset.trigger}}:{}) };
+      ...(preset.trigger?{trigger:{...preset.trigger}}:{}), ...(preset.audio?{audio:{...preset.audio}}:{}) };
     if(play)playFromLibrary(scene);else onLoad(scene);
   };
   const fileInput = useRef<HTMLInputElement>(null),searchInput = useRef<HTMLInputElement>(null);
   const clearSearch = () => { setSearch(""); searchInput.current?.focus(); };
   const scenes = state?.scenes || [],
-    filtered = scenes.filter((scene) =>
-      `${displayPresetName(scene.name,tr)} ${displayPresetName(scene.name,tr)}`.toLowerCase().includes(search.toLowerCase()),
-    );
+    filtered = scenes.filter(scene=>matchesLightingWork(scene,query,kind,style));
   const importFile = async (file?: File) => {
     if (!file||busyLock.current) return;
     busyLock.current=true;setBusy(true);
@@ -156,6 +200,7 @@ export function Library({
       if (!list) throw new Error("文件里没有可导入的作品");
       await command({ op: "importScenes", scenes: list },{silent:true});
       setSource("saved");
+      setLocalKind("all");setLocalStyle("all");embedded?.onResetFilters?.();
       setSearch("");
       setPreviewId(undefined);
       notify(`已导入 ${list.length} 个作品`, "success");
@@ -204,28 +249,39 @@ export function Library({
         <label className="lab-library-search"><input ref={searchInput} aria-label={tr(source === "presets" ? "搜索预设" : "搜索作品")} placeholder={tr(source === "presets" ? "搜索图案或灯效" : "搜索作品名称")} value={search} onChange={event => setSearch(event.target.value)}/><Search size={16} strokeWidth={1.5}/></label>
         <div className="lab-library-actions"><Button kind="ghost" icon={<Import size={16}/>} disabled={busy} onClick={() => fileInput.current?.click()}>{tr("导入")}</Button><Button kind="ghost" icon={<Download size={16}/>} disabled={!scenes.length} onClick={() => requestExport(scenes,tr("NuPhy Lab-作品.json"))}>{embedded?(en?"Export lighting":"导出灯光"):tr("导出全部")}</Button><Button kind="primary" icon={<Plus size={16}/>} disabled={transitionBlocked} onClick={onNew}>{embedded?(en?"New lighting":"新建灯光"):tr("新建作品")}</Button></div>
       </div>}
+      {!embedded&&<LightingFilters kind={kind} onKind={value=>{setLocalKind(value);setLocalStyle('all');}} style={style} onStyle={setLocalStyle} presets={source==='presets'}/>}
       {source === "presets" ? <section className="lab-preset-library" aria-label={tr("默认预设")}>
-        <div className="lab-library-categories" role="group" aria-label={tr("预设分类")}>{([["all","全部"],["pattern","动态图形"],["motion","氛围灯效"]] as const).map(([id,label]) => <button key={id} aria-pressed={category === id} onClick={() => setCategory(id)}>{tr(label)}</button>)}</div>
-        {!layout.length ? <Empty icon={<FolderOpen size={28}/>} title={tr("正在读取键盘布局")}>{tr("布局就绪后显示预设图案。")}</Empty> : matchingPresets.length ? <div className="lab-library-grid">{matchingPresets.map(preset => <article className="lab-library-item" key={preset.id}>
-          <button className="lab-library-art" disabled={transitionBlocked} aria-label={tr(`打开预设 ${tr(preset.name)}`)} onClick={() => openPreset(preset)}><PresetKeyboard preset={preset} layout={layout} active={previewId === preset.id}/></button>
-          <div className="lab-library-item-info"><div className="lab-library-item-meta"><h3>{tr(preset.name)}</h3><p>{tr(preset.trigger?"按键触发":effectNames[preset.animation.effect] || preset.animation.effect)}</p></div><div className="lab-library-item-actions"><button className="lab-library-preview" aria-pressed={previewId === preset.id} aria-label={tr(`${previewId === preset.id ? "停止页面预览" : "仅页面预览"} ${tr(preset.name)}`)} onClick={() => setPreviewId(previewId === preset.id ? undefined : preset.id)}>{previewId === preset.id ? <Pause size={14}/> : <Eye size={14}/>}<span>{tr(previewId === preset.id ? "停止页面预览" : "仅页面预览")}</span></button><Button kind="ghost" disabled={transitionBlocked} onClick={() => openPreset(preset)} aria-label={tr(`使用预设 ${tr(preset.name)}`)}>{tr("打开编辑")}</Button><Button className="lab-library-play-v8" icon={<Play size={14}/>} disabled={outputBlocked||transitionBlocked||Boolean(triggerPlayReason(preset))} aria-describedby={outputReason?"library-play-reason":triggerPlayReason(preset)?`library-trigger-reason-${preset.id}`:undefined} onClick={()=>openPreset(preset,true)} aria-label={tr(preset.trigger?`启用预设 ${tr(preset.name)} 的按键触发`:`播放预设 ${tr(preset.name)} 到键盘`)}>{playLabel??tr(preset.trigger?"启用按键触发":"播放到键盘")}</Button></div></div>
+
+        {!layout.length ? <Empty icon={<FolderOpen size={28}/>} title={tr("正在读取键盘布局")}>{tr("布局就绪后显示预设图案。")}</Empty> : matchingPresets.length ? <div className="lab-library-grid">{matchingPresets.map(preset => {
+          const reason=triggerPlayReason(preset);
+          return <article className="lab-library-item" key={preset.id}>
+          {isTypingTrigger(preset.trigger)
+            ? <div className="lab-library-art lab-library-reactive-art"><PresetKeyboard preset={preset} layout={layout} active={previewId === preset.id}/></div>
+            : <button className="lab-library-art" disabled={transitionBlocked} aria-label={preset.audio ? (en?'Preview ':'预览')+tr(preset.name) : tr(`打开预设 ${tr(preset.name)}`)} onClick={() => preset.audio ? setPreviewId(previewId === preset.id ? undefined : preset.id) : openPreset(preset)}><PresetKeyboard preset={preset} layout={layout} active={previewId === preset.id}/></button>}
+          <div className="lab-library-item-info"><div className="lab-library-item-meta"><h3>{tr(preset.name)}</h3><p>{lightingKindLabel(lightingPresetKind(preset),en)}{!preset.audio&&!preset.trigger&&' · '+tr(effectNames[preset.animation.effect] || preset.animation.effect)}</p></div><div className="lab-library-item-actions"><button className="lab-library-preview" aria-pressed={previewId === preset.id} aria-label={tr(`${previewId === preset.id ? "停止页面预览" : "仅页面预览"} ${tr(preset.name)}`)} onClick={() => setPreviewId(previewId === preset.id ? undefined : preset.id)}>{previewId === preset.id ? <Pause size={14}/> : <Eye size={14}/>}<span>{tr(previewId === preset.id ? "停止页面预览" : "仅页面预览")}</span></button><Button kind="ghost" disabled={transitionBlocked} onClick={() => openPreset(preset)} aria-label={preset.audio ? (en?'Rhythm settings for ':'律动设置 · ')+tr(preset.name) : tr(`使用预设 ${tr(preset.name)}`)}>{preset.audio?(en?'Rhythm settings':'律动设置'):tr("打开编辑")}</Button><Button className="lab-library-play-v8" icon={<Play size={14}/>} disabled={outputBlocked||transitionBlocked||Boolean(reason)} aria-describedby={outputReason?"library-play-reason":reason?`library-trigger-reason-${preset.id}`:undefined} onClick={()=>openPreset(preset,true)} aria-label={preset.audio ? (en?'Start rhythm for ':'开始律动 · ')+tr(preset.name) : tr(preset.trigger?`启用预设 ${tr(preset.name)} 的按键触发`:`播放预设 ${tr(preset.name)} 到键盘`)}>{playLabel??(preset.audio?(en?'Start rhythm':'开始律动'):tr(preset.trigger?"启用按键触发":"播放到键盘"))}</Button></div></div>
+          {isTypingTrigger(preset.trigger) && <p className="lab-library-reactive-hint">{en?'Click a key to try this effect.':'点一个键，预览它的灯效。'}</p>}
+          {preset.audio && previewId===preset.id && <p className="lab-library-reactive-hint">{en?'Previewing a sample beat':'正在用模拟节拍预览'}</p>}
           <details className="lab-preset-description"><summary>{tr("效果说明")}</summary><p>{tr(preset.description)}</p></details>
-          {triggerPlayReason(preset)&&<p id={`library-trigger-reason-${preset.id}`} className="lab-library-play-reason-v8">{triggerPlayReason(preset)}</p>}
-        </article>)}</div> : <div className="lab-library-empty-v6"><Empty title={tr("没有匹配的预设")} actions={<Button kind="primary" onClick={clearSearch}>{tr("清空搜索")}</Button>}>{tr("换个关键词或分类试试。")}</Empty></div>}
-        <p className="lab-library-footnote">{tr(previewId&&catalog.some(preset=>preset.id===previewId&&preset.trigger?.effect==='cross')?'等待按键 · 每次按键产生独立光波':'页面预览仅在屏幕显示；播放到键盘后可继续编辑。')}</p>
-      </section> : !state ? <Empty icon={<FolderOpen size={28}/>} title={tr("正在读取作品")}>{tr("作品库就绪后显示已保存的作品。")}</Empty> : filtered.length ? <><div className="lab-library-grid lab-saved-grid">{filtered.map(scene => <article key={scene.id} className="lab-library-item">
-        <button className="lab-library-art" disabled={transitionBlocked} onClick={() => onInspect?onInspect(scene):onLoad(scene)} aria-label={tr(`打开作品 ${displayPresetName(scene.name,tr)}`)}><Keyboard modelId={getLayoutModel()} layout={layout} colors={thumbnailColors(scene,layout)} lightPreview={scene.animation.effect !== "static"} mini/></button>
-        <div className="lab-library-item-info"><div className="lab-library-item-meta"><span className="unified-kind">{en?"Lighting":"灯光"}</span><h3 translate="no">{displayPresetName(scene.name,tr)}</h3><p>{tr(scene.trigger ? "按键触发" : scene.animation.effect === "static" ? "绘制" : "动画")}{!scene.trigger && scene.animation.effect === "frames" ? tr(` · ${scene.animation.frames?.length || 0} 帧`) : ""}{scene.updatedAt ? ` · ${new Date(scene.updatedAt).toLocaleDateString(dateLocale(),{month:"numeric",day:"numeric"})}` : ""}</p></div>
-          <div className="lab-library-item-actions"><Button kind="ghost" disabled={transitionBlocked} onClick={() => onLoad(scene)}>{editLabel??tr("打开编辑")}</Button><Button className="lab-library-play-v8" icon={<Play size={14}/>} disabled={outputBlocked||transitionBlocked||Boolean(Boolean(triggerPlayReason(scene)))} aria-describedby={outputReason?"library-play-reason":triggerPlayReason(scene)?`library-trigger-reason-${scene.id}`:undefined} onClick={()=>playFromLibrary(scene)} aria-label={tr(scene.trigger?`启用作品 ${displayPresetName(scene.name,tr)} 的按键触发`:`播放作品 ${displayPresetName(scene.name,tr)} 到键盘`)}>{playLabel??tr(scene.trigger?"启用按键触发":"播放到键盘")}</Button><div className="lab-library-menu"><Button kind="ghost" className="icon-button" icon={<MoreHorizontal size={18}/>} aria-label={tr(`作品 ${displayPresetName(scene.name,tr)} 的更多操作`)} aria-expanded={menu === scene.id} disabled={busy} onClick={event=>openMenu(scene.id,event.currentTarget)} onKeyDown={event=>{if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();openMenu(scene.id,event.currentTarget,event.key==="ArrowUp");}}}/>
+          {reason&&<p id={`library-trigger-reason-${preset.id}`} className="lab-library-play-reason-v8">{reason}</p>}
+        </article>;})}</div> : embedded?.hideEmpty?null:<div className="lab-library-empty-v6"><Empty title={tr("没有匹配的预设")} actions={<Button kind="primary" onClick={clearSearch}>{tr("清空搜索")}</Button>}>{tr("换个关键词或分类试试。")}</Empty></div>}
+        <p className="lab-library-footnote">{tr(previewEffect === 'aurora-bloom'
+          ? '点击预览键盘或按键，光晕会从对应按键扩散。'
+          : previewEffect === 'cross' ? '等待按键 · 每次按键产生独立光波' : '页面预览仅在屏幕显示；播放到键盘后可继续编辑。')}</p>
+      </section> : !state ? <Empty icon={<FolderOpen size={28}/>} title={tr("正在读取作品")}>{tr("作品库就绪后显示已保存的作品。")}</Empty> : filtered.length ? <><div className="lab-library-grid lab-saved-grid">{filtered.map(scene => {
+        const reason=triggerPlayReason(scene);
+        return <article key={scene.id} className="lab-library-item">
+        <button className="lab-library-art" disabled={transitionBlocked} onClick={() => onInspect?onInspect(scene):onLoad(scene)} aria-label={tr(`打开作品 ${displayPresetName(scene.name,tr)}`)}><Keyboard modelId={getLayoutModel()} layout={layout} colors={thumbnailColors(scene,layout)} lightPreview={Boolean(scene.audio||scene.trigger)||scene.animation.effect !== "static"} mini/></button>
+        <div className="lab-library-item-info"><div className="lab-library-item-meta"><span className="unified-kind">{lightingKindLabel(lightingPresetKind(scene),en)}</span><h3 translate="no">{displayPresetName(scene.name,tr)}</h3><p>{!scene.audio&&!scene.trigger&&tr(scene.animation.effect === "static" ? "绘制" : "动画")}{!scene.audio&&!scene.trigger && scene.animation.effect === "frames" ? tr(` · ${scene.animation.frames?.length || 0} 帧`) : ""}{scene.updatedAt ? `${scene.audio||scene.trigger?'':' · '}${new Date(scene.updatedAt).toLocaleDateString(dateLocale(),{month:"numeric",day:"numeric"})}` : ""}</p></div>
+          <div className="lab-library-item-actions"><Button kind="ghost" disabled={transitionBlocked} onClick={() => onLoad(scene)}>{scene.audio?(en?'Rhythm settings':'律动设置'):(editLabel??tr("打开编辑"))}</Button><Button className="lab-library-play-v8" icon={<Play size={14}/>} disabled={outputBlocked||transitionBlocked||Boolean(reason)} aria-describedby={outputReason?"library-play-reason":reason?`library-trigger-reason-${scene.id}`:undefined} onClick={()=>playFromLibrary(scene)} aria-label={scene.audio?(en?'Start rhythm for ':'开始律动 · ')+displayPresetName(scene.name,tr):tr(scene.trigger?`启用作品 ${displayPresetName(scene.name,tr)} 的按键触发`:`播放作品 ${displayPresetName(scene.name,tr)} 到键盘`)}>{playLabel??(scene.audio?(en?'Start rhythm':'开始律动'):tr(scene.trigger?"启用按键触发":"播放到键盘"))}</Button><div className="lab-library-menu"><Button kind="ghost" className="icon-button" icon={<MoreHorizontal size={18}/>} aria-label={tr(`作品 ${displayPresetName(scene.name,tr)} 的更多操作`)} aria-expanded={menu === scene.id} disabled={busy} onClick={event=>openMenu(scene.id,event.currentTarget)} onKeyDown={event=>{if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();openMenu(scene.id,event.currentTarget,event.key==="ArrowUp");}}}/>
           {menu === scene.id && <div className="lab-library-dropdown" role="menu" data-flip={menuFlip} aria-label={tr('作品操作')} onKeyDown={event=>{
             if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();const items=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));const index=items.indexOf(document.activeElement as HTMLButtonElement);const next=event.key==='Home'?0:event.key==='End'?items.length-1:(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;items[next]?.focus();}
             else if(event.key==='Escape'||event.key==='Tab'){event.preventDefault();event.stopPropagation();closeMenu(true);}
           }}><button role="menuitem" disabled={busy} onClick={() => {dialogAnchor.current=menuAnchor.current;setFormError("");setRename(scene); setName(displayPresetName(scene.name,tr)); setMenu(undefined);}}><Pencil size={15}/>{tr("重命名")}</button><button role="menuitem" disabled={busy} onClick={() => {requestExport([scene],`${displayPresetName(scene.name,tr)}.json`); closeMenu(true);}}><Download size={15}/>{tr("导出作品")}</button><button role="menuitem" disabled={busy} className="danger-text" onClick={() => {dialogAnchor.current=menuAnchor.current;setFormError("");setDeleting(scene); setMenu(undefined);}}><Trash2 size={15}/>{tr("删除作品")}</button></div>}
           </div></div>
         </div>
-        {triggerPlayReason(scene)&&<p id={`library-trigger-reason-${scene.id}`} className="lab-library-play-reason-v8">{triggerPlayReason(scene)}</p>}
-      </article>)}</div><p className="lab-library-footnote">{tr(`${filtered.length} 个作品`)} · {getKeyboardProfile(getLayoutModel()).name}</p></> : embedded?.hideEmpty?null:<div className="lab-library-empty-v6"><Empty title={tr(search ? "没有找到作品" : "还没有保存的作品")} actions={search ? <Button kind="primary" onClick={clearSearch}>{tr("清空搜索")}</Button> : <Button kind="primary" disabled={transitionBlocked} onClick={onNew}>{tr("新建作品")}</Button>}>{tr(search ? "换一个名称，或清空搜索。" : "在「灯光创作」保存作品后，会显示在这里。")}</Empty></div>}
-      {outputReason&&(!embedded||embedded.showTools)&&<p id="library-play-reason" className="lab-library-play-reason-v8" role="status">{outputReason}</p>}
+        {reason&&<p id={`library-trigger-reason-${scene.id}`} className="lab-library-play-reason-v8">{reason}</p>}
+      </article>;})}</div><p className="lab-library-footnote">{tr(`${filtered.length} 个作品`)} · {getKeyboardProfile(getLayoutModel()).name}</p></> : embedded?.hideEmpty?null:<div className="lab-library-empty-v6"><Empty title={tr(search ? "没有找到作品" : "还没有保存的作品")} actions={search ? <Button kind="primary" onClick={clearSearch}>{tr("清空搜索")}</Button> : <Button kind="primary" disabled={transitionBlocked} onClick={onNew}>{tr("新建作品")}</Button>}>{tr(search ? "换一个名称，或清空搜索。" : "在「灯光创作」保存作品后，会显示在这里。")}</Empty></div>}
+      {outputReason&&<p id="library-play-reason" className={embedded&&!embedded.showTools?"visually-hidden":"lab-library-play-reason-v8"} role="status">{outputReason}</p>}
       {rename&&<Modal title={tr('重命名作品')} width={424} busy={busy} initialFocus="input" returnFocus={dialogAnchor.current} onClose={()=>setRename(null)} footer={<><Button kind="ghost" disabled={busy} onClick={()=>setRename(null)}>{tr('取消')}</Button><Button kind="primary" busy={busy} disabled={!name.trim()} onClick={()=>run(renameScene())}>{tr(busy?'保存中…':'保存名称')}</Button></>}>
         <label className="form-field">{tr('作品名称')}<input aria-label={tr('作品名称')} aria-invalid={!name.trim()} value={name} maxLength={80} disabled={busy} onChange={event=>{setName(event.target.value);setFormError('');}} onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing){event.preventDefault();run(renameScene());}}}/></label>
         {!name.trim()&&<p className="overlay-field-error">{tr('请输入作品名称。')}</p>}
@@ -240,9 +296,13 @@ export function Library({
   );
 }
 
-function PresetKeyboard({ preset, layout, active }: { preset: Preset; layout: Key[]; active: boolean }) {
+export function PresetKeyboard({ preset, layout, active }: { preset: Preset | Scene; layout: Key[]; active: boolean }) {
   const thumbnail=useMemo(()=>thumbnailColors(preset,layout),[preset,layout]);
-  const crossConfig=useMemo(()=>preset.trigger?.effect==='cross'?triggerPlaybackConfig(preset.trigger,preset.animation as Scene['animation']):null,[preset]);
+  const clickable = isTypingTrigger(preset.trigger);
+  const typingConfig = useMemo(() => isTypingTrigger(preset.trigger)
+    ? triggerPlaybackConfig(preset.trigger, preset.animation as Scene['animation'])
+    : null, [preset]);
+  const firePreview = useRef<((code: string) => void) | null>(null);
   const [colors, setColors] = useState(thumbnail);
   const [reducedMotion,setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   useEffect(() => {
@@ -251,31 +311,69 @@ function PresetKeyboard({ preset, layout, active }: { preset: Preset; layout: Ke
     media.addEventListener('change',update);update();
     return () => media.removeEventListener('change',update);
   }, []);
-  const peak = useMemo(() => lightingPeak(crossConfig?[thumbnail]:[preset.colors, ...preset.animation.frames.map(frame => frame.colors)]), [preset,crossConfig,thumbnail]);
+  const peak = useMemo(() => lightingPeak(typingConfig||preset.audio?[thumbnail]:[preset.colors, ...(preset.animation.frames??[]).map(frame => frame.colors)]), [preset,typingConfig,thumbnail]);
   useEffect(() => {
-    if (!active) return;
-    if(crossConfig){
-      const cross=new TypingCross(layout);
-      let frame:number|null=null,stopped=false;
-      setColors(cross.render(window.performance.now(),crossConfig));
-      const update=(now:number)=>{
-        if(stopped)return;
-        frame=null;setColors(cross.render(now,crossConfig));
-        if(cross.activeWaves)frame=window.requestAnimationFrame(update);
+    if (!active && !clickable) return;
+    if (typingConfig) {
+      const effect = createTypingEffect(layout,typingConfig.effect);
+      if (!effect) return;
+      let frame: number | null = null;
+      const stop = () => {
+        if (frame !== null) window.cancelAnimationFrame(frame);
+        frame = null;
+        effect.clear();
       };
-      const keydown=(event:KeyboardEvent)=>{
-        if(event.repeat||!cross.fire(event.code,window.performance.now()))return;
-        if(frame===null)frame=window.requestAnimationFrame(update);
+      const resetColors = () => setColors(active ? effect.render(window.performance.now(), typingConfig) : thumbnail);
+      resetColors();
+      const update = (now: number) => {
+        frame = null;
+        setColors(effect.render(now, typingConfig));
+        if (effect.activeWaves) frame = window.requestAnimationFrame(update);
       };
-      window.addEventListener('keydown',keydown);
-      return()=>{stopped=true;window.removeEventListener('keydown',keydown);if(frame!==null)window.cancelAnimationFrame(frame);cross.clear();};
+      const fire = (code: string) => {
+        if (document.hidden || !effect.fire(code, window.performance.now())) return;
+        if (frame === null) frame = window.requestAnimationFrame(update);
+      };
+      firePreview.current = fire;
+      const releaseKeys = active ? watchLightingKeys(layout, (code, press) => {
+        const target = press.target;
+        if (clickable && (press.composing || (target instanceof HTMLElement && (
+          target.isContentEditable || target.closest('input,textarea,select,[role=dialog]')
+        )))) return;
+        fire(code);
+      }, true) : undefined;
+      const hide = () => { if (document.hidden) { stop(); resetColors(); } };
+      if (clickable) document.addEventListener('visibilitychange', hide);
+      return () => {
+        firePreview.current = null;
+        releaseKeys?.();
+        if (clickable) document.removeEventListener('visibilitychange', hide);
+        stop();
+      };
     }
-    const start = performance.now();
-    const update = () => setColors(renderAnimation(preset.colors, preset.animation, performance.now() - start));
+    const start = window.performance.now();
+    const audio = preset.audio ? createAudioPreview(layout,preset.audio) : null;
+    const update = () => {
+      const elapsed = window.performance.now() - start;
+      setColors(audio ? audio.render(elapsed) : renderAnimation(preset.colors, preset.animation, elapsed));
+    };
+    if (audio && reducedMotion) { setColors(thumbnail); return; }
     update();
     if (reducedMotion) return;
     const timer = window.setInterval(update, 60);
     return () => window.clearInterval(timer);
-  }, [active, preset, layout, reducedMotion,crossConfig]);
-  return <Keyboard modelId={getLayoutModel()} layout={layout} colors={active ? colors : thumbnail} lightPreview lightPreviewPeak={peak} mini />;
+  }, [active, preset, layout, reducedMotion, clickable, typingConfig, thumbnail]);
+  const language = useLanguage();
+  const modelId = getLayoutModel();
+  const visibleColors = active || clickable ? colors : thumbnail;
+  // The service polls at 20 Hz during playback. Redraw only the keyboards whose
+  // colors, geometry or localized legends changed.
+  return useMemo(() => {
+    const clickKey = (index: number) => {
+      const key = layout.find(key => key.index === index);
+      if (key) firePreview.current?.(key.code);
+    };
+    return <Keyboard modelId={modelId} layout={layout} colors={visibleColors} lightPreview lightPreviewPeak={peak} mini
+      onGameKey={clickable ? clickKey : undefined}/>;
+  }, [modelId, layout, visibleColors, peak, clickable, language]);
 }

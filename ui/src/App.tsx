@@ -26,12 +26,15 @@ import {
 } from "lucide-react";
 import { useAirApi } from "./api";
 import { FeedbackToast } from "./FeedbackToast";
+import {audioPending} from './audioPending';
 import {AudioPanel} from "./AudioPanel";
 import {AudioPendingNotice} from './AudioPendingNotice';
 import { NativeLighting } from "./NativeLighting";
 import { Studio } from "./Studio";
+import {AILighting,type LightingDesignDraft} from './AILighting';
 import { UnifiedLibrary, type LibraryFilter } from './UnifiedLibrary';
 import type { WorkSource } from './music/MusicWorks';
+import {ControlDeckSettings} from "./ControlDeck";
 import { FeatureCenter,features } from './FeatureCenter';
 import { sidebarFeatures,type FeatureId } from '../../shared/sidebar-features.mjs';
 import type { MusicEntry } from './music/MusicLab';
@@ -52,7 +55,7 @@ import { useTriggerKeys } from "./TriggerPanel";
 import { Button, Modal, run } from "./primitives";
 import { presets } from "./presets";
 import { applyArtworkAppearance } from "../../shared/render-animation.mjs";
-import { triggerPlaybackConfig } from "../../shared/trigger.mjs";
+import { isTypingTrigger, triggerPlaybackConfig } from "../../shared/trigger.mjs";
 import { blankColors, DEFAULT_ANIMATION } from "./types";
 import type { Scene, StudioMode } from "./types";
 import {useLanguage, setLanguage} from "./i18n";
@@ -68,7 +71,7 @@ import {VoiceControl} from './VoiceControl';
 import type {VoicePage} from './voice-control-actions';
 import {KeyboardPocketLab} from './KeyboardPocketLab';
 
-type Page = "key-buddy" | "desktop-shelf" | "screen-awareness" | "smart-clipboard" | "screen-replay" | "color-picker" | "dock-scenes" | "voice-input" | "features" | "keyboard-pocket" | "drag-convert" | "music" | "typing-sounds" | "selection-question" | "studio" | "library" | "codex" | "device" | "settings" | "game" | "audio" | "offline";
+type Page = "control-deck" | "key-buddy" | "desktop-shelf" | "screen-awareness" | "smart-clipboard" | "screen-replay" | "color-picker" | "dock-scenes" | "voice-input" | "features" | "keyboard-pocket" | "drag-convert" | "music" | "typing-sounds" | "selection-question" | "studio" | "library" | "codex" | "device" | "settings" | "game" | "audio" | "offline";
 const cloneScene = (scene: Scene): Scene => JSON.parse(JSON.stringify(scene));
 const modeForScene = (scene: Scene): StudioMode =>
   scene.trigger ? "trigger" : scene.animation.effect === "static" ? "paint" : "animation";
@@ -82,19 +85,25 @@ const sceneSignature = (scene: Scene) => JSON.stringify([
 type LibraryPlayRequest = { id: string; scene: Scene; action: 'open' | 'new'; context: string; generation: number; navigation: number; restoreKey?: string; saved?: boolean };
 export default function App() {
   const language=useLanguage();
+  const [deckEntry,setDeckEntry]=useState({kind:"cards",serial:0});
   const [draftSession, setDraftSession] = useState(0);
   const [settingsTab, setSettingsTab] = useState<"general"|"lighting"|"permissions"|"updates"|"about"|"ai">("general");
   useEffect(()=>{
     const navigate=(event:Event)=>{
       const target=(event as CustomEvent<string>).detail;
       if(target === "ai" || target === "lighting" || target === "permissions" || target === "updates" || target === "about" || target === "general") {setSettingsTab(target);setPage("settings");}
+      else if(["control-deck","control-deck-ai","control-deck-bind"].includes(target)||typeof target==="string"&&target.startsWith("control-deck-card-")) {
+        setDeckEntry(previous=>({kind:target==="control-deck-ai"?"ai":target==="control-deck-bind"?"binding":target.startsWith("control-deck-card-")?target:"cards",serial:previous.serial+1}));setPage("control-deck");
+      }
+      else if(features.some(f=>f.id===target))setPage(target as FeatureId);
       else if(target === "key-buddy" || target === "desktop-shelf" || target === "screen-awareness" || target === "smart-clipboard" || target === "screen-replay" || target === "color-picker" || target === "dock-scenes" || target === "voice-input" || target === "drag-convert" || target === "keyboard-pocket"){setPage(target);}
       else if(target === "device" || target === "library")setPage(target);
     };
     window.addEventListener("nuphylab:navigate",navigate);
     return()=>window.removeEventListener("nuphylab:navigate",navigate);
   },[]);
-  const [studioMode, setStudioMode] = useState<StudioMode>("paint");
+  const [studioMode, setStudioMode] = useState<StudioMode|'ai-lighting'>("paint");
+  const [lightingDesign,setLightingDesign] = useState<LightingDesignDraft>({prompt:''});
   const [focusCodexColors,setFocusCodexColors] = useState(false);
   const [libraryFilter,setLibraryFilter] = useState<LibraryFilter>('all');
   const [librarySource,setLibrarySource] = useState<WorkSource>('presets');
@@ -185,7 +194,7 @@ export default function App() {
   function voiceNavigate(destination:string){
     const [id,tab]=destination.split('.');
     if(id==='settings'&&tab)setSettingsTab(tab as typeof settingsTab);
-    if(id==='studio'&&tab)setStudioMode(tab as StudioMode);
+    if(id==='studio'&&tab)setStudioMode(tab as typeof studioMode);
     if(id==='library')setLibraryFilter((tab as LibraryFilter)||'all');
     if(id==='music'&&page!=='music')setMusicEntry(null);
     setPage(id as VoicePage);
@@ -194,7 +203,12 @@ export default function App() {
   const loadFromLibrary=async(scene:Scene,create=false)=>{
     if(directLibraryPlay.current||libraryPlayRequest.current||saveLock.current||transitionLock.current)return;
     const epoch=++navigationEpoch.current,generation=libraryPlayGeneration.current;
-    if(await ensureFeature('studio')&&epoch===navigationEpoch.current&&generation===libraryPlayGeneration.current)load(scene,{create});
+    if (!await ensureFeature('studio') || epoch !== navigationEpoch.current || generation !== libraryPlayGeneration.current) return;
+    if (!scene.audio) {load(scene,{create});return;}
+    try {
+      await applyLibraryAudio(scene.audio);
+      if(epoch===navigationEpoch.current && generation===libraryPlayGeneration.current)setPage('audio');
+    } catch(error){notify(error instanceof Error?error.message:'操作失败');}
   };
   const browseMusic=()=>{setLibraryFilter('music');setPage('library');};
   useEffect(()=>{if(state&&!initialNavigation.current){initialNavigation.current=true;if(state.playback.editorId)releaseEditorOutput(state.playback.editorId);if(navigationEpoch.current===0&&!sidebarFeatures(state.settings.sidebarFeatures).includes('studio'))setPage('features');}},[state]);
@@ -224,7 +238,7 @@ export default function App() {
     window.addEventListener("pointerdown",activity);window.addEventListener("keydown",activity);
     return ()=>{window.removeEventListener("pointerdown",activity);window.removeEventListener("keydown",activity);};
   },[state?.settings.lightIdleMs,command]);
-  useTriggerKeys(state, command);
+  useTriggerKeys(state, command, layout);
   useEffect(()=>{
     const show=(event:Event)=>{const value=(event as CustomEvent<{message:string;kind?:'success'|'error'}>).detail;if(value?.message)notify(value.message,value.kind??'success');};
     window.addEventListener('nuphylab:notify',show);return()=>window.removeEventListener('nuphylab:notify',show);
@@ -243,7 +257,7 @@ export default function App() {
       setDraftStorageIssue({model:modelId,kind:'read'});
     }
     setDraft(restored);
-    setStudioMode(modeForScene(restored));
+    setStudioMode(current=>current==='ai-lighting'?current:modeForScene(restored));
     setDraftReady(true);
     setDraftModel(modelId);
     setSaveOpen(false);
@@ -303,14 +317,20 @@ export default function App() {
     if(!id||libraryPlayRequest.current?.id!==id)return;
     libraryPlayRequest.current=null;setPendingLibraryPlay(null);setLibraryPlayBusy(false);
   };
-  const sendLibraryScene = async (scene:Scene,editorId?:string) => {
+  const applyLibraryAudio = async (visual:NonNullable<Scene['audio']>) => {
+    audioPending.setClient({command, readState});
+    audioPending.changeAudio(visual);
+    await audioPending.flushAudio();
+  };
+  const sendLibraryScene = async (scene:Scene,editorId?:string,session=editorId?state?.device.connectionSessionId:undefined) => {
     const {colors,animation,trigger}=scene;
-    const editor=editorId?{editorId,connectionSessionId:state?.device.connectionSessionId}:{};
+    const editor={...(editorId?{editorId}:{}),...(session?{connectionSessionId:session}:{})};
     if(trigger){
       const appearance=applyArtworkAppearance(colors,animation);
       const config=triggerPlaybackConfig(trigger,animation);
-      const lit=config.effect==='cross' ? config.color?.toLowerCase()!=='#000000'
-        : layout.some(key=>appearance[key.index]&&appearance[key.index].toLowerCase()!=='#000000');
+      const lit = isTypingTrigger(config) && config.effect !== 'cross' ? (config.brightness ?? 100) > 0
+        : config.effect === 'cross' ? config.color?.toLowerCase() !== '#000000'
+        : layout.some(key => appearance[key.index] && appearance[key.index].toLowerCase() !== '#000000');
       if(lit){await command({op:'triggerArm',colors:appearance,trigger:config,...editor},{silent:true});return;}
       // An unlit trigger is editable. Show its unlit state without arming it.
       if(editorId){await command({op:'preview',colors:colors.map(()=>'#000000'),...editor},{silent:true});return;}
@@ -350,11 +370,21 @@ export default function App() {
   const playLibraryScene = async (scene:Scene) => {
     if(directLibraryPlay.current||libraryPlayRequest.current||saveLock.current||!canLibraryPlay)return;
     const id=crypto.randomUUID(),context=libraryPlayContext,generation=libraryPlayGeneration.current;
+    const epoch=navigationEpoch.current;
     directLibraryPlay.current=id;setLibraryPlayBusy(true);
     try {
       if(!await ensureFeature('studio'))return;
       if(generation!==libraryPlayGeneration.current||context!==latestLibraryContext.current.context||!latestLibraryContext.current.canPlay)return;
-      await sendLibraryScene(scene);
+      if(scene.audio){
+        await applyLibraryAudio(scene.audio);
+        const current = await readState();
+        if(epoch!==navigationEpoch.current || generation!==libraryPlayGeneration.current ||
+            context!==latestLibraryContext.current.context || !latestLibraryContext.current.canPlay ||
+            state?.device.connectionSessionId!==current.device.connectionSessionId)return;
+        setPage('audio');
+        if(!current.audio?.available)throw new Error('请在 NuPhy Lab 桌面应用中使用声音律动');
+        if(!current.audio.active)await command({op:'audioStart',connectionSessionId:current.device.connectionSessionId},{silent:true});
+      }else await sendLibraryScene(scene);
     }catch(error){
       if(generation===libraryPlayGeneration.current&&context===latestLibraryContext.current.context)
         notify(error instanceof Error?error.message:'操作失败');
@@ -394,8 +424,21 @@ export default function App() {
     } catch {notify('暂时无法读取本机草稿。原记录已保留，请重试读取。');}
   };
   const creative = ["studio", "audio", "offline"].includes(page);
+  const showDesign = (page==='studio'||page==='offline') && studioMode==='ai-lighting';
+  const tabs = nativeOnly && page!=='offline' && page!=='audio'
+    ? [['stock','原生灯效'],['ai-lighting','AI 灯效']] as const
+    : [['paint','绘制'],['animation','动画'],['trigger','按键触发'],['audio','声音律动'],['ai-lighting','AI 灯效']] as const;
+  const activeTab = page==='audio'?'audio':showDesign?'ai-lighting':nativeOnly&&page!=='offline'?'stock':studioMode;
+  function selectStudioTab(id:typeof tabs[number][0]) {
+    if (id==='audio') {setPage('audio');return;}
+    if (id==='ai-lighting' && editorOutput.current) {
+      releaseEditorOutput(editorOutput.current.id);editorOutput.current=null;
+    }
+    setStudioMode(id==='stock'?'paint':id);
+    setPage(nativeOnly && id!=='stock' && id!=='ai-lighting'?'offline':'studio');
+  }
   useEffect(()=>{window.scrollTo(0,0);},[page]);
-  const pageTitle = page === 'key-buddy' ? (language==='en'?'Key Buddy':'键盘搭子') : page === 'desktop-shelf' ? (language==='en'?'Desktop Shelf':'桌面临时暂存台') : page === 'screen-awareness' ? (language==='en'?'Screen Awareness':'AI 屏幕感知') : page === 'smart-clipboard' ? (language==='en'?'Smart Clipboard':'智能剪贴板') : page === 'screen-replay' ? (language==='en'?'Instant Replay':'刚刚怎么了') : page === 'color-picker' ? (language==='en'?'Color Picker':'取色器') : page === 'dock-scenes' ? (language==='en'?'Dock Scenes':'Dock 场景') : page === 'voice-input' ? (language==='en'?'Voice Input':'语音输入') : page === 'features' ? (language==='en'?'Feature Center':'功能中心') : page === 'keyboard-pocket' ? '键盘口袋' : page === 'drag-convert' ? (language === 'en' ? 'Drag Convert' : '拖拽转换') : page === "music" ? "演奏模式" : page === "typing-sounds" ? "模拟声浪" : page === "selection-question" ? "智能框选" : creative ? "灯光创作" : page === "library" ? "作品库" : page === "codex" ? "AI 助手" : page === "game" ? "灯光游戏" : page === "settings" ? "设置" : "设备";
+  const pageTitle = page === 'control-deck' ? (language==='en'?'Control Deck':'控制台') : page === 'key-buddy' ? (language==='en'?'Key Buddy':'键盘搭子') : page === 'desktop-shelf' ? (language==='en'?'Desktop Shelf':'桌面临时暂存台') : page === 'screen-awareness' ? (language==='en'?'Screen Awareness':'AI 屏幕感知') : page === 'smart-clipboard' ? (language==='en'?'Smart Clipboard':'智能剪贴板') : page === 'screen-replay' ? (language==='en'?'Instant Replay':'刚刚怎么了') : page === 'color-picker' ? (language==='en'?'Color Picker':'取色器') : page === 'dock-scenes' ? (language==='en'?'Dock Scenes':'Dock 场景') : page === 'voice-input' ? (language==='en'?'Voice Input':'语音输入') : page === 'features' ? (language==='en'?'Feature Center':'功能中心') : page === 'keyboard-pocket' ? '键盘口袋' : page === 'drag-convert' ? (language === 'en' ? 'Drag Convert' : '拖拽转换') : page === "music" ? "演奏模式" : page === "typing-sounds" ? "模拟声浪" : page === "selection-question" ? "智能框选" : creative ? "灯光创作" : page === "library" ? "作品库" : page === "codex" ? "AI 助手" : page === "game" ? "灯光游戏" : page === "settings" ? "设置" : "设备";
   return (
     <KeyboardModuleContext.Provider value={state?.settings.airTopRightModule === "keycap" ? "keycap" : "rotary"}>
     <div className="app-shell lab-v5" data-page={page} data-native={Boolean((window as Window & {webkit?:unknown}).webkit)}>
@@ -423,17 +466,27 @@ export default function App() {
         <AudioPendingNotice onReturn={()=>setPage('audio')}/>
         {draftStorageIssue?.model===modelId&&<div className="service-error" role="alert"><CircleAlert size={16}/><span>{tr(draftStorageIssue.kind==='read'?'暂时无法读取本机草稿。原记录已保留，请重试读取。':'草稿自动保存失败。当前内容仍在本窗口，关闭前请重试或保存到作品库。')}</span><Button kind="ghost" onClick={()=>draftStorageIssue.kind==='read'?retryDraftRead():writeLocalDraft(modelId,draft)}>{tr(draftStorageIssue.kind==='read'?'重试读取':'重试自动保存')}</Button><Button kind="ghost" onClick={openSave}>{tr('保存作品')}</Button></div>}
         <div className="page-content" inert={exiting}>
-          {creative && (!nativeOnly || page === "offline") && <nav className="lab-tabs creative-tabs" aria-label={tr("灯光创作")}>
-            {([["paint","绘制"],["animation","动画"],["trigger","按键触发"],["audio","声音律动"]] as const).map(([id,label])=><button key={id} data-voice-tab={id} aria-current={(id === "audio" ? page === "audio" : page !== "audio" && studioMode === id) ? "page" : undefined} className={(id === "audio" ? page === "audio" : page !== "audio" && studioMode === id) ? "active" : ""} onClick={()=>{if(id === "audio")setPage("audio");else{setStudioMode(id);setPage("studio");}}}>{tr(label)}</button>)}
+          {creative && <nav className="lab-tabs creative-tabs" aria-label={tr("灯光创作")}>
+            {tabs.map(([id,label])=><button key={id} data-voice-tab={id} aria-current={activeTab===id?'page':undefined} className={activeTab===id?'active':''} onClick={()=>selectStudioTab(id)}>{tr(label)}</button>)}
           </nav>}
+          {creative && connectionDisplay.reason?.showWorkBody && <div className="wireless-notice">
+            <p role="status">{connectionCopy(connectionDisplay.workBody)}</p>
+            <button className="text-button" onClick={()=>setPage('device')}>{connectionCopy({zh:'查看设备',en:'View device'})}</button>
+          </div>}
           {connectionDisplay.stateId === 'bluetoothOnly' && ['studio','library'].includes(page) && <div className="wireless-notice" role="status"><strong>{tr("蓝牙已连接 · 灯光需接线")}</strong><p>{tr("可以编辑、预览和保存作品；播放到键盘、按键灯效及灯光游戏需要 USB 有线连接。")}</p></div>}
-          {nativeOnly && state && ["studio", "audio"].includes(page) && <NativeLighting state={state} layout={layout} command={command}
+          {nativeOnly && !showDesign && state && page === "studio" && <NativeLighting state={state} layout={layout} command={command}
             onOffline={() => setPage("offline")} onDevice={() => setPage("device")}/>}
           {page === "offline" && nativeOnly && <div className="wireless-notice" role="status"><p>{tr("离线绘图仅编辑和保存作品，不向当前固件发送逐键颜色。")}</p><Button onClick={() => setPage("studio")}>{tr("返回原生灯效")}</Button></div>}
-          {tr((page === "studio" && !nativeOnly || page === "offline" || page === "game") && (
+          {showDesign && <AILighting value={lightingDesign} setValue={setLightingDesign} modelId={modelId} connected={!!state?.device.connected}
+            available={!!state&&!serviceError&&!exiting&&addedFeatures.includes('studio')}
+            playSession={canLibraryPlay&&connectionDisplay.stateId==='usbReady'?state?.device.connectionSessionId:undefined}
+            command={command} play={(scene,session)=>sendLibraryScene(scene,undefined,session)}
+            settings={()=>{setSettingsTab('ai');setPage('settings');}}
+            library={()=>{setPage('library');setLibraryFilter('lighting');setLibrarySource('saved');}}/>}
+          {tr(!showDesign && (page === "studio" && !nativeOnly || page === "offline" || page === "game") && (
             <Studio
               key={draftSession}
-              mode={page === "game" ? "game" : page === "offline" ? "paint" : studioMode}
+              mode={page === "game" ? "game" : page === "offline" || studioMode==='ai-lighting' ? "paint" : studioMode}
               layout={layout}
               state={state}
               connectionDisplay={connectionDisplay}
@@ -449,7 +502,7 @@ export default function App() {
               notify={notify}
             />
           ))}{tr(" ")}
-          {page === "audio" && !nativeOnly && <AudioPanel state={state} layout={layout} command={command}/>}
+          {page === "audio" && <AudioPanel state={state} layout={layout} command={command}/>}
           {tr(page === "library" && (
             <UnifiedLibrary
               filter={libraryFilter} onFilter={setLibraryFilter} source={librarySource} onSource={setLibrarySource}
@@ -492,6 +545,8 @@ export default function App() {
           {page === "selection-question" && <SmartSelectionPage/>}
           {page === "dock-scenes" && <DockScenes/>}
           {(page === "screen-awareness" || page === "smart-clipboard") && <AssistSettings key={page} feature={page} onPermissions={()=>{setSettingsTab("permissions");setPage("settings");}} onModels={()=>{setSettingsTab("ai");setPage("settings");}}/>}
+          {page === "control-deck" && <ControlDeckSettings entry={deckEntry} onModels={()=>{setSettingsTab("ai");setPage("settings");}}/>}
+          {page==="device" && addedFeatures.includes("control-deck") && <button className="deck-device-entry" onClick={()=>{setDeckEntry(previous=>({kind:"binding",serial:previous.serial+1}));setPage("control-deck");}}>{language==="en"?"Bind a keyboard or mouse control":"为键盘或鼠标绑定控制台功能"}</button>}
           {page === "key-buddy" && <KeyBuddySettings onModels={()=>{setSettingsTab("ai");setPage("settings");}}/>}
           {page === "desktop-shelf" && <DesktopToolsSettings/>}
           {page === "screen-replay" && <ScreenReplay onPermissions={()=>{setSettingsTab("permissions");setPage("settings");}}/>}

@@ -34,8 +34,9 @@ import { LightingPower } from "../shared/lighting-power.mjs";
 import { layout, blank, defaultAnimation, setLayoutModel, getLayoutModel } from "../shared/layout.mjs";
 import { validateGameType } from "../shared/games.mjs";
 import { GameSession } from "./games.mjs";
+import {DeckKeyLights} from "./deck-key-lights.mjs";
 import { TriggerEffect } from "./trigger.mjs";
-import { TRIGGER_KEYS, TYPING_KEYS, validateTrigger } from "../shared/trigger.mjs";
+import { TRIGGER_KEYS, isTypingTrigger, resolveTypingKeyCode, typingKeysForTrigger, validateTrigger } from "../shared/trigger.mjs";
 import {
   renderAnimation,
   animationDuration,
@@ -77,13 +78,16 @@ const codex = new CodexAdapter();
 const keyAdaptation = new KeyAdaptation(hardware);
 const connectionRecovery = new ConnectionRecovery();
 const connectionWake = new AirConnectionWake();
+const deckLights = new DeckKeyLights();
 hardware.on('disconnected', () => {
+  deckLights.clear();
   connectionWake.absent();
   resetAggregateObservation();
   invalidateLightingCache();
   connectionRecovery.disconnected();
 });
 hardware.on('disconnect', () => {
+  deckLights.clear();
   resetAggregateObservation();
   cancelConnectionWake('helperLost');
   connectionRecovery.disconnected();
@@ -534,7 +538,7 @@ function state() {
     lightPower: {...lightPower.snapshot(store.data.settings), systemIdleAvailable},
     colors,
     previewColors,
-    scenes: store.data.scenes.filter(scene => (scene.modelId ?? "air75-v3") === getLayoutModel()),
+    scenes: store.scenesForModel(getLayoutModel()),
     settings: interfaceSettings(store.data.settings),
     claude: { ...claudeState, slots: claudeSlots(),
       lighting: agentLightingSnapshot('claude', claudeLights, claudeWhole),
@@ -544,6 +548,14 @@ function state() {
     trigger: { ...trigger.snapshot(), monitor: triggerMonitor, warning: triggerWarning },
     firmware: firmware.snapshot(hardware.state),
   };
+}
+function deckLightScope() {
+  const device=hardware.state;
+  if (!store.data.settings.sidebarFeatures.includes('control-deck') || !device.connected || !device.armed ||
+      device.readOnly || device.capabilities?.perKey === false || explicitDisconnect || driverHandoff ||
+      applicationUpdating || stopping || integrationsSuspended || lightPower.sleeping ||
+      !['static','animation','paused'].includes(playback.mode)) return null;
+  return JSON.stringify([device.connectionSessionId,hardware.transportEpoch,device.lightingProfile??0,getLayoutModel()]);
 }
 async function output(input) {
   const wakeFrame = connectionWake.frame(hardware.state, hardware.transportEpoch);
@@ -556,6 +568,7 @@ async function output(input) {
   // rendered afterwards and remains visible until the mode is turned off.
   if (!wakeFrame && (lightPower.sleeping || playback.mode === 'agent')) out = blank();
   const source = wakeFrame ? null : agentLightingSource();
+  if (deckLights.needsFrame()) out=deckLights.render(out,layout,!wakeFrame && !source ? deckLightScope():null);
   if (source) {
     if (store.data.settings[`${source}LightMode`] === 'whole') await muteGameSide();
     if (source === "claude") {
@@ -915,14 +928,14 @@ async function disableTrigger() {
 async function fireTrigger(code, at = performance.now()) {
   if (playback.mode !== "trigger" || !trigger.armed || !hardware.state.connected)
     return trigger.snapshot();
-  const cross=trigger.snapshot().config.effect==='cross';
-  if(cross){
+  const typing = isTypingTrigger(trigger.config);
+  if (typing) {
     lightPower.activity();
     lightPower.update(store.data.settings);
     if(lightPower.sleeping)return trigger.snapshot();
   }
   if (trigger.fire(at,code)) {
-    if(!cross)lightPower.wake();
+    if (!typing) lightPower.wake();
     playback.playing = true;
     await output(trigger.render(performance.now()));
   }
@@ -1200,7 +1213,7 @@ async function tick() {
         }
       }
       await output(frame);
-    } else if (hardware.state.armed && (agentLightingSource() || ambientSettings().enabled && ['static','paused'].includes(playback.mode)))
+    } else if (hardware.state.armed && (agentLightingSource() || (ambientSettings().enabled || deckLights.needsFrame()) && ['static','paused'].includes(playback.mode)))
       await output(playback.mode === 'paused' ? renderAnimation(baseColors, animation, playback.elapsed ?? 0)
         : playback.mode === 'static' ? baseColors : blank());
     else if (ambientSettings().enabled && hardware.state.armed && playback.mode === 'game')
@@ -1308,9 +1321,33 @@ async function serialized(fn) {
   commandTail = result.catch(() => {});
   return result;
 }
+async function typingLightPreviewMap(expectedSession) {
+  const device = hardware.state;
+  const session = device.connectionSessionId ?? null;
+  const unavailable = () => ({connectionSessionId: hardware.state.connectionSessionId ?? null, keyMap: null});
+  if (!session || (expectedSession !== undefined && expectedSession !== session) ||
+      applicationUpdating || driverHandoff || explicitDisconnect || !hardware.child ||
+      !device.connected || !device.identified || device.transport !== 'USB' || !device.protocolReady ||
+      device.capabilities?.functionKeyAdaptation !== true) return unavailable();
+  try {
+    const map = await hardware.request('readKeymap');
+    if (hardware.state.connectionSessionId !== session || !hardware.state.connected ||
+        map.modelId !== device.modelId || map.productId !== device.productId ||
+        map.readOnly !== true || map.geometryVerified !== true) return unavailable();
+    const {readOnly, geometryVerified, locationId, productId, mode, firmwareVersion, defaults, active} = map;
+    return {connectionSessionId: session, keyMap: {readOnly, geometryVerified, locationId, productId, mode, firmwareVersion, defaults, active}};
+  } catch (error) {
+    const transient = !error.code || ['HID_TIMEOUT', 'HID_WRITE_FAILED', 'INVALID_REPLY', 'INVALID_CHECKSUM',
+      'ROUTE_MISMATCH', 'KEYMAP_CHANGED', 'BACKPRESSURE'].includes(error.code);
+    return transient && hardware.state.connected && hardware.state.connectionSessionId === session
+      ? {...unavailable(), retryable: true} : unavailable();
+  }
+}
+
 async function command(req) {
+  if (req.op === 'typingLightPreviewMap') return typingLightPreviewMap(req.connectionSessionId);
   const editorId=typeof req.editorId==='string' && req.editorId.length<=80 ? req.editorId || undefined : undefined;
-  if(editorId && req.connectionSessionId!==undefined && req.connectionSessionId!==hardware.state.connectionSessionId)
+  if((editorId || ['preview','play','audioStart','triggerArm'].includes(req.op)) && req.connectionSessionId!==undefined && req.connectionSessionId!==hardware.state.connectionSessionId)
     throw new Error('键盘连接已更改，请重新打开作品。');
   const feature = ['preview','play','triggerArm','audioStart','nativeLighting'].includes(req.op) ? 'studio'
     : ['gameStart','gameRestart','gameSelect'].includes(req.op) ? 'game' : null;
@@ -1340,6 +1377,13 @@ async function command(req) {
       colors = [...frame.colors.slice(0, hardware.state.keyLedCount), ...Array(Math.max(0,getCanvasCount(getLayoutModel()) - hardware.state.keyLedCount)).fill("#000000")];
       playback = {...playback,mode:"native",playing:false,lastError:null};
       return result;
+    }
+    case "controlDeckLights": {
+      const scope=deckLightScope();
+      if (req.rows?.length && (!scope || req.connectionSessionId!==hardware.state.connectionSessionId || req.modelId!==getLayoutModel()))
+        throw new Error('Control Deck requires the current USB artwork canvas');
+      deckLights.receive(req,scope);
+      return {};
     }
     case "audioInventory": audio.inventory(req); return {};
     case "audioPacket": return {accepted:audio.ingest(req)};
@@ -1754,7 +1798,10 @@ async function command(req) {
       await codexGestures.release();
       const pattern = validateColors(req.colors);
       const config = validateTrigger(req.trigger);
-      if (config.effect==='cross' ? config.color==='#000000' : !layout.some(key => pattern[key.index] !== "#000000"))
+      const typing = isTypingTrigger(config);
+      if ((config.effect === 'cross' && config.color === '#000000') ||
+          (typing && config.brightness === 0) ||
+          (!typing && !layout.some(key => pattern[key.index] !== "#000000")))
         throw new Error("请先绘制图案，或选择默认爱心");
       if (!hardware.state.connected) throw new Error("请先连接键盘");
       audio.stop();
@@ -1771,8 +1818,8 @@ async function command(req) {
         try {
           await hardware.request("triggerMonitor", {
             enabled: true,
-            ...(config.effect==='cross'
-              ? {mode:'typing',keyCodes:TYPING_KEYS.filter(key=>layout.some(position=>position.code===key.code)).map(key=>key.keyCode)}
+            ...(typing
+              ? {mode:'typing',keyCodes:typingKeysForTrigger(config).filter(key=>layout.some(position=>position.code===key.code)).map(key=>key.keyCode)}
               : {keyCode: TRIGGER_KEYS.find((key) => key.code === config.code).keyCode}),
           });
           triggerMonitor = "global";
@@ -1789,17 +1836,24 @@ async function command(req) {
     }
     case "triggerFire":
       if (!trigger.armed) throw new Error("请先启用按键触发");
-      if(trigger.snapshot().config.effect==='cross'){
-        const code=req.code==='F13'?'PrintScreen':req.code??'Space';
-        if(!layout.some(key=>key.code===code))throw new Error('请选择支持的触发按键');
+      if (req.expectedEffect !== undefined) {
+        if (!editorId || editorId !== playback.editorId || playback.mode !== 'trigger' ||
+            !isTypingTrigger(trigger.config) || req.expectedEffect !== trigger.config.effect ||
+            !req.connectionSessionId || req.connectionSessionId !== hardware.state.connectionSessionId)
+          throw new Error('灯效或键盘连接已切换，请重新启用当前灯效。');
+        if (!hardware.state.connected || hardware.state.protocolReady !== true || hardware.state.readOnly ||
+            hardware.state.capabilities?.perKey !== true) throw new Error('当前键盘暂时无法播放灯效。');
+      }
+      if (isTypingTrigger(trigger.config)) {
+        const code = resolveTypingKeyCode(req.code ?? 'Space', layout);
+        if (!code) throw new Error('请选择支持的触发按键');
         return fireTrigger(code);
       }
       return fireTrigger();
     case "triggerKey": {
-      const code=req.code==='F13'?'PrintScreen':req.code;
-      if (triggerMonitor !== "window" || (trigger.snapshot().config.effect==='cross'
-          ? !layout.some(key=>key.code===code)
-          : code !== trigger.snapshot().config.code))
+      const typing = isTypingTrigger(trigger.config);
+      const code = resolveTypingKeyCode(req.code, layout) ?? (typing ? null : req.code);
+      if (triggerMonitor !== "window" || !code || (!typing && code !== trigger.config.code))
         return trigger.snapshot();
       return fireTrigger(code);
     }
@@ -2161,17 +2215,17 @@ hardware.on("shortcut", (event) => {
 });
 hardware.on("triggerKey", (event) => {
   const generation = triggerGeneration;
-  const cross=trigger.snapshot().config.effect==='cross';
-  if (triggerMonitor !== "global" || !trigger.armed || !cross&&trigger.flashing) return;
-  if(cross){
-    const key=TYPING_KEYS.find(key=>key.keyCode===event.keyCode&&layout.some(position=>position.code===key.code));
+  const typing = isTypingTrigger(trigger.config);
+  if (triggerMonitor !== "global" || !trigger.armed || (!typing && trigger.flashing)) return;
+  if (typing) {
+    const key=typingKeysForTrigger(trigger.config).find(key=>key.keyCode===event.keyCode&&layout.some(position=>position.code===key.code));
     if(!key)return;
     const at=performance.now();
     serialized(()=>generation===triggerGeneration?fireTrigger(key.code,at):undefined)
       .catch(error=>{playback.lastError=error.message;});
     return;
   }
-  const selected = TRIGGER_KEYS.find((key) => key.code === trigger.snapshot().config.code);
+  const selected = TRIGGER_KEYS.find((key) => key.code === trigger.config.code);
   if (event.keyCode !== selected?.keyCode) return;
   serialized(() => generation === triggerGeneration ? fireTrigger() : undefined)
     .catch((error) => { playback.lastError = error.message; });

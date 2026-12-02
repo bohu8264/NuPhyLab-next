@@ -1,0 +1,11 @@
+{
+  "version": "1.2.60",
+  "en": [
+    "Open AI Lighting in Lighting Studio and describe the colors, keys and movement you want. The model you select in Models & API creates a lighting design you can preview without a keyboard.",
+    "Generated designs play on a connected keyboard that supports per-key lighting. Give a design your own name and save it to My Works to play or edit later."
+  ],
+  "zh-CN": [
+    "打开灯光创作中的「AI 灯效」，描述想要的颜色、按键和动态效果。使用「模型与 API」中选择的模型生成，即使手边没有键盘，也可以在屏幕上预览。",
+    "连接支持逐键灯光的键盘后，新生成的灯效会直接播放。可以给灯效起名，存入「我的作品」，之后继续编辑或播放。"
+  ]
+}

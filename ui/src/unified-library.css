@@ -5,3 +5,15 @@
 @media(min-width:1450px){.unified-work-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:850px){.unified-work-grid{grid-template-columns:1fr}.unified-library-toolbar{flex-wrap:wrap}.unified-search{width:100%}.unified-music-tools{flex-wrap:wrap}.unified-music-tools>span{width:100%}}
 
 .lab-v5 .unified-library .unified-search input[type=search]{border:0;background:transparent;padding:0;height:22px;box-shadow:none;border-radius:0}.music-work-art .music-roll{width:100%;max-width:290px;height:86px;color:#8c8c8c}.music-roll .roll-grid{stroke:#e4e4e4;stroke-width:1}.music-roll .roll-note{fill:currentColor}.music-work-art .roll-label{display:flex;align-items:center;justify-content:center;gap:6px;font-size:10px;color:#999}
+
+.library-lighting-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+.library-lighting-filters .lab-library-categories { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
+.library-lighting-filters select { margin-left: auto; max-width: 100%; }
+.library-lighting-filters .lab-library-categories > button { min-height: 28px; padding: 3px 10px; border-radius: 6px; font-size: 12px; }
+.library-lighting-filters .lab-library-categories > button[aria-pressed="true"] { background: #f0f0f0; }

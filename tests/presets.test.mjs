@@ -3,10 +3,14 @@ import assert from "node:assert/strict";
 import heartKeys from "../shared/heart-keys.json" with { type: "json" };
 import { KEYBOARD_MODEL_IDS, getKeyboardProfile } from "../shared/keyboard-models.mjs";
 import { layout, getLayoutForModel } from "../shared/layout.mjs";
-import { createPresets, heartColors } from "../shared/presets.mjs";
+import {KEY_EFFECT_PRESETS} from '../shared/key-effects.mjs';
+import {AUDIO_EFFECTS} from '../shared/audio-effects.mjs';
+import {createAudioPreview} from '../shared/audio-preview.mjs';
+import {createTypingEffect} from '../shared/trigger.mjs';
+import { createPresets, heartColors, lightingPresetKind } from "../shared/presets.mjs";
 import { validateAnimation, validateScene } from "../server/storage.mjs";
 import { renderAnimation } from "../shared/render-animation.mjs";
-import {TypingCross} from '../shared/typing-cross.mjs';
+import {AuroraBloom, AURORA_BLOOM_DURATION_MS, MAX_AURORA_BLOOMS} from '../shared/aurora-bloom.mjs';
 
 const lit = (colors) => colors.map((color, index) => color !== "#000000" ? index : -1).filter((index) => index >= 0);
 const holidays = ["santa-hat", "candy-cane", "christmas-tree", "christmas-stocking", "gift-box", "christmas-bell"];
@@ -14,7 +18,8 @@ const retired = ["comet", "rain", "scan"];
 
 test("curated catalog animates every preset and preserves the chosen heart shape", () => {
   const presets = createPresets(layout);
-  assert.deepEqual(presets.map(p => p.id), ["heart", "star", "butterfly", ...holidays, "bad-apple-silhouette", "typing-cross"]);
+  assert.deepEqual(presets.map(p => p.id), ["heart", "star", "butterfly", ...holidays, "aurora-bloom", "bad-apple-silhouette", "typing-cross",
+    ...KEY_EFFECT_PRESETS.map(p=>p.id), ...AUDIO_EFFECTS.map(p=>'audio-'+p.id)]);
   assert.equal(new Set(presets.map((preset) => preset.id)).size, presets.length);
   assert.equal(presets[0].id, "heart");
   assert.equal(presets[0].name, "一颗小心意");
@@ -22,7 +27,8 @@ test("curated catalog animates every preset and preserves the chosen heart shape
   assert.equal(presets.find(p => p.id === "bad-apple-silhouette").name, "Bad Apple");
   assert.ok(!presets.some(preset => ["blank", "diamond", "bowtie", ...retired].includes(preset.id)));
   assert.equal(presets.filter((preset) => preset.category === "pattern").length, 9);
-  assert.equal(presets.filter((preset) => preset.category === "motion").length, 2);
+  for (const [kind,count] of [['normal',10], ['trigger',10], ['audio',14]])
+    assert.equal(presets.filter(p => lightingPresetKind(p) === kind).length, count);
   assert.deepEqual(lit(presets[0].colors).map((index) => layout.find((key) => key.index === index).code).sort(), [...heartKeys].sort());
   assert.equal(lit(presets[0].colors).length, 19);
   assert.ok(lit(presets[0].colors).every((index) => presets[0].colors[index] === "#dc1210"));
@@ -31,12 +37,13 @@ test("curated catalog animates every preset and preserves the chosen heart shape
   assert.deepEqual(heartColors(layout, "#ff1122").filter((color) => color !== "#000000"), Array(19).fill("#ff1122"));
   assert.ok(!JSON.stringify(presets).includes("rainbow"));
   for (const preset of presets) {
-    const cross=preset.trigger?.effect==='cross'?new TypingCross(layout):null;
-    if(cross){
-      assert.ok(cross.render(0,preset.trigger).every(color=>color==='#000000'),'typing preset must wait for input');
-      cross.fire('KeyG',0);
+    const reactive = createTypingEffect(layout,preset.trigger?.effect);
+    const audio = preset.audio && createAudioPreview(layout,preset.audio);
+    if(reactive){
+      assert.ok(reactive.render(0,preset.trigger).every(color=>color==='#000000'),'typing preset must wait for input');
+      reactive.fire('KeyG',0);
     }
-    const frames = Array.from({ length: 100 }, (_, i) => cross?cross.render(i*8,preset.trigger):renderAnimation(preset.colors, preset.animation, i * 80));
+    const frames = Array.from({ length: 100 }, (_, i) => reactive?reactive.render(i*8,preset.trigger):audio?audio.render(i*50):renderAnimation(preset.colors, preset.animation, i * 80));
     assert.ok(new Set(frames.map(JSON.stringify)).size >= 16, `${preset.id}: playback must visibly change`);
   }
   const heart = presets[0];
@@ -54,6 +61,8 @@ test("all preset colors and editable frames round-trip through scene storage", (
     assert.deepEqual(validateAnimation(preset.animation), preset.animation);
     const stored = validateScene(JSON.parse(JSON.stringify(preset)));
     assert.deepEqual(stored.colors, preset.colors);
+    assert.deepEqual(stored.audio, preset.audio);
+    assert.equal(lightingPresetKind(stored),lightingPresetKind(preset));
     assert.deepEqual(stored.animation, preset.animation);
     for (const colors of [preset.colors, ...preset.animation.frames.map((frame) => frame.colors)]) {
       assert.equal(colors.length, 84, preset.id);
@@ -146,4 +155,65 @@ test("silhouette casts the apple, holds its close-up, sweeps to the negative, th
     assert.ok(frames.every(frame => pixel(frame, "Space") === 0 && pixel(frame, "ArrowLeft") === 0));
     assert.ok(new Set(frames.map(f => JSON.stringify(f.colors))).size >= 20);
   }
+});
+
+test("aurora blooms blue to green from the chosen key and returns to black on every keyboard", () => {
+  const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  for (const modelId of KEYBOARD_MODEL_IDS) {
+    const keys = getLayoutForModel(modelId);
+    const preset = createPresets(keys).find(p => p.id === "aurora-bloom");
+    const { colors, animation, trigger } = validateScene({...preset, modelId});
+    assert.equal(trigger.effect, "aurora-bloom", modelId);
+    assert.equal(animation.frames.length, 0, modelId);
+    assert.equal(colors.length, getKeyboardProfile(modelId).canvasCount, modelId);
+    const bloom = new AuroraBloom(keys);
+    const at = ms => bloom.render(ms, trigger);
+    const pixel = (frame, code) => channels(frame[keys.find(key => key.code === code).index]);
+    assert.deepEqual(lit(at(0)), [], modelId);
+    assert.equal(bloom.fire("NotAKey", 0), false);
+    assert.equal(bloom.fire("KeyJ", 0), true);
+    const [, earlyGreen, earlyBlue] = pixel(at(160), "KeyJ");
+    const peak = at(300);
+    const [, peakGreen, peakBlue] = pixel(peak, "KeyJ");
+    const [edgeRed, edgeGreen, edgeBlue] = pixel(peak, "KeyD");
+    const [, lateGreen, lateBlue] = pixel(at(1440), "KeyJ");
+    assert.ok(earlyBlue > earlyGreen && peakGreen > peakBlue && lateBlue > lateGreen, modelId);
+    assert.ok(edgeBlue > edgeRed && edgeRed > edgeGreen && edgeBlue < peakBlue, modelId);
+    assert.ok(lit(at(160)).length < lit(peak).length, modelId);
+    assert.ok(lit(at(1680)).length > 0, modelId);
+    assert.deepEqual(lit(at(AURORA_BLOOM_DURATION_MS)), [], modelId);
+    assert.equal(bloom.activeWaves, 0, modelId);
+    const farKey = keys.some(key => key.code === "Numpad5") ? "Numpad5" : "Escape";
+    bloom.fire(farKey, 2000);
+    assert.ok(pixel(at(2180), farKey).some(value => value > 0), modelId);
+    assert.deepEqual(pixel(at(2180), "KeyJ"), [0, 0, 0], modelId);
+    const used = new Set(keys.map(key => key.index));
+    assert.ok(lit(at(2480)).every(index => used.has(index)), modelId);
+  }
+});
+
+test("aurora keeps independent overlapping waves and bounds fast successive input", () => {
+  const bloom = new AuroraBloom(layout);
+  const at = code => layout.find(key => key.code === code).index;
+  bloom.fire("KeyA", 0);
+  bloom.fire("KeyL", 80);
+  const full = bloom.render(480);
+  const half = bloom.render(480, {brightness:50});
+  assert.ok([at("KeyA"), at("KeyL")].every(index => full[index] !== "#000000" && half[index] !== full[index]));
+  assert.deepEqual(lit(bloom.render(480, {brightness:0})), []);
+  assert.equal(bloom.activeWaves, 2);
+  for (let i = 0; i < 100; i++) bloom.fire("KeyF", 600 + i);
+  assert.equal(bloom.activeWaves, MAX_AURORA_BLOOMS);
+  bloom.clear();
+  assert.deepEqual(lit(bloom.render(800)), []);
+});
+
+test('portable audio scenes cannot change the input source or combine independent triggers',()=> {
+  const audioScene = createPresets(layout).find(p=>p.audio);
+  for(const invalid of [null, {...audioScene.audio,effect:'unknown'}, {...audioScene.audio,color:'#no'},
+      {...audioScene.audio,colorMode:'invalid'}, {...audioScene.audio,source:'microphone'},
+      {...audioScene.audio,noiseFloor:.2}])
+    assert.throws(()=>validateScene({...audioScene,audio:invalid}),/声音律动设置/);
+  assert.throws(()=>validateScene({...audioScene,trigger:{code:'Space',count:3,intervalMs:600}}),/一种互动/);
+  assert.equal(lightingPresetKind({trigger:{code:'Space',count:3,intervalMs:600}}),'trigger');
 });

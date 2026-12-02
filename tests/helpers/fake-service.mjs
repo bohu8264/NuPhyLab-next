@@ -191,6 +191,8 @@ input.on('line',line=>{
   case 'adaptKeys':if(configuration().denyAdapt){reject(request,'mapping denied');break;}answer(request,{verified:true,applied:true});break;
   case 'keyMappingStatus':answer(request,{verified:!configuration().mappingLost});break;
   case 'readKeymap':{
+   const readError = configuration().keymapReadError;
+   if (readError) { reject(request,'simulated keymap read failure',readError); break; }
    if(configuration().consumerBridge){answer(request,consumerKeymap());break;}
    const standard=Array(profile().rows*profile().columns+profile().extraKeys).fill(0);for(let i=1;i<=12;i++)standard[i]=57+i;
    const map=structuredClone(configuration().keymap??{mode:0,locationId:1,firmwareVersion:configuration().firmwareVersion??'1.0.16.6',active:standard,defaults:[standard,standard]});

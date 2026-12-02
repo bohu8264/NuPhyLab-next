@@ -2,9 +2,13 @@
 
 [English guide](README.en.md) · [NuPhy Lab 首页](README.md#中文)
 
-NuPhy Lab 是适用于 macOS 的 **NuPhy AIR65 / AIR75 / AIR100 V3、NODE75 / NODE100（LP / HP）及 Kick75（ANSI）** 灯光创作软件。USB 插入后自动识别型号，作品按键盘分别保存。
+NuPhy Lab 是适用于 macOS 的 **NuPhy AIR65 / AIR75 / AIR100 V3、NODE75 / NODE100（LP / HP）及 Kick75（ANSI）** 灯光创作软件。USB 插入后自动识别型号。手绘作品使用原键盘布局，从「AI 灯效」保存的设计可适配其他支持的布局。
 
 提供绘图、动画、按键触发、游戏、声音律动、作品库，以及 Codex / Claude Code 任务快捷键和状态灯。
+
+## AI 灯效
+
+打开「灯光创作 → AI 灯效」，写下想要的效果，例如“整把键盘常亮红色，WASD 四个键亮白色”。点「生成灯效」后，Lab 会使用「设置 → 模型与 API」中选好的文字模型。没有键盘时，可以切换八种布局预览。用 USB 连接支持逐键灯效的键盘后，生成结果会直接播放。点「保存作品」输入名字，以后可以在「作品库 → 灯光 → 我的作品」里改名或打开编辑。
 
 ## 语音控制
 

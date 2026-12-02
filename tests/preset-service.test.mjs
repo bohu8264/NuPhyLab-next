@@ -9,13 +9,24 @@ test("every built-in preset can be sent, paused and saved through the real servi
   await service.command({ op: "settings", settings: { brightness: 100, codexEnabled: false, quotaSideEnabled: false } });
   for (const preset of createPresets(layout)) {
     const scene = { name: preset.name, colors: preset.colors, animation: preset.animation,
-      ...(preset.trigger?{trigger:preset.trigger}:{}) };
+      ...(preset.trigger?{trigger:preset.trigger}:{}), ...(preset.audio?{audio:preset.audio}:{}) };
     const saved = await service.command({ op: "saveScene", scene });
     assert.equal(saved.ok, true, preset.id);
     assert.notEqual(saved.result.savedScene.id, preset.id, "built-ins must save as independent user scenes");
     assert.equal(saved.result.savedScene.animation.effect, preset.animation.effect);
     if (preset.animation.frames)
       assert.equal(saved.result.savedScene.animation.frames.length, preset.animation.frames.length);
+    if (scene.audio) {
+      await service.command({op:'audioInventory', systemSupported:true, devices:[], microphonePermission:true});
+      assert.deepEqual(saved.result.savedScene.audio,scene.audio);
+      await service.command({op:'settings',settings:{audio:scene.audio}});
+      assert.equal((await service.command({op:'audioStart'})).ok,true,preset.id);
+      const {audio} = await service.state();
+      for (let i=0;i<4;i++) await service.command({op:'audioPacket',session:audio.session,status:'listening',rms:.7,bands:[.8,.7,.5,.35,.25,.2,.1,.05]});
+      await until(service.state,state=>state.playback.mode==='audio' && state.colors.some(c=>c!=='#000000'),preset.id);
+      assert.equal((await service.command({op:'audioStop'})).ok,true);
+      continue;
+    }
     const before = (await service.state()).playback.framesSent;
     const result = await service.command({
       op: scene.trigger?'triggerArm':"play",

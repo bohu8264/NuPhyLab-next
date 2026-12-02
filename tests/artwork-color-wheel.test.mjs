@@ -11,6 +11,7 @@ import {blank,airLayout,kickLayout} from '../shared/layout.mjs';
 import * as appearance from '../shared/render-animation.mjs';
 import * as triggers from '../shared/trigger.mjs';
 import * as typingCross from '../shared/typing-cross.mjs';
+import * as auroraBloom from '../shared/aurora-bloom.mjs';
 import * as color from '../shared/color.mjs';
 import {Store,validateAnimation} from '../server/storage.mjs';
 import {appDraftFixture,scene} from './helpers/app-draft-fixture.mjs';
@@ -131,7 +132,7 @@ async function paletteFixture(initial){
     if(name==='react')return react;if(name==='react/jsx-runtime')return{jsx,jsxs:jsx,Fragment:Symbol.for('fixture.Fragment')};
     if(name.endsWith('.css'))return{};if(name==='lucide-react')return new Proxy({},{get:(_t,key)=>component(String(key))});
     if(name==='./i18n')return{t:v=>v};if(name==='./rangeStyle')return{rangeStyle:()=>({})};
-    if(name==='../../shared/render-animation.mjs')return appearance;if(name==='../../shared/trigger.mjs')return triggers;if(name==='../../shared/typing-cross.mjs')return typingCross;if(name==='../../shared/color.mjs')return color;
+    if(name==='../../shared/render-animation.mjs')return appearance;if(name==='../../shared/trigger.mjs')return triggers;if(name==='../../shared/typing-cross.mjs')return typingCross;if(name==='../../shared/aurora-bloom.mjs')return auroraBloom;if(name==='../../shared/color.mjs')return color;
     if(name==='./presets')return{DEFAULT_COLOR:'#d07d74'};if(name==='./ColorWheel')return{ColorWheel:component('ColorWheel')};
     if(name==='./primitives')return{Button:component('Button'),Switch:component('Switch'),run:p=>p};
     return new Proxy({},{get:(_t,key)=>component(String(key))});
@@ -192,7 +193,7 @@ async function studioFixture(mode){
     if(name==='./keyboard-geometry')return {keyboardGeometry};
     if(name==='react')return react;if(name==='react/jsx-runtime')return{jsx,jsxs:jsx,Fragment:Symbol.for('fixture.Fragment')};if(name.endsWith('.css'))return{};
     if(name==='lucide-react')return new Proxy({},{get:(_t,key)=>component(String(key))});if(name==='./i18n')return{t:v=>v};
-    if(name==='./rangeStyle')return{rangeStyle:()=>({})};if(name==='../../shared/render-animation.mjs')return appearance;if(name==='../../shared/trigger.mjs')return triggers;if(name==='../../shared/typing-cross.mjs')return typingCross;
+    if(name==='./rangeStyle')return{rangeStyle:()=>({})};if(name==='../../shared/render-animation.mjs')return appearance;if(name==='../../shared/trigger.mjs')return triggers;if(name==='../../shared/typing-cross.mjs')return typingCross;if(name==='../../shared/aurora-bloom.mjs')return auroraBloom;
     if(name==='./useWorkspaceLayout')return{useWorkspaceLayout:()=>({mode:'flow',style:{},headerRef:{},gridRef:{},stageRef:{},keyboardRef:{},auxiliaryRef:{},returnToKeyboard(){}})};
     if(name==='./connection-copy-v7')return{canvasCaption:()=>'',connectionCopy:v=>v?.zh??'',keyboardActionHint:()=>''};
     if(name==='../../shared/device-status.mjs')return{lightingUnavailableMessage:()=>''};
@@ -202,7 +203,7 @@ async function studioFixture(mode){
   };
   const window={matchMedia:()=>({matches:false,addEventListener(){},removeEventListener(){}}),setInterval(){return 0;},clearInterval(){}};
   const source=await readFile(new URL('../ui/src/Studio.tsx',import.meta.url),'utf8');
-  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,require,window,document:{querySelector:()=>null},structuredClone,performance:{now:()=>0},setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id),Math,Number,Object,Array,String,Boolean,JSON,Set});
+  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,require,window,document:{querySelector:()=>null},crypto:globalThis.crypto,structuredClone,performance:{now:()=>0},setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id),Math,Number,Object,Array,String,Boolean,JSON,Set});
   const walk=(node,out=[])=>{if(Array.isArray(node))node.forEach(n=>walk(n,out));else if(node&&typeof node==='object'&&'type'in node){out.push(node);walk(node.props.children,out);}return out;};
   const text=node=>node==null||typeof node==='boolean'?'':typeof node==='string'||typeof node==='number'?String(node):Array.isArray(node)?node.map(text).join(''):text(node.props?.children);
   const render=()=>{let attempts=0;do{if(++attempts>30)throw Error('Studio fixture render loop');cursor=0;dirty=false;tree=exports.Studio(props);for(const effect of effects.splice(0))effect();}while(dirty);return tree;};

@@ -5,14 +5,18 @@ import {airLayout} from '../shared/layout.mjs';
 import geometry from '../ui/src/keyboard-geometry.json' with {type:'json'};
 import * as appearance from '../shared/render-animation.mjs';
 import * as triggers from '../shared/trigger.mjs';
+import * as presetKinds from '../shared/presets.mjs';
+import {KEY_EFFECT_PRESETS} from '../shared/key-effects.mjs';
+import * as audioPreview from '../shared/audio-preview.mjs';
 import * as typing from '../shared/typing-cross.mjs';
+import * as aurora from '../shared/aurora-bloom.mjs';
 
 const animation={effect:'static',direction:'right',speed:4,loop:true,frames:[]};
 const preset=()=>({id:'typingCross',name:'一石二鸟',category:'pattern',description:'Fixture cross',
   colors:Array(84).fill('#ffffff'),animation:{...animation,colorOverride:'#80c040',brightness:50},
   trigger:{code:'Space',count:3,intervalMs:600,effect:'cross',color:'#ffffff',speed:4}});
 
-async function fixture(catalog=[preset()],scenes=[]){
+async function fixture(catalog=[preset()],scenes=[],connected=true){
   const commands=[],loads=[],plays=[],frames=new Map(),listeners=new Set();let now=1000,nextFrame=1,prevented=0;
   const Keyboard='FixtureKeyboard';
   const env=createVMEnvironment({
@@ -26,8 +30,10 @@ async function fixture(catalog=[preset()],scenes=[]){
     '../../shared/device-status.mjs':{lightingUnavailableMessage:()=>''},
     '../../shared/render-animation.mjs':appearance,
     '../../shared/trigger.mjs':triggers,
-    '../../shared/typing-cross.mjs':typing,
+    '../../shared/presets.mjs':presetKinds,
+    '../../shared/audio-preview.mjs':audioPreview,
   });
+  env.modules['./lightingKeyEvents']=(await env.load(new URL('../ui/src/lightingKeyEvents.ts',import.meta.url))).exports;
   env.window.performance={now:()=>now};
   env.window.requestAnimationFrame=callback=>{const id=nextFrame++;frames.set(id,callback);return id;};
   env.window.cancelAnimationFrame=id=>frames.delete(id);
@@ -36,7 +42,7 @@ async function fixture(catalog=[preset()],scenes=[]){
   env.window.addEventListener=(kind,callback)=>{if(kind==='keydown')listeners.add(callback);add(kind,callback);};
   env.window.removeEventListener=(kind,callback)=>{if(kind==='keydown')listeners.delete(callback);remove(kind,callback);};
   const Library=(await env.load(new URL('../ui/src/Library.tsx',import.meta.url))).exports.Library;
-  const props={layout:airLayout,state:{device:{connected:true,capabilities:{perKey:true}},settings:{brightness:100},
+  const props={layout:airLayout,state:{device:{connected,capabilities:{perKey:true}},settings:{brightness:100},
     firmware:{compatible:true},scenes},command:async body=>commands.push(body),
   onLoad:value=>loads.push(value),onPlay:value=>plays.push(value),onNew(){},notify(){}};
   const library=env.mount(Library,props);
@@ -47,11 +53,43 @@ async function fixture(catalog=[preset()],scenes=[]){
   const updatePreview=()=>{library.render();const node=previewNode(catalog[0].id);preview.update(node.props);};
   const toggle=()=>{const button=walkAll(article(catalog[0].id),node=>node.props?.className==='lab-library-preview')[0];button.props.onClick();updatePreview();};
   const key=(code,{repeat=false,at=now}={})=>{now=at;env.window.dispatchEvent({type:'keydown',code,repeat,preventDefault(){prevented++;}});preview.render();};
+  const clickKey=(index,at=now)=>{now=at;preview.tree.props.onGameKey(index);preview.render();};
   const frame=at=>{now=at;const work=[...frames.values()];frames.clear();for(const callback of work)callback(at);preview.render();};
-  return{env,props,library,preview,nodes,article,toggle,key,frame,frames,listeners,commands,loads,plays,
+  return{env,props,library,preview,nodes,article,toggle,key,clickKey,frame,frames,listeners,commands,loads,plays,
     colors:()=>plain(preview.tree.props.colors),prevented:()=>prevented,
     unmount(){preview.unmount();library.unmount();}};
 }
+
+test('the built-in Aurora card previews clicked keys offline and listens for typing only after opting in',async()=>{
+  const bloom={id:'aurora-bloom',name:'极光晕染',category:'motion',description:'Fixture aurora',
+    colors:Array(84).fill('#000000'),animation,trigger:{code:'Space',count:3,intervalMs:600,effect:'aurora-bloom',speed:4}};
+  const f=await fixture([bloom],[],false);
+  const config=triggers.triggerPlaybackConfig(bloom.trigger,bloom.animation);
+  const index=airLayout.find(key=>key.code==='KeyF').index;
+  assert.deepEqual(f.colors(),aurora.auroraBloomThumbnail(airLayout));
+  assert.equal(f.listeners.size,0);
+  assert.ok(f.nodes().some(n=>n.type==='div'&&n.props.className==='lab-library-art lab-library-reactive-art'));
+  assert.ok(f.nodes().find(n=>n.props.className==='lab-library-play-v8').props.disabled);
+  const reference=new aurora.AuroraBloom(airLayout);
+  f.clickKey(index,1000);
+  reference.fire('KeyF',1000);
+  f.frame(1190);
+  assert.deepEqual(f.colors(),reference.render(1190,config));
+  assert.notEqual(f.colors()[index],'#000000');
+  f.frame(3200);
+  assert.ok(f.colors().every(color=>color==='#000000'),'pointer preview fades back to dark');
+  f.key('KeyF',{at:3201});assert.equal(f.frames.size,0);
+  f.toggle();assert.equal(f.listeners.size,1);
+  f.key('KeyL',{at:3300});
+  reference.fire('KeyL',3300);
+  f.frame(3490);assert.deepEqual(f.colors(),reference.render(3490,config));
+  f.toggle();
+  assert.equal(f.frames.size,0);
+  assert.equal(f.listeners.size,0);
+  assert.deepEqual(f.colors(),aurora.auroraBloomThumbnail(airLayout));
+  assert.deepEqual(f.commands,[]);assert.deepEqual(f.loads,[]);assert.deepEqual(f.plays,[]);
+  f.unmount();
+});
 
 test('Library cross Eye waits for real keys, ignores repeats, layers independent waves and never writes hardware',async()=>{
   const f=await fixture();
@@ -67,7 +105,7 @@ test('Library cross Eye waits for real keys, ignores repeats, layers independent
   f.frame(1030);assert.deepEqual(f.colors(),reference.render(1030,{color:'#406020',speed:4}));
   assert.ok(f.colors().some(color=>color!=='#000000'));
   f.key('KeyL',{at:1050});reference.fire('KeyL',1050);
-  f.key('KeyL',{at:1060,repeat:true});f.key('MediaPlayPause',{at:1070});
+  f.key('KeyL',{at:1060,repeat:true});f.key('MediaPlayPause',{at:1070});reference.fire('F8',1070);
   f.frame(1120);
   assert.deepEqual(f.colors(),reference.render(1120,{color:'#406020',speed:4}));
   const onlyLast=new typing.TypingCross(airLayout);onlyLast.fire('KeyL',1050);
@@ -130,4 +168,80 @@ test('white silhouette keys remain distinct from unlit keys in the lighting prev
   keyboard.update({...props, lightPreview:false});
   assert.deepEqual(capColors().slice(0,2), ['#FCFCFC','#f2f2f2']);
   keyboard.unmount();
+});
+
+test('both library effects light the actual F1–F12 positions with native, DOM and duplicate deliveries',async()=>{
+  for(const id of ['cross','aurora-bloom']){
+    const value=preset();
+    value.trigger=id==='cross' ? value.trigger : {effect:id,code:'Space',count:3,intervalMs:600,speed:4};
+    const f=await fixture([value]);
+    const {window,document}=f.env,calls=[];
+    window.webkit={messageHandlers:{typingLightPreview:{postMessage:async value=>calls.push(value.active)}}};
+    f.toggle();assert.deepEqual(calls,[true]);
+    const ref=id==='cross'?new typing.TypingCross(airLayout):new aurora.AuroraBloom(airLayout);
+    const config=triggers.triggerPlaybackConfig(value.trigger,value.animation);
+    const keyDown=(code,at)=>window.dispatchEvent({type:'keydown',code,timeStamp:at});
+    const native=(code,at)=>window.dispatchEvent({type:'nuphylab:typing-light-key',detail:{code,timeMs:at+10000}});
+    window.performance.timeOrigin=10000;
+    for(let index=1;index<=12;index++){
+      const code='F'+index,at=1000+2000*index;
+      f.frame(at);
+      if(index%3===0)native(code,at);
+      else if(index%3===1){native(code,at);keyDown(code,at+1);}
+      else{keyDown(code,at);native(code,at+1);}
+      ref.fire(code,at);
+      f.frame(at+45);
+      assert.deepEqual(f.colors(),ref.render(at+45,config),code);
+    }
+    document.hidden=true;document.dispatchEvent({type:'visibilitychange'});
+    native('F1',40000);keyDown('F1',40000);
+    assert.deepEqual(calls,[true,false]);
+    document.hidden=false;document.dispatchEvent({type:'visibilitychange'});f.toggle();
+    assert.deepEqual(calls,[true,false,true,false]);assert.deepEqual(f.commands,[]);
+    f.unmount();
+  }
+});
+
+test('new key-triggered cards preview the clicked function key offline and clear when they fade', async () => {
+  const catalog=presetKinds.createPresets(airLayout);
+  const index=airLayout.find(key=>key.code==='F4').index;
+  for(const {id} of KEY_EFFECT_PRESETS){
+    const work=catalog.find(item=>item.trigger?.effect===id);
+    assert.ok(work,id);
+    const f=await fixture([work],[],false);
+    f.clickKey(index,1000);f.frame(1000);
+    assert.notEqual(f.colors()[index],'#000000',id);
+    assert.equal(f.colors().filter(color=>color!=='#000000').length,1,id);
+    f.frame(5000);assert.equal(f.frames.size,0);
+    assert.equal(f.listeners.size,0);assert.deepEqual(f.commands,[]);assert.deepEqual(f.plays,[]);
+    f.unmount();
+  }
+});
+
+test('audio cards preview a simulated beat offline and preserve settings only on explicit edit or play', async () => {
+  const work=presetKinds.createPresets(airLayout).find(item=>item.audio?.effect==='bass-iris');
+  const offline=await fixture([work],[],false);
+  assert.equal(offline.env.timers.size,0);
+  const thumbnail=offline.preview.tree;
+  offline.preview.render();
+  assert.equal(offline.preview.tree,thumbnail,'an unrelated state poll reuses the idle keyboard');
+  assert.ok(offline.nodes().find(n=>n.props.className==='lab-library-play-v8').props.disabled);
+  offline.toggle();assert.equal(offline.env.timers.size,1);assert.equal(offline.listeners.size,0);
+  const initial=offline.colors();
+  offline.frame(1650);
+  for(const callback of offline.env.timers.values())callback();
+  offline.preview.render();
+  assert.notDeepEqual(offline.colors(),initial);
+  offline.toggle();assert.equal(offline.env.timers.size,0);
+  assert.deepEqual(offline.commands,[]);assert.deepEqual(offline.plays,[]);assert.deepEqual(offline.loads,[]);
+  offline.unmount();
+  const connected=await fixture([work]);
+  const open=connected.nodes().find(n=>n.type==='Button'&&textOf(n)==='律动设置');
+  open.props.onClick();assert.deepEqual(connected.plays,[]);
+  connected.nodes().find(n=>n.props.className==='lab-library-play-v8').props.onClick();
+  for(const scene of [...connected.loads,...connected.plays]){
+    assert.deepEqual(plain(scene.audio),work.audio);
+    assert.notEqual(scene.audio,work.audio);assert.equal(scene.id,undefined);
+  }
+  connected.unmount();
 });

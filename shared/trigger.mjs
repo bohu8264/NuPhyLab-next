@@ -1,4 +1,8 @@
 import keys from "./trigger-keys.json" with { type: "json" };
+import {KEY_EFFECT_PRESETS, createDesignedKeyEffect, designedKeyThumbnail, isDesignedKeyEffect} from './key-effects.mjs';
+import {TypingCross, typingCrossThumbnail} from './typing-cross.mjs';
+import {AuroraBloom, auroraBloomThumbnail} from './aurora-bloom.mjs';
+import {canvasCountForLayout} from './keyboard-models.mjs';
 import {applyArtworkAppearance} from './render-animation.mjs';
 
 export const DEFAULT_TRIGGER = Object.freeze({
@@ -14,27 +18,99 @@ export const TYPING_KEYS = Object.freeze([...TRIGGER_KEYS,
   {code:'AltLeft',label:'Opt',keyCode:58},{code:'AltRight',label:'Opt',keyCode:61},
   {code:'MetaLeft',label:'Cmd',keyCode:55},{code:'MetaRight',label:'Cmd',keyCode:54},
   {code:'Fn',label:'Fn',keyCode:63},{code:'PrintScreen',label:'Print',keyCode:105},
+  {code:'ScrollLock',label:'ScrLk',keyCode:107},{code:'Pause',label:'Pause',keyCode:113},
 ].map(key=>Object.freeze({...key})));
 const codes = new Set(TRIGGER_KEYS.map((key) => key.code));
+// Lighting positions are macOS virtual key codes, except for a dedicated
+// consumer key with no VK, encoded as (HID usage page << 16) | usage.
+export const keyLightInputs = Object.freeze([
+  ...TYPING_KEYS,
+  Object.freeze({code:'LaunchCalculator', label:'Calc', keyCode:0x0c0192}),
+  ...[
+    ['NumLock', 'Num', 0x47],
+    ['NumpadDivide', '/', 0x4b], ['NumpadMultiply', '*', 0x43],
+    ['NumpadSubtract', '-', 0x4e], ['NumpadAdd', '+', 0x45],
+    ['NumpadDecimal', '.', 0x41], ['NumpadEnter', 'Enter', 0x4c],
+    ['Numpad0', '0', 0x52], ['Numpad1', '1', 0x53], ['Numpad2', '2', 0x54],
+    ['Numpad3', '3', 0x55], ['Numpad4', '4', 0x56], ['Numpad5', '5', 0x57],
+    ['Numpad6', '6', 0x58], ['Numpad7', '7', 0x59], ['Numpad8', '8', 0x5b], ['Numpad9', '9', 0x5c],
+  ].map(([code, label, keyCode]) => Object.freeze({code, label, keyCode})),
+]);
+
+export function isTypingTrigger(config) {
+  return config?.effect === 'cross' || config?.effect === 'aurora-bloom' || isDesignedKeyEffect(config?.effect);
+}
+
+export function typingEffectDescription(effect) {
+  if (effect === 'cross') return '按任意键，从对应位置向横纵扩散。';
+  if (effect === 'aurora-bloom') return '按任意键，从对应位置荡开极光。';
+  return KEY_EFFECT_PRESETS.find(design => design.id === effect)?.description;
+}
+
+export function createTypingEffect(layout, effect) {
+  if (effect === 'cross') return new TypingCross(layout);
+  if (effect === 'aurora-bloom') return new AuroraBloom(layout);
+  return createDesignedKeyEffect(layout, effect);
+}
+
+export function typingEffectThumbnail(layout, config) {
+  if (config?.effect === 'cross') return typingCrossThumbnail(layout, config.color);
+  if (config?.effect === 'aurora-bloom')
+    return applyArtworkAppearance(auroraBloomThumbnail(layout), {brightness:config.brightness});
+  if (isDesignedKeyEffect(config?.effect)) return designedKeyThumbnail(layout, config);
+  return Array(canvasCountForLayout(layout)).fill('#000000');
+}
+
+export function typingKeysForTrigger(config) {
+  return isTypingTrigger(config) ? keyLightInputs : TYPING_KEYS;
+}
+
+// macOS and WebKit may describe a top-row press by the keycap's action.
+// Direct positions win on boards with their own dedicated key for that action.
+const typingKeyAliases = new Map(Object.entries({
+  F13: 'PrintScreen', F14: 'ScrollLock', F15: 'Pause',
+  BrightnessDown: 'F1', BrightnessUp: 'F2',
+  MissionControl: 'F3', LaunchMissionControl: 'F3',
+  BrowserSearch: 'F4', Spotlight: 'F4', Dictation: 'F5', DoNotDisturb: 'F6',
+  MediaTrackPrevious: 'F7', MediaPreviousTrack: 'F7', MediaPlayPause: 'F8',
+  MediaTrackNext: 'F9', MediaNextTrack: 'F9',
+  AudioVolumeMute: 'F10', AudioVolumeDown: 'F11', AudioVolumeUp: 'F12',
+  VolumeMute: 'F10', VolumeDown: 'F11', VolumeUp: 'F12',
+}));
+
+export function resolveTypingKeyCode(code, layout) {
+  if (layout.some(key => key.code === code)) return code;
+  const alias = typingKeyAliases.get(code);
+  return alias && layout.some(key => key.code === alias) ? alias : null;
+}
 
 export function validateTrigger(input = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("按键触发设置格式无效");
   for (const key of Object.keys(input))
-    if (!["code", "count", "intervalMs", "effect", "color", "speed"].includes(key))
+    if (!["code", "count", "intervalMs", "effect", "color", "speed", "brightness"].includes(key))
       throw new Error("不支持的按键触发设置项：" + key);
   const config = { ...DEFAULT_TRIGGER, ...input };
-  if (config.effect !== undefined && config.effect !== 'cross') throw new Error('不支持的按键触发灯效');
+  const typing = isTypingTrigger(config);
+  if (config.effect !== undefined && !typing) throw new Error('不支持的按键触发灯效');
   if (config.effect === 'cross') {
     config.color ??= '#ffffff';
-    config.speed ??= 4;
     if (typeof config.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(config.color))
       throw new Error('触发颜色必须是有效的 RGB 颜色');
+    config.color = config.color.toLowerCase();
+  } else if (config.color !== undefined || (!typing && config.speed !== undefined)) {
+    throw new Error('此触发效果不支持颜色或速度设置');
+  }
+  if (typing) {
+    config.speed ??= 4;
     if (!Number.isFinite(config.speed) || config.speed < 1 || config.speed > 10)
       throw new Error('触发速度应在 1–10 之间');
-    config.color = config.color.toLowerCase();
-  } else if (config.color !== undefined || config.speed !== undefined) {
-    throw new Error('此触发效果不支持颜色或速度设置');
+  }
+  if (config.brightness !== undefined) {
+    if (!typing || config.effect === 'cross')
+      throw new Error("不支持的按键触发设置项：brightness");
+    if (!Number.isFinite(config.brightness) || config.brightness < 0 || config.brightness > 100)
+      throw new Error("作品亮度应在 0–100 之间");
   }
   if (!codes.has(config.code)) throw new Error("请选择支持的触发按键");
   if (!Number.isInteger(config.count) || config.count < 1 || config.count > 20)
@@ -44,11 +120,12 @@ export function validateTrigger(input = {}) {
   return config;
 }
 
-// Shared by Library, Studio and previews: saved raw settings keep their colour,
-// while the submitted cross receives the same artwork appearance as its canvas.
+// Keep the saved trigger settings intact and apply artwork appearance on playback.
 export function triggerPlaybackConfig(input, animation = {}) {
   const config = validateTrigger(input);
-  return config.effect === 'cross'
-    ? {...config, color:applyArtworkAppearance([config.color], animation)[0]}
-    : config;
+  if (config.effect === 'cross')
+    return {...config, color: applyArtworkAppearance([config.color], animation)[0]};
+  if (isTypingTrigger(config) && animation.brightness !== undefined)
+    return validateTrigger({...config, brightness: (config.brightness ?? 100) * animation.brightness / 100});
+  return config;
 }

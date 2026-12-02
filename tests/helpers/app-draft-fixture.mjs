@@ -1,3 +1,4 @@
+import {createAudioPendingStore} from '../../ui/src/audioPending.ts';
 import * as sidebarFeatures from '../../shared/sidebar-features.mjs';
 // Executes the production App.tsx and draftPersistence.ts. Child rendering,
 // React scheduling, API and browser storage are controlled; never React DOM,
@@ -45,7 +46,9 @@ export async function appDraftFixture(options={}){
   const sharedImport=name=>name==='../../shared/layout.mjs'?layouts:name==='../../shared/keyboard-models.mjs'?keyboardModels:null;
   const types=compile(typesSource,name=>sharedImport(name)??(()=>{throw Error('Unexpected types import '+name);})());
   const persistence=compile(helperSource,name=>name==='./types'?types:name==='../../shared/trigger.mjs'?{validateTrigger}:sharedImport(name)??(()=>{throw Error('Unexpected persistence import '+name);})());
+  const audioStore=createAudioPendingStore();
   const requireApp=name=>{
+    if(name==='./audioPending')return {audioPending:audioStore};
     if(name==='../../shared/preset-names.mjs')return presetNames;
     if(sharedImport(name))return sharedImport(name);
     if(name==='react')return react;
@@ -74,6 +77,7 @@ export async function appDraftFixture(options={}){
     if(name==='./UnifiedLibrary')return {UnifiedLibrary:component('Library')};
     if(name==='./DockScenes')return {DockScenes:component('DockScenes')};
     if(name==='./MySelectionCommands')return {SmartSelectionPage:component('SelectionLab')};
+    if(name==='./ControlDeck')return {ControlDeckSettings:component('ControlDeckSettings')};
     if(name==='./KeyBuddySettings')return {KeyBuddySettings:component('KeyBuddySettings')};
     if(name==='./DesktopToolsSettings')return {DesktopToolsSettings:component('DesktopToolsSettings')};
     if(name==='./AssistSettings')return {AssistSettings:component('AssistSettings')};
@@ -83,7 +87,7 @@ export async function appDraftFixture(options={}){
     if(name==='./KeyboardPocketLab')return {KeyboardPocketLab:component('KeyboardPocketLab')};
     if(name==='./music/persistence')return{prepareMusicLibraryAction:async()=>{}};
     if(name==='./music/MusicLab')return {MusicLab:component('MusicLab')};
-    const child=name.match(/^\.\/(FeedbackToast|AudioPanel|AudioPendingNotice|NativeLighting|Studio|Library|Codex|ClaudeCode|Device|Settings|SelectionLab|TypingSounds|DragConvertLab|VoiceInput|StartupGuide)$/)?.[1];
+    const child=name.match(/^\.\/(FeedbackToast|AudioPanel|AudioPendingNotice|AILighting|NativeLighting|Studio|Library|Codex|ClaudeCode|Device|Settings|SelectionLab|TypingSounds|DragConvertLab|VoiceInput|StartupGuide)$/)?.[1];
     if(child)return{[child]:component(child)};
     throw Error('Unexpected App import '+name);
   };

@@ -18,3 +18,5 @@ export function pointToHueSaturation(
   radius: number,
   previousHue?: number,
 ): Pick<HSV, "h" | "s">;
+
+export function scaleColor(hex: string, scale: number): string;

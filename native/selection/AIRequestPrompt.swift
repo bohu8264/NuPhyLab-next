@@ -3,7 +3,12 @@ import Foundation
 public struct AIRequestPrompt: Equatable, Sendable {
     public var system: String?
     public var user: String
-    public init(system: String? = nil, user: String) { self.system = system; self.user = user }
+    public var prefersJSONObject: Bool
+    public init(system: String? = nil, user: String, prefersJSONObject: Bool = false) {
+        self.system = system
+        self.user = user
+        self.prefersJSONObject = prefersJSONObject
+    }
 
     public static func interaction(user: String) -> AIRequestPrompt {
         .init(system: """

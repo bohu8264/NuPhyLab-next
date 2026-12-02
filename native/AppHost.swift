@@ -540,6 +540,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     var audioSending = false
     var window: NSWindow!
     var web: WKWebView!
+    private let previewFunctionRow = LightingFunctionRow()
+    private var wantsPreviewFunctionRow = false
+    private struct PreviewMapScope: Equatable {
+        var session: String
+        var profile: Int?
+        var adaptation: String?
+    }
+    private var previewMapScope: PreviewMapScope?
+    private var previewMapRetryAt: TimeInterval?
+    private var previewMapAttempts = 0
+    private var previewMapRequest: URLSessionDataTask?
+    private var previewMapGeneration = 0
     var worker: Process?
     var statusItem: NSStatusItem!
     var baseURL: URL?
@@ -644,11 +656,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     let voiceControl = LabVoiceControl(hasKey: LabKeychain.has, readKey: LabKeychain.read)
     lazy var colorPicker = LabColorPicker(directory:dataDirectory)
     lazy var keyBuddy = KeyBuddy()
+    lazy var controlDeck=ControlDeck(directory:dataDirectory.appendingPathComponent("control-deck"))
+    private var deckDevice:[String:Any]=[:], deckEntries:[[String:Any]]=[], deckBrightness:Int?, deckTaskCount:Int?
+    let lightingDesigner = LightingDesigner()
     lazy var desktopTools = DesktopTools(directory:dataDirectory.appendingPathComponent("desktop-shelves"))
     lazy var assist = AssistTools(directory:dataDirectory.appendingPathComponent("smart-clipboard"))
     lazy var myCommands = MySelectionCommands(directory:dataDirectory)
     let screenReplay = ScreenReplay()
-    private var pickerOrReplayShortcutBusy: Bool { colorPicker.busy || screenReplay.shortcut.isRecording || myCommands.busy || assist.busy || desktopTools.interactive }
+    private var pickerOrReplayShortcutBusy: Bool { colorPicker.busy || screenReplay.shortcut.isRecording || myCommands.busy || assist.busy || desktopTools.interactive || controlDeck.busyInput }
     private var replayShortcutConflict: String {
         english ? "This shortcut is used by Instant Replay." : "此快捷键已用于保存屏幕回放。"
     }
@@ -656,7 +671,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var colorShortcutConflict: String {
         english ? "This shortcut is used by Color Picker." : "此快捷键已用于取色器。"
     }
-    private func existingShortcutIssue(_ value: VoiceShortcutValue, excludingMyCommands: Bool = false, excludingAssist: Bool = false, excludingDesktop: Bool = false) -> String? {
+    private func existingShortcutIssue(_ value: VoiceShortcutValue, excludingMyCommands: Bool = false, excludingAssist: Bool = false, excludingDesktop: Bool = false, excludingDeck: Bool = false) -> String? {
+        if !excludingDeck,let issue=controlDeck.reserved(value) { return issue }
         if !excludingDesktop, let issue=desktopTools.reserved(value){return issue}
         if !excludingAssist, let issue = assist.reserved(value) { return issue }
         if !excludingMyCommands, myCommands.reservedShortcut == value { return myCommands.reservedMessage }
@@ -746,10 +762,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"voiceControl")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"colorPicker")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"keyBuddy")
+        config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"lightingDesign")
+        config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"typingLightPreview")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"desktopTools")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"assistTools")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"screenReplay")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"mySelectionCommands")
+        config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"controlDeck")
+        configureControlDeck()
         dragConvert.updateLanguage(english:english)
         dragConvert.canPresent = { [weak self] in self?.dragPresentationAllowed ?? false }
         dragConvert.reservedKeyCodes = { [weak self] in
@@ -775,7 +795,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         pocket.canAcceptDrop = { [weak self] in self?.pocketOperationAllowed(acceptingDrop:true) ?? false }
         pocket.conflictIssue = { [weak self] settings in
             guard let self else { return "Unavailable" }
-            for value in self.desktopTools.reservedValues+self.assist.reservedValues where PocketConflictPolicy.conflict(settings:settings,selection:VoiceConflictPolicy.binding(value),reservedKeys:[]) == .selection { return self.desktopTools.reserved(value) ?? self.assist.reserved(value) }
+            for value in (self.controlDeck.active ? self.controlDeck.config.cards.values.compactMap{$0.binding?.voice} : [])+self.desktopTools.reservedValues+self.assist.reservedValues where PocketConflictPolicy.conflict(settings:settings,selection:VoiceConflictPolicy.binding(value),reservedKeys:[]) == .selection { return self.controlDeck.reserved(value) ?? self.desktopTools.reserved(value) ?? self.assist.reserved(value) }
             if let value = self.myCommands.reservedShortcut,
                PocketConflictPolicy.conflict(settings:settings,selection:VoiceConflictPolicy.binding(value),reservedKeys:[]) == .selection { return self.myCommands.reservedMessage }
             if let value = self.screenReplay.reservedShortcut,
@@ -809,7 +829,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         pocket.attach(web:web,window:window);pocket.resume()
         selectionLab.shortcutSaveIssue = { [weak self] binding in
             guard let self else{return nil}
-            for value in self.desktopTools.reservedValues+self.assist.reservedValues where VoiceConflictPolicy.overlapsSelection(VoiceConflictPolicy.binding(value),binding) { return self.desktopTools.reserved(value) ?? self.assist.reserved(value) }
+            for value in (self.controlDeck.active ? self.controlDeck.config.cards.values.compactMap{$0.binding?.voice} : [])+self.desktopTools.reservedValues+self.assist.reservedValues where VoiceConflictPolicy.overlapsSelection(VoiceConflictPolicy.binding(value),binding) { return self.controlDeck.reserved(value) ?? self.desktopTools.reserved(value) ?? self.assist.reserved(value) }
             if let value = self.myCommands.reservedShortcut, VoiceConflictPolicy.overlapsSelection(VoiceConflictPolicy.binding(value), binding) { return self.myCommands.reservedMessage }
             if let value = self.screenReplay.reservedShortcut,
                VoiceConflictPolicy.overlapsSelection(VoiceConflictPolicy.binding(value), binding) { return self.replayShortcutConflict }
@@ -1019,7 +1039,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }
         voiceInput.conflictIssue = { [weak self] settings in
             guard let self else{return "Unavailable"}
-            if let issue = self.desktopTools.reserved(VoiceConflictPolicy.shortcut(settings)) ?? self.assist.reserved(VoiceConflictPolicy.shortcut(settings)) { return issue }
+            if let issue = self.controlDeck.reserved(VoiceConflictPolicy.shortcut(settings)) ?? self.desktopTools.reserved(VoiceConflictPolicy.shortcut(settings)) ?? self.assist.reserved(VoiceConflictPolicy.shortcut(settings)) { return issue }
             if self.myCommands.reservedShortcut == VoiceConflictPolicy.shortcut(settings) { return self.myCommands.reservedMessage }
             if self.screenReplay.reservedShortcut == VoiceConflictPolicy.shortcut(settings) { return self.replayShortcutConflict }
             if self.colorPicker.reservedShortcut == VoiceConflictPolicy.shortcut(settings) {return self.colorShortcutConflict}
@@ -1047,7 +1067,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             guard let self else { return nil }
             let value = VoiceShortcutValue(keyCode: code, modifiers: UInt64(flags.intersection([.command, .control, .option, .shift]).rawValue))
             if self.screenReplay.reservedShortcut == value { return self.replayShortcutConflict }
-            if let issue = self.desktopTools.reserved(value) ?? self.assist.reserved(value) { return issue }
+            if let issue = self.controlDeck.reserved(value) ?? self.desktopTools.reserved(value) ?? self.assist.reserved(value) { return issue }
             if self.myCommands.reservedShortcut == value { return self.myCommands.reservedMessage }
             return self.colorPicker.reservedShortcut == value ? self.colorShortcutConflict : nil
         }
@@ -1504,7 +1524,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
     private var assistInterruptions = Set<String>()
     @objc private func screenSessionInterrupted(_ note: Notification) {
-        assistInterruptions.insert(note.name.rawValue); assist.setSessionAvailable(false); keyBuddy.setSessionAvailable(false); desktopTools.setSessionAvailable(false)
+        stopPreviewFunctionRow()
+        assistInterruptions.insert(note.name.rawValue); assist.setSessionAvailable(false); keyBuddy.setSessionAvailable(false); controlDeck.setSession(false); desktopTools.setSessionAvailable(false)
         myCommands.interrupt(); screenReplay.interrupt()
     }
     @objc private func resumeAssistSession(_ note: Notification) {
@@ -1512,13 +1533,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                      NSWorkspace.screensDidWakeNotification.rawValue:NSWorkspace.screensDidSleepNotification.rawValue,
                      "com.apple.screenIsUnlocked":"com.apple.screenIsLocked"]
         if let reason = names[note.name.rawValue] { assistInterruptions.remove(reason) }
-        assist.setSessionAvailable(!keySessionSuspended && assistInterruptions.isEmpty); keyBuddy.setSessionAvailable(!keySessionSuspended && assistInterruptions.isEmpty);desktopTools.setSessionAvailable(!keySessionSuspended && assistInterruptions.isEmpty)
+        refreshPreviewFunctionRow()
+        assist.setSessionAvailable(!keySessionSuspended && assistInterruptions.isEmpty); keyBuddy.setSessionAvailable(!keySessionSuspended && assistInterruptions.isEmpty);controlDeck.setSession(!keySessionSuspended && assistInterruptions.isEmpty);desktopTools.setSessionAvailable(!keySessionSuspended && assistInterruptions.isEmpty)
     }
     @objc private func suspendReplay() { screenReplay.interrupt() }
     @objc private func replayDisplaysChanged() { screenReplay.displaysChanged() }
     @objc private func saveReplay() { screenReplay.save() }
-    @objc func willSleep(){ assist.setSessionAvailable(false); keyBuddy.setSessionAvailable(false); desktopTools.setSessionAvailable(false); myCommands.interrupt(); screenReplay.interrupt();colorPicker.interrupt();voiceControl.cancel();voiceInput.cancel();voiceInput.suspend(); dragConvert.suspend();pocket.suspend(); stopMusic(suspend:true); selectionLab.cancel(); keySessionSuspended=true;setHotkeysEnabled(false);audioCapture.stop();pendingAudio=nil }
-    @objc func didWake(){ voiceInput.resume(); keySessionSuspended=false;assist.setSessionAvailable(assistInterruptions.isEmpty);keyBuddy.setSessionAvailable(assistInterruptions.isEmpty);desktopTools.setSessionAvailable(assistInterruptions.isEmpty);if !terminating && !preparingUpdate && !updateInstallCommitted && !updateAbortRecoveryRequested {dragConvert.resume();pocket.resume();post(["op":"resumeConnection"]);refreshHotkeys()} }
+    @objc func willSleep(){ stopPreviewFunctionRow();assist.setSessionAvailable(false); keyBuddy.setSessionAvailable(false); controlDeck.setSession(false); desktopTools.setSessionAvailable(false); myCommands.interrupt(); screenReplay.interrupt();colorPicker.interrupt();voiceControl.cancel();voiceInput.cancel();voiceInput.suspend(); dragConvert.suspend();pocket.suspend(); stopMusic(suspend:true); selectionLab.cancel(); keySessionSuspended=true;setHotkeysEnabled(false);audioCapture.stop();pendingAudio=nil }
+    @objc func didWake(){ voiceInput.resume(); keySessionSuspended=false;refreshPreviewFunctionRow();assist.setSessionAvailable(assistInterruptions.isEmpty);keyBuddy.setSessionAvailable(assistInterruptions.isEmpty);controlDeck.setSession(assistInterruptions.isEmpty);desktopTools.setSessionAvailable(assistInterruptions.isEmpty);if !terminating && !preparingUpdate && !updateInstallCommitted && !updateAbortRecoveryRequested {dragConvert.resume();pocket.resume();post(["op":"resumeConnection"]);refreshHotkeys()} }
     func post(_ data:[String:Any]){guard let base=baseURL else{return};var request=URLRequest(url:base.appendingPathComponent("api/command"));request.httpMethod="POST";request.setValue(apiToken,forHTTPHeaderField:"X-Air-Token");request.setValue("application/json",forHTTPHeaderField:"Content-Type");request.httpBody=try? JSONSerialization.data(withJSONObject:data);URLSession.shared.dataTask(with:request).resume()}
     func activateSlot(_ index:Int,phase:String="down",gesture:NativeKeyGesture?=nil,
                       source:NativeKeyEventSource?=nil,eventTime:Double?=nil){
@@ -1698,18 +1720,120 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         if suspend {musicActive=false;refreshMusicPause()}
         web?.evaluateJavaScript("window.dispatchEvent(new Event('nuphylab:music-\(suspend ? "suspend":"stop")'))",completionHandler:nil)
     }
-    func windowDidBecomeKey(_ notification:Notification){refreshMusicPause()}
+    private var previewFunctionRowAvailable: Bool {
+        wantsPreviewFunctionRow && NSApp.isActive && window?.isKeyWindow == true &&
+            window?.isVisible == true && window?.isMiniaturized == false &&
+            !keySessionSuspended && assistInterruptions.isEmpty && !terminating && !preparingUpdate
+    }
+
+    private func stopPreviewFunctionRow() {
+        previewFunctionRow.stop()
+        clearPreviewMap()
+    }
+
+    private func refreshPreviewFunctionRow() {
+        guard previewFunctionRowAvailable else { stopPreviewFunctionRow(); return }
+        guard !previewFunctionRow.isRunning else { return }
+        previewFunctionRow.start(factorySearch:true) { [weak self] keyCode in
+            guard let self, self.previewFunctionRowAvailable, !IsSecureEventInputEnabled() else { return }
+            let position = keyCode == LightingFunctionRow.calculatorPosition ? "LaunchCalculator" :
+                UInt32(exactly: keyCode).flatMap { functionKeyCodes[$0] }
+            guard let code = position else { return }
+            let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand]
+            let flags = CGEventSource.flagsState(.combinedSessionState)
+            var detail: [String: Any] = ["code": code, "modified": !flags.intersection(modifiers).isEmpty,
+                                         "shared": self.previewFunctionRow.lastPressShared]
+            let clockOffset = Date().timeIntervalSince1970 - ProcessInfo.processInfo.systemUptime
+            if let uptime = self.previewFunctionRow.lastPressUptime {
+                detail["timeMs"] = (clockOffset + uptime) * 1000
+            }
+            if let search = self.previewFunctionRow.lastPressFactorySearch {
+                detail["factorySearch"] = ["commandTimeMs": (clockOffset + search.command) * 1000,
+                                           "spaceTimeMs": (clockOffset + search.space) * 1000]
+            }
+            if let alias = self.previewFunctionRow.lastKeyboardAlias { detail["aliasKeyCode"] = alias }
+            self.web?.callAsyncJavaScript("window.dispatchEvent(new CustomEvent('nuphylab:typing-light-key', {detail}))",
+                                          arguments: ["detail": detail], in: nil, in: .page, completionHandler: nil)
+        }
+    }
+
+    private func setLightingPreviewKeyMap(_ map: [String: Any]?) {
+        previewFunctionRow.useKeyMap(map)
+        let active = previewFunctionRow.factorySearchEnabled
+        web?.callAsyncJavaScript("""
+            window.nuphyFactorySearchLightActive = active;
+            window.dispatchEvent(new CustomEvent('nuphylab:typing-light-factory-search', {detail: {active}}));
+            """, arguments: ["active":active], in:nil, in:.page, completionHandler:nil)
+    }
+
+    private func clearPreviewMap() {
+        previewMapGeneration += 1
+        previewMapRequest?.cancel()
+        previewMapRequest = nil
+        previewMapScope = nil
+        previewMapRetryAt = nil
+        previewMapAttempts = 0
+        setLightingPreviewKeyMap(nil)
+    }
+
+    // F14/F15 can be either a factory brightness key or a different physical
+    // position. Only a map from this USB connection can resolve that ambiguity.
+    private func syncPreviewMap(_ device: [String: Any]?, adaptation: String?) {
+        guard previewFunctionRow.isRunning else { return }
+        let scope: PreviewMapScope? = device?["connected"] as? Bool == true
+            ? (device?["connectionSessionId"] as? String).map { PreviewMapScope(session: $0, profile: device?["lightingProfile"] as? Int, adaptation: adaptation) }
+            : nil
+        if previewMapScope != scope {
+            clearPreviewMap()
+            previewMapScope = scope
+        } else {
+            guard let retry = previewMapRetryAt, ProcessInfo.processInfo.systemUptime >= retry else { return }
+        }
+        guard let session = scope?.session, let base = baseURL else { return }
+        previewMapRetryAt = nil
+        previewMapAttempts += 1
+        let generation = previewMapGeneration
+        var request = URLRequest(url: base.appendingPathComponent("api/command"), timeoutInterval: 8)
+        request.httpMethod = "POST"
+        request.setValue(apiToken, forHTTPHeaderField: "X-Air-Token")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["op": "typingLightPreviewMap", "connectionSessionId": session])
+        previewMapRequest = URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
+            let body = data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+            let result = body?["result"] as? [String: Any]
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200 && body?["ok"] as? Bool == true
+            DispatchQueue.main.async {
+                guard let self, self.previewMapGeneration == generation, self.previewFunctionRow.isRunning else { return }
+                self.previewMapRequest = nil
+                if ok, result?["connectionSessionId"] as? String == session {
+                    self.setLightingPreviewKeyMap(result?["keyMap"] as? [String: Any])
+                }
+                if (!ok || result?["retryable"] as? Bool == true) && self.previewMapAttempts < 3 {
+                    self.previewMapRetryAt = ProcessInfo.processInfo.systemUptime + Double(2 * self.previewMapAttempts)
+                }
+            }
+        }
+        previewMapRequest?.resume()
+    }
+
+    private func invalidatePreviewDocument() {
+        wantsPreviewFunctionRow = false
+        stopPreviewFunctionRow()
+    }
+
+    func windowDidBecomeKey(_ notification:Notification){refreshMusicPause();refreshPreviewFunctionRow()}
     func windowDidResignKey(_ notification:Notification){
+        stopPreviewFunctionRow()
         typingSounds.setPaused("music",active:false)
         web?.evaluateJavaScript("window.dispatchEvent(new Event('nuphylab:music-release'))",completionHandler:nil)
     }
-    func windowWillClose(_ notification:Notification){if (notification.object as? NSWindow) === window {desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.cancelShortcutRecording()};stopMusic(suspend:true)}
-    func windowDidMiniaturize(_ notification:Notification){if (notification.object as? NSWindow) === window {desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.cancelShortcutRecording()};stopMusic(suspend:true)}
+    func windowWillClose(_ notification:Notification){if (notification.object as? NSWindow) === window {stopPreviewFunctionRow();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.cancelShortcutRecording()};stopMusic(suspend:true)}
+    func windowDidMiniaturize(_ notification:Notification){if (notification.object as? NSWindow) === window {stopPreviewFunctionRow();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.cancelShortcutRecording()};stopMusic(suspend:true)}
     func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!){
-        if webView === web {desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.invalidatePage()}
+        if webView === web {invalidatePreviewDocument();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.invalidatePage()}
     }
     func webViewWebContentProcessDidTerminate(_ webView:WKWebView){
-        if webView === web {desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.invalidatePage()}
+        if webView === web {invalidatePreviewDocument();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.invalidatePage()}
         musicActive=false;refreshMusicPause()
         guard musicEverUsed else{return}
         musicDocumentLost=true;musicSaveFailed=true
@@ -1733,7 +1857,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @discardableResult func syncFeatureAvailability(fallback:Any?=nil)->Bool {
         let file=dataDirectory.appendingPathComponent("sidebar-features.json")
         let saved=(try? Data(contentsOf:file)).flatMap{try? JSONSerialization.jsonObject(with:$0)}
-        let known:Set<String>=["studio","library","codex","game","typing-sounds","music","selection-question","drag-convert","keyboard-pocket","voice-input","dock-scenes","color-picker","screen-replay","screen-awareness","smart-clipboard","desktop-shelf","key-buddy"]
+        let known:Set<String>=["studio","library","codex","game","typing-sounds","music","selection-question","drag-convert","keyboard-pocket","voice-input","dock-scenes","color-picker","screen-replay","screen-awareness","smart-clipboard","desktop-shelf","key-buddy","control-deck"]
         func valid(_ value:Any?)->[String]? {
             guard let original = value as? [String] else { return nil }
             let values = original.filter { $0 != "keyboard-click" }
@@ -1743,7 +1867,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         guard let values=valid(saved) ?? valid(fallback) else{return false}
         featureAvailabilityReady=true
         let previous=addedFeatures;addedFeatures=Set(values)
+        if previous.contains("studio") && !addedFeatures.contains("studio") { lightingDesigner.cancel() }
         selectionLab.setFeatureAdded(addedFeatures.contains("selection-question"))
+        controlDeck.setAdded(addedFeatures.contains("control-deck"))
         keyBuddy.setAdded(addedFeatures.contains("key-buddy"))
         desktopTools.setAdded(addedFeatures)
         assist.setAdded(Set(addedFeatures.compactMap(AssistFeature.init(rawValue:))))
@@ -1791,6 +1917,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         guard message.frameInfo.isMainFrame,let url=message.frameInfo.request.url,
               ((url.host==baseURL?.host && url.port==baseURL?.port) || (["musicFile","musicControl"].contains(message.name) && url.host==musicDocumentOrigin?.host && url.port==musicDocumentOrigin?.port)),
               let body=message.body as? [String:Any] else{replyHandler(nil,"Invalid origin");return}
+        if message.name == "typingLightPreview" {
+            guard message.webView === web, let active = body["active"] as? NSNumber,
+                  CFGetTypeID(active) == CFBooleanGetTypeID() else {
+                replyHandler(nil, "Invalid preview state")
+                return
+            }
+            wantsPreviewFunctionRow = active.boolValue
+            refreshPreviewFunctionRow()
+            replyHandler(previewFunctionRow.isRunning, nil)
+            return
+        }
         if message.name == "codexKeys",body["kind"] as? String == "prepareSidebarFeatures" {
             guard syncFeatureAvailability(fallback:featureAvailabilityReady ? Array(addedFeatures):nil) else {replyHandler(nil,"Could not read feature settings");return}
             replyHandler(true,nil);return
@@ -1825,10 +1962,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             voiceControl.handle(body, reply:replyHandler)
             return
         }
-        if ["colorPicker","screenReplay","mySelectionCommands","assistTools","desktopTools","keyBuddy"].contains(message.name) {
+        if ["colorPicker","screenReplay","mySelectionCommands","assistTools","desktopTools","keyBuddy","lightingDesign","controlDeck"].contains(message.name) {
             guard !terminating, !applicationQuitPending, !preparingUpdate, !updateInstallCommitted,
                   syncFeatureAvailability(fallback:featureAvailabilityReady ? Array(addedFeatures) : nil) else {
                 replyHandler(nil, english ? "Finishing the current operation." : "正在完成当前操作。"); return
+            }
+            if message.name == "controlDeck" { controlDeck.english=english;controlDeck.handle(body,reply:replyHandler);return }
+            if message.name == "lightingDesign" {
+                guard addedFeatures.contains("studio") else {replyHandler(nil,english ? "Add Lighting Studio in Feature Center." : "请先在功能中心添加灯光创作。");return}
+                lightingDesigner.handle(body,english:english,configuration:{[weak self] in self?.selectionLab.commandModel},
+                                       request:assist.request,reply:replyHandler)
+                return
             }
             if message.name == "keyBuddy" {keyBuddy.handle(body,reply:replyHandler);return}
             if message.name == "desktopTools"{desktopTools.english=(body["language"] as? String).map{$0=="en"} ?? english;desktopTools.handle(body,reply:replyHandler);return}
@@ -2031,12 +2175,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         return ["opened":opened,"permission":permission,"permissions":permissionStatus(nativePermissionSnapshot())]
     }
     func applicationDidBecomeActive(_ notification:Notification){
+        refreshPreviewFunctionRow()
         dockScenes.refreshIfOpen()
         refreshMusicPause()
         selectionLab.refreshAuthorization();pocket.refreshAuthorization();voiceInput.refreshAuthorization()
         reportNativePermissions(force:true);refreshHotkeys();resumeAfterOfficialDriverIfNeeded()
     }
     func applicationDidResignActive(_ notification:Notification){
+        stopPreviewFunctionRow()
         // The first-use system consent sheet can temporarily take focus.
         if !voiceControl.authorizing {
             voiceControl.cancel()
@@ -2331,19 +2477,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             DispatchQueue.main.async {
                 guard let self=self,self.hotkeyPollGeneration==generation else{return}
                 self.hotkeyStateTask=nil
+                self.syncPreviewMap((response as? HTTPURLResponse)?.statusCode == 200 ? state?["device"] as? [String: Any] : nil,
+                                    adaptation: (codex?["adaptation"] as? [String: Any])?["status"] as? String)
                 let native=state?["native"] as? [String:Any]
                 let helper=native?["helper"] as? [String:Any] ?? native
                 let grants=PermissionProbe.keys.compactMap { helper?[$0] as? Bool }
                 self.permissionHelperReady=grants.contains(false) ? false : (grants.count==PermissionProbe.keys.count ? true : nil)
                 if let value=settings?["language"] as? String, ["en","zh-CN"].contains(value), self.english != (value == "en") {
-                    self.english = value == "en"; self.desktopTools.english=self.english; self.assist.english = self.english; self.myCommands.english = self.english; self.colorPicker.english = self.english; self.screenReplay.english = self.english; self.dockScenes.english = self.english; self.buildMenus(); self.selectionLab.updateLanguage(self.english ? .en:.zh); self.dragConvert.updateLanguage(english:self.english);self.pocket.updateLanguage(english:self.english);self.voiceInput.updateLanguage(english:self.english)
+                    self.english = value == "en"; self.controlDeck.english=self.english; self.desktopTools.english=self.english; self.assist.english = self.english; self.myCommands.english = self.english; self.colorPicker.english = self.english; self.screenReplay.english = self.english; self.dockScenes.english = self.english; self.buildMenus(); self.selectionLab.updateLanguage(self.english ? .en:.zh); self.dragConvert.updateLanguage(english:self.english);self.pocket.updateLanguage(english:self.english);self.voiceInput.updateLanguage(english:self.english)
                     #if canImport(Sparkle)
                     self.updateUserDriver?.refreshLanguage()
                     #endif
                 }
                 if (response as? HTTPURLResponse)?.statusCode == 200 {
                     self.syncFeatureAvailability(fallback:settings?["sidebarFeatures"])
+                    if self.controlDeck.added {
+                        self.deckDevice=state?["device"] as? [String:Any] ?? [:]
+                        self.deckBrightness=settings?["brightness"] as? Int
+                        self.deckEntries=(state?["scenes"] as? [[String:Any]] ?? []).filter { $0["modelId"] as? String == self.deckDevice["modelId"] as? String && ($0["trigger"] == nil || $0["trigger"] is NSNull) }
+                        let source=codex?["taskSource"] as? [String:Any]
+                        let currentTasks=source?["available"] as? Bool==true && source?["stale"] as? Bool != true ? codex?["tasks"] as? [[String:Any]]:nil
+                        self.deckTaskCount=currentTasks?.filter { $0["status"] as? String=="running" }.count
+                        self.controlDeck.keyLights.sync(deck:self.controlDeck,device:self.deckDevice,mode:(state?["playback"] as? [String:Any])?["mode"] as? String ?? "",tasks:currentTasks)
+                        self.controlDeck.refreshConflicts()
+                    }
                     self.ambientLight.sync(enabled:(settings?["ambientLighting"] as? [String:Any])?["enabled"] as? Bool == true)
+                } else if self.controlDeck.added {
+                    self.controlDeck.keyLights.reset();self.deckDevice=[:]; self.deckBrightness=nil; self.deckEntries=[]; self.deckTaskCount=nil
                 }
                 self.applyKeyConfiguration(keys)
                 let capture=(state?["audio"] as? [String:Any])?["capture"] as? [String:Any]
@@ -2550,7 +2710,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func sendCapturedFunctionKey(_ code:String,phase:String) {
         web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('nuphylab:function-key',{detail:{code:'\(code)',phase:'\(phase)'}}));",completionHandler:nil)
     }
-    func applicationWillTerminate(_ notification:Notification) { keyBuddy.gallery.cancel(clearPhoto:true);keyBuddy.shutdown();desktopTools.shutdown();assist.shutdown();myCommands.interrupt();myCommands.shortcut.shutdown();screenReplay.interrupt();screenReplay.shortcut.shutdown();colorPicker.shutdown();voiceControl.cancel();voiceControl.shortcut.shutdown();voiceInput.shutdown(); pocket.shutdown();dragConvert.shutdown(); typingSounds.shutdown() }
+    func applicationWillTerminate(_ notification:Notification) { invalidatePreviewDocument();controlDeck.stop();lightingDesigner.cancel();keyBuddy.gallery.cancel(clearPhoto:true);keyBuddy.shutdown();desktopTools.shutdown();assist.shutdown();myCommands.interrupt();myCommands.shortcut.shutdown();screenReplay.interrupt();screenReplay.shortcut.shutdown();colorPicker.shutdown();voiceControl.cancel();voiceControl.shortcut.shutdown();voiceInput.shutdown(); pocket.shutdown();dragConvert.shutdown(); typingSounds.shutdown() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{return false}
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows:Bool)->Bool{show();return true}
     func unlockMusicTransition(){if !terminating && !preparingUpdate && !updateInstallCommitted && !updateAbortRecoveryRequested && !keySessionSuspended {voiceInput.resume();dragConvert.resume();pocket.resume()};web?.evaluateJavaScript("window.dispatchEvent(new Event('nuphylab:music-quit-finished'))",completionHandler:nil)}
@@ -2786,3 +2946,112 @@ extension AppDelegate: SPUUpdaterDelegate {
     }
 }
 #endif
+
+extension AppDelegate {
+    private func configureControlDeck() {
+        let deck=controlDeck
+        deck.english=english
+        deck.configuration={ [weak self] in self?.selectionLab.commandModel }
+        deck.keyLights.deliver={ [weak self] in self?.post($0) }
+        deck.request=assist.request
+        deck.allowed={ [weak self] in self?.commandShortcutAvailable==true }
+        deck.activity={ [weak self] in
+            guard let self else { return }
+            typingSounds.setPaused("controlDeck",active:controlDeck.busyInput)
+            selectionLab.setExternalShortcutRecording(pickerOrReplayShortcutBusy || voiceControl.shortcut.isRecording || voiceInput.isBusy || voiceShortcutRecording || pocketShortcutRecording)
+            refreshHotkeys()
+        }
+        deck.targetAllowed={ [weak self] action in
+            guard let self,!terminating,!preparingUpdate,!applicationQuitPending,!keySessionSuspended,!IsSecureEventInputEnabled(),!controlDeck.busyInput else { return false }
+            if action=="voice",voiceInput.enabled,voiceInput.busy { return !voiceShortcutRecording }
+            if ["screen","clipboard"].contains(action),assist.activeFeature != nil { return assist.activeFeature == (action=="screen" ? .screen:.history) }
+            return commandShortcutAvailable && !musicActive && !(editingField && NSApp.isActive) && !voiceControl.capturing && !voiceControl.shortcut.isRecording
+        }
+        deck.externalConflict={ [weak self] key in
+            guard let self else { return nil }
+            let v=key.voice
+            if screenReplay.reservedShortcut==v { return replayShortcutConflict }
+            if colorPicker.reservedShortcut==v { return colorShortcutConflict }
+            if voiceControl.reservedShortcut==v { return commandShortcutConflictText }
+            if let drag=dragConvert.activeTrigger,MySelectionCommands.dragKey(v)==drag { return deck.t("拖拽转换已使用此键。","Drag Convert uses this key.") }
+            return existingShortcutIssue(v,excludingDeck:true)
+        }
+        deck.commands={ [weak self] in self?.myCommands.deckCommandChoices ?? [] }
+        deck.labFeatures={ [weak self] in self?.addedFeatures.sorted() ?? [] }
+        deck.lightingOptions={ [weak self] in (self?.deckEntries ?? []).compactMap { s in
+            guard let id=s["id"] as? String,let n=s["name"] as? String else { return nil }; return ["id":id,"name":n]
+        }}
+        deck.navigate={ [weak self] page in
+            guard let self,addedFeatures.contains(page) || ["control-deck-ai","device","ai"].contains(page) || page.hasPrefix("control-deck-card-") && deck.config.cards[String(page.dropFirst("control-deck-card-".count))] != nil else { return }
+            show()
+            web.callAsyncJavaScript("window.dispatchEvent(new CustomEvent('nuphylab:navigate',{detail:page}))",arguments:["page":page],in:nil,in:.page,completionHandler:nil)
+        }
+        deck.labIssue={ [weak self] a,arg in
+            guard let self else { return nil }
+            let tools=["assistant":"codex","voice":"voice-input","screen":"screen-awareness","clipboard":"smart-clipboard","shelf":"desktop-shelf","pick":"color-picker","translate":"selection-question","summarize":"selection-question","polish":"selection-question","customCommand":"selection-question","commands":"selection-question","replay":"screen-replay","selectRegion":"selection-question","lighting":"studio","keyboardUp":"studio","keyboardDown":"studio"]
+            if let feature=tools[a],!addedFeatures.contains(feature) { return deck.t("请在功能中心添加对应功能。","Add the corresponding Lab tool in Feature Center.") }
+            switch a {
+            case "voice": if !voiceInput.enabled || voiceInput.availabilityIssue != nil { return voiceInput.availabilityIssue ?? deck.t("请先启用语音输入。","Enable Voice Input first.") }
+            case "screen","clipboard": if !assist.enabled(a=="screen" ? .screen:.history) { return deck.t("请先启用此功能。","Enable this tool first.") }
+            case "selectRegion": return selectionLab.deckCaptureIssue
+            case "shelf": if !desktopTools.shelfEnabled || desktopTools.store==nil { return deck.t("暂存台尚未启用或仍在加载。","Enable Desktop Shelf and allow it to load.") }
+            case "replay": if !screenReplay.canSave { return deck.t("请先开启回放缓存。","Start replay buffering first.") }
+            case "commands","translate","summarize","polish","customCommand": if !myCommands.enabled { return deck.t("请先在智能框选启用我的指令。","Enable My Commands in Smart Selection.") }
+            case "lighting","keyboardUp","keyboardDown":
+                if deckDevice["connected"] as? Bool != true || deckDevice["readOnly"] as? Bool == true || deckDevice["armed"] as? Bool != true {
+                    return deck.t("请连接支持的 USB 键盘并确认灯光输出。","Connect a supported USB keyboard and confirm lighting output.")
+                }
+            case "labPage": if !addedFeatures.contains(arg) { return deck.t("请在功能中心添加对应功能。","Add this tool in Feature Center.") }
+            default: break
+            }
+            return nil
+        }
+        deck.labStatus={ [weak self] in
+            guard let self else { return [:] }
+            var state=[String:String]()
+            if let connected=deckDevice["connected"] as? Bool { state["keyboard"]=connected ? (deckDevice["model"] as? String ?? deck.t("已连接","Connected")) : deck.t("未连接","Disconnected") }
+            if let brightness=deckBrightness,deckDevice["connected"] as? Bool==true { state["keyboardUp"]="\(brightness)%"; state["keyboardDown"]="\(brightness)%" }
+            if let count=deckTaskCount { state["assistant"]=deck.t("运行中 \(count) 项","\(count) running") }
+            if desktopTools.shelfEnabled,let s=desktopTools.store { state["shelf"]=deck.t("\(s.active.items.count) 项","\(s.active.items.count) items") }
+            if voiceInput.enabled { state["voice"]=VoiceL10n.text(voiceInput.phase,english:english) }
+            return state
+        }
+        deck.labRun={ [weak self] action,arg in
+            guard let self else { throw DeckFault.unavailable }
+            if let msg=deck.labIssue(action,arg) { throw DeckFault(msg,msg) }
+            switch action {
+            case "voice":
+                let previous=voiceInput.phase; voiceInput.toggle(preview:false)
+                if voiceInput.phase==previous { throw DeckFault(voiceInput.message,VoiceL10n.text(voiceInput.message,english:true)) }
+            case "screen","clipboard":
+                let id:AssistBinding=action=="screen" ? .screen:.history
+                guard assist.canTrigger(id) else { throw DeckFault.unavailable }; assist.trigger(id)
+            case "selectRegion": try selectionLab.captureFromDeck()
+            case "shelf": desktopTools.run("shelf")
+            case "pick": guard colorPicker.pick() else { throw DeckFault.unavailable }
+            case "commands","translate","summarize","polish","customCommand": try myCommands.openFromDeck(action,argument:arg,translation:selectionLab.assistTranslationLanguage)
+            case "replay": screenReplay.save()
+            case "assistant": deck.navigate("codex")
+            case "keyboard": deck.navigate("device")
+            case "labPage": deck.navigate(arg)
+            case "keyboardUp","keyboardDown":
+                guard let value=deckBrightness else { throw DeckFault.unavailable }
+                try await deckCommand(["op":"settings","settings":["brightness":max(0,min(100,value+(action=="keyboardUp" ? 10:-10)))]])
+            case "lighting":
+                guard let entry=deckEntries.first(where:{$0["id"] as? String==arg}),let colors=entry["colors"],let animation=entry["animation"] else { throw DeckFault.unavailable }
+                try await deckCommand(["op":"play","colors":colors,"animation":animation])
+            default: throw DeckFault.unavailable
+            }
+            return nil
+        }
+    }
+    private func deckCommand(_ body:[String:Any]) async throws {
+        guard let base=baseURL else { throw DeckFault.unavailable }
+        var req=URLRequest(url:base.appendingPathComponent("api/command"),timeoutInterval:8)
+        req.httpMethod="POST";req.setValue(apiToken,forHTTPHeaderField:"X-Air-Token");req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        req.httpBody=try JSONSerialization.data(withJSONObject:body)
+        let (data,response)=try await URLSession.shared.data(for:req)
+        guard (response as? HTTPURLResponse)?.statusCode==200,(try? JSONSerialization.jsonObject(with:data) as? [String:Any])?["ok"] as? Bool==true else { throw DeckFault.unavailable }
+    }
+}
+

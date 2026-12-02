@@ -158,3 +158,19 @@ test('UI preset scenes retain the complete trigger configuration without aliasin
   mapped[0].trigger.color='#00ff00';
   assert.equal(preset.trigger.color,'#ffffff');
 });
+
+test('audio artwork opens the audio editor while preserving the paint draft, and only explicit playback starts capture',async()=>{
+  const visual={effect:'bass-iris',color:'#43d9fa',colorMode:'colorful'};
+  for(const action of ['onLoad','onPlay']){
+    const f=await appDraftFixture({state:{audio:{available:true,active:false}}});
+    const target=scene('My bass light',{audio:visual}),draft=copy(f.draft());
+    (await library(f)).props[action](target);await f.flush();
+    assert.equal(page(f),'audio');
+    assert.deepEqual(copy(f.draft()),draft);
+    assert.deepEqual(f.commands,[
+      {op:'settings',settings:{audio:visual}},
+      ...(action==='onPlay'?[{op:'audioStart',connectionSessionId:'fixture-session'}]:[])
+    ]);
+    f.unmount();
+  }
+});

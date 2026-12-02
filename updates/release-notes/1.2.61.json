@@ -1,0 +1,15 @@
+{
+  "version": "1.2.61",
+  "en": [
+    "Filter the Lighting Library by Key Triggered, Music Reactive or Standard. Try eight new key-triggered effects and four new music-reactive effects.",
+    "Click keys in a preset preview to see the light spread from that key. On Air75 V3, the physical F4 key now lights the F4 position, and Aurora Bloom starts fading back as soon as it reaches its widest point.",
+    "Describe colors, patterns and movement in AI Lighting. Preview the result, give it a name and save it to My Works. Connect a compatible keyboard by USB to play it.",
+    "Add Control Deck from the Feature Center to organize actions into cards and scenes. NuPhy Lab now keeps separate recovery records when you use more than one keyboard."
+  ],
+  "zh-CN": [
+    "作品库的灯光可以按「按键触发」「音乐律动」「普通灯效」筛选。新增八款按键触发灯效和四款音乐律动灯效。",
+    "点击预设中的键盘可以预览对应键位的灯效。在 Air75 V3 上按实体 F4 会从 F4 键位起光，「极光晕染」扩到最大后随即回收。",
+    "在「AI 灯效」中描述颜色、图案和动作，预览后可以命名并保存到「我的作品」。通过 USB 连接兼容键盘即可播放。",
+    "在功能中心添加「控制台」，用卡片和场景整理常用操作。轮换使用多把键盘时，每把键盘的恢复记录会分别保留。"
+  ]
+}

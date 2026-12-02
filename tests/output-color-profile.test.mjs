@@ -7,6 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {applyOutputColorProfile, deriveOutputColorProfileStatus, validateOutputColorProfile} from '../shared/output-color-profile.mjs';
 import {Hardware, outputColorBinding} from '../server/hardware.mjs';
+import {DeckKeyLights} from '../server/deck-key-lights.mjs';
 import {Store, defaultSettings, validateSettings} from '../server/storage.mjs';
 import {fakeService} from './helpers/fake-service.mjs';
 import {scaleColor} from '../shared/render-animation.mjs';
@@ -345,7 +346,7 @@ async function outputSourceFixture() {
   hardware.setOutputColorProfile(profile());
   const paints = [];
   hardware.request = async (op, args) => {if (op === 'paint') paints.push(args.colors); return {};};
-  const context = vm.createContext({hardware, ambientLighting:new AmbientLighting(), ambientSettings:()=>DEFAULT_AMBIENT_LIGHTING, store: {data: {settings: {brightness: 27}}}, scaleColor, blank:()=>Array(84).fill('#000000'),
+  const context = vm.createContext({hardware, deckLights:new DeckKeyLights(), ambientLighting:new AmbientLighting(), ambientSettings:()=>DEFAULT_AMBIENT_LIGHTING, store: {data: {settings: {brightness: 27}}}, scaleColor, blank:()=>Array(84).fill('#000000'),
     agentEnabled: () => false, agentLightingSource: () => null, playback: {mode: 'static', framesSent: 0}, lightPower: {sleeping: false},
     colors: [], previewColors:[], lastFrame: '', lastCommittedWire: null, agentOutputReceipt:null, frameTimes: [],
     connectionWake:{frame:()=>null},wakeReleasePending:null,getLayoutModel: () => 'kick75',

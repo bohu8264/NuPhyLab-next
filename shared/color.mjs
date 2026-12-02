@@ -66,3 +66,18 @@ export function pointToHueSaturation(dx, dy, radius, previousHue = 0) {
     s: clampUnit(distance / radius),
   };
 }
+
+export function scaleColor(hex, scale) {
+  return (
+    "#" +
+    [1, 3, 5]
+      .map((i) =>
+        Math.round(
+          parseInt(hex.slice(i, i + 2), 16) * Math.max(0, Math.min(1, scale)),
+        )
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+  );
+}

@@ -1,4 +1,6 @@
 import test from 'node:test';
+import * as audioPreview from '../shared/audio-preview.mjs';
+import {airLayout} from '../shared/layout.mjs';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
@@ -105,14 +107,15 @@ async function uiFixture(command){
   const f=await fixture(command),storeModule={...f.exports,audioPending:f.store};let returned=0;
   const state={settings:{audio:{...audio},brightness:27},device:{connected:true,capabilities:{perKey:true}},audio:{active:false,available:true,systemSupported:true,status:'idle',error:null,level:0,bands:[],devices:[]},colors:[]};
   const ui=createVMEnvironment({
+    '../../shared/audio-preview.mjs':audioPreview,
     'lucide-react':Object.fromEntries(['AudioLines','Play','Square','SlidersHorizontal','ArrowUpRight','ShieldCheck','Moon','ArrowUp'].map(name=>[name,stub(name)])),
     './rangeStyle':{rangeStyle:()=>({})},'../../shared/device-status.mjs':{lightingUnavailableMessage:()=>''},'../../shared/audio-effects.mjs':{AUDIO_EFFECTS},
-    './Keyboard':{Keyboard:stub('Keyboard')},'./primitives':{Button:stub('Button'),run:value=>{ui.track(value);}},'./api':{readAppState:async()=>({settings:structuredClone(f.saved),audio:state.audio})},
+    './Keyboard':{Keyboard:stub('Keyboard')},'./primitives':{Button:stub('Button'),Modal:stub('Modal'),run:value=>{ui.track(value);}},'./api':{readAppState:async()=>({settings:structuredClone(f.saved),audio:state.audio,scenes:state.scenes})},
     './audioPending':storeModule,'./connection-copy-v7':{connectionCopy:value=>value.zh},'./i18n':{t:value=>value},
     './useWorkspaceLayout':{useWorkspaceLayout:()=>({mode:'flow',style:{},previewAway:false,returnToKeyboard(){},gridRef:{current:null},stageRef:{current:null},keyboardRef:{current:null},auxiliaryRef:{current:null},headerRef:{current:null}})},
   });
   const Panel=(await ui.load(new URL('../ui/src/AudioPanel.tsx',import.meta.url))).exports.AudioPanel,Notice=(await ui.load(new URL('../ui/src/AudioPendingNotice.tsx',import.meta.url))).exports.AudioPendingNotice;
-  const panel=()=>ui.mount(Panel,{state,layout:[],command:async(body,options)=>{f.calls.push(structuredClone(body));assert.equal(options?.silent,true);if(command)return command({body,saved:f.saved,apply:f.apply,calls:f.calls});f.apply(body);}});
+  const panel=()=>ui.mount(Panel,{state,layout:airLayout,command:async(body,options)=>{f.calls.push(structuredClone(body));assert.equal(options?.silent,true);if(command)return command({body,saved:f.saved,apply:f.apply,calls:f.calls});f.apply(body);}});
   const notice=()=>ui.mount(Notice,{onReturn:()=>{returned++;}});
   return {...f,ui,state,panel,notice,getReturned:()=>returned};
 }
@@ -160,4 +163,34 @@ test('actual AudioPanel Stop bypasses failed pending settings and leaves them av
   control(panel,'律动效果').props.onChange({target:{value:'rain'}});await assert.rejects(f.store.flushAll());panel.render();assert.equal(f.store.getSnapshot().audioError,true);
   node(panel,entry=>entry.type?.name==='Button'&&textOf(entry)==='停止律动').props.onClick();await f.ui.settle(panel);
   assert.equal(f.calls.filter(call=>call.op==='audioStop').length,1);assert.equal(f.calls.some(call=>call.op==='audioStart'),false);assert.equal(f.store.getSnapshot().audioPending,true);assert.equal(f.store.getSnapshot().audio.effect,'rain');assert.match(textOf(panel.tree),/声音设置的保存结果尚未确认/);
+});
+
+test('save an offline audio visual from pending settings and retry a lost response without duplicating the work',async()=>{
+  let fails=true;
+  const f=await uiFixture(async({body})=>{assert.equal(body.op,'saveScene');if(fails)throw Error('reply lost');});
+  f.state.device.connected=false;
+  const panel=f.panel();
+  control(panel,'律动效果').props.onChange({target:{value:'pitch-ribbon'}});
+  control(panel,'律动颜色').props.onChange({target:{value:'#eda351'}});
+  control(panel,'颜色模式').props.onChange({target:{value:'colorful'}});
+  panel.render();
+  const item=node(panel,entry=>entry.type?.name==='SaveAudioScene');
+  const dialog=f.ui.mount(item.type,item.props);
+  node(dialog,entry=>entry.type?.name==='Button'&&textOf(entry)==='存入作品库').props.onClick();dialog.render();
+  const field=control(dialog,'作品名称');
+  assert.equal(field.props.value,'音高飘带');
+  field.props.onChange({target:{value:'我的飘带'}});dialog.render();
+  const enter=()=>control(dialog,'作品名称').props.onKeyDown({key:'Enter',nativeEvent:{isComposing:false},preventDefault(){}});
+  enter();enter();await f.ui.settle();dialog.render();
+  assert.match(textOf(dialog.tree),/保存失败/);
+  assert.equal(f.calls.length,1);
+  const scene=f.calls[0].scene;
+  assert.equal(scene.name,'我的飘带');assert.equal(scene.modelId,'air75-v3');
+  assert.deepEqual(scene.audio,{effect:'pitch-ribbon',color:'#eda351',colorMode:'colorful'});
+  assert.deepEqual(scene.colors,audioPreview.audioThumbnail(airLayout,scene.audio));
+  assert.equal(scene.animation.effect,'static');
+  fails=false;enter();await f.ui.settle();dialog.render();
+  assert.equal(f.calls.length,2);assert.deepEqual(f.calls[1].scene,scene);
+  assert.match(textOf(dialog.tree),/作品已保存/);
+  dialog.unmount();panel.unmount();
 });

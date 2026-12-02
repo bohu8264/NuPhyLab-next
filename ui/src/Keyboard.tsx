@@ -33,7 +33,7 @@ export function Keyboard({ modelId, layout, geometry = keyboardGeometry[modelId]
   const preference = useContext(KeyboardModuleContext);
   const stroke = useRef<{pointerId: number; modelId: string; last: number | null} | null>(null);
   const module = airTopRightModule || preference;
-  const interactive = !mini && Boolean(onKey || onGameKey);
+  const interactive = Boolean(onGameKey || (!mini && onKey));
   if (!geometry || !layoutMatchesGeometry(modelId, layout, geometry)) {
     return <div className="keyboard-layout-unavailable" role="status">{language() === 'en' ? 'Keyboard layout unavailable' : '键盘布局暂不可用'}</div>;
   }
@@ -105,7 +105,7 @@ export function Keyboard({ modelId, layout, geometry = keyboardGeometry[modelId]
       {layout.map(key => interactive
         ? <button type="button" key={key.index} data-led={key.index}
             className={`key ${selected.includes(key.index) ? 'selected' : ''} ${label(key).length > 5 ? 'long-legend' : ''}`} style={keyStyle(key)}
-            aria-label={accessibleLabel(key)} aria-pressed={selected.includes(key.index)} title={`${label(key) || 'Space'} · ${colorAt(key.index).toUpperCase()}`}
+            tabIndex={mini ? -1 : undefined} aria-label={accessibleLabel(key)} aria-pressed={mini ? undefined : selected.includes(key.index)} title={`${label(key) || 'Space'} · ${colorAt(key.index).toUpperCase()}`}
             onKeyDown={event => {
               if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); if (!event.repeat) activate(key.index); }
             }}

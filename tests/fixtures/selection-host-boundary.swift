@@ -26,6 +26,12 @@ enum VoiceL10n {static func text(_ value:String)->String{value}}
  func handle(_ body:[String:Any],reply:@escaping(Any?,String?)->Void){reply(nil,"Color Picker boundary fixture")}
 }
 struct AIRequestPrompt {}
+@MainActor final class LightingDesigner {
+    func cancel() {}
+    func handle(_ body:[String:Any],english:Bool,configuration:@escaping ()->AIConfiguration?,
+                request:@escaping (AIConfiguration,AIRequestPrompt,[AIImageAttachment]) async throws -> String,
+                reply:@escaping (Any?,String?)->Void) {reply(nil,nil)}
+}
 struct AIImageAttachment {}
 struct ClipContent {}
 struct ShelfFailure: Error {
@@ -288,4 +294,69 @@ final class KeyBuddy {
     func setSessionAvailable(_ available: Bool) {}
     func shutdown() {}
     func handle(_ data: [String:Any], reply:(Any?,String?)->Void) {reply(nil,nil)}
+}
+
+// Keep the host-only lifecycle harness away from the user's Control Deck file and global input tap.
+// The separate ControlDeckChecks target links the real actions, event tap, storage and model client.
+struct DeckBinding { var voice=VoiceShortcutValue() }
+struct FixtureDeckCard { var binding:DeckBinding? }
+struct FixtureDeckConfig { var cards:[String:FixtureDeckCard]=[:] }
+struct DeckFault:Error {static let unavailable=DeckFault("","");init(_ zh:String,_ en:String){}}
+@MainActor final class ControlDeck {
+    let keyLights=FixtureDeckLights()
+    var english=false,added=false,active=false,busyInput=false
+    var config=FixtureDeckConfig()
+    var configuration:()->AIConfiguration?={nil}
+    var request:((AIConfiguration,AIRequestPrompt,[AIImageAttachment]) async throws ->String)?
+    var allowed:()->Bool={false},activity:()->Void={}
+    var targetAllowed:(String)->Bool={_ in false},externalConflict:(DeckBinding)->String?={_ in nil}
+    var commands:()->[[String:String]]={[]},labFeatures:()->[String]={[]},lightingOptions:()->[[String:String]]={[]}
+    var navigate:(String)->Void={_ in},labIssue:(String,String)->String?={_,_ in nil},labStatus:()->[String:String]={[:]}
+    var labRun:((String,String) async throws->String?)?
+    init(directory:URL){}
+    func t(_ zh:String,_ en:String)->String {english ? en:zh}
+    func setAdded(_ value:Bool){};func setSession(_ value:Bool){};func refreshConflicts(){}
+    func cancelInteraction(){};func stop(){};func reserved(_ value:VoiceShortcutValue)->String?{nil}
+    func handle(_ body:[String:Any],reply:@escaping(Any?,String?)->Void){reply(nil,"Control Deck boundary fixture")}
+}
+enum AssistBinding {case screen,history}
+extension AssistTools {
+    var activeFeature:AssistFeature? {nil}
+    func enabled(_ f:AssistFeature)->Bool{false}
+    func canTrigger(_ b:AssistBinding)->Bool{false}
+    func trigger(_ b:AssistBinding){}
+}
+struct FixtureShelf {struct Board{let items:[Int]=[]};let active=Board()}
+extension DesktopTools {var store:FixtureShelf?{nil};func run(_ name:String){}}
+extension LabColorPicker {func pick()->Bool{false}}
+extension MySelectionCommands {
+    var deckCommandChoices:[[String:String]]{[]}
+    func openFromDeck(_ action:String,argument:String,translation:String)throws{throw DeckFault.unavailable}
+}
+extension VoiceInputController { var phase:String{""};var message:String{""};var availabilityIssue:String?{nil};func toggle(preview:Bool){} }
+extension VoiceL10n {static func text(_ s:String,english:Bool)->String{s}}
+
+@MainActor final class FixtureDeckLights {
+    var deliver:([String:Any])->Void={_ in}
+    func reset(){}
+    func sync(deck:ControlDeck,device:[String:Any],mode:String,tasks:[[String:Any]]?){}
+}
+
+extension SelectionFeature {
+    var deckCaptureIssue:String?{"test fixture"}
+    func captureFromDeck()throws{throw DeckFault.unavailable}
+}
+
+// Host-only lifecycle checks must not attach to the developer's input devices.
+final class LightingFunctionRow {
+    static let calculatorPosition = 0x0c0192
+    let isRunning = false
+    let lastPressUptime: TimeInterval? = nil
+    let lastKeyboardAlias: Int? = nil
+    let lastPressShared = false
+    let lastPressFactorySearch: (command: TimeInterval, space: TimeInterval)? = nil
+    let factorySearchEnabled = false
+    @discardableResult func start(keyMap: [String: Any]? = nil, factorySearch: Bool = false, pressed: @escaping (Int) -> Void) -> Bool { false }
+    func useKeyMap(_ map: [String: Any]?) {}
+    func stop() {}
 }

@@ -62,10 +62,13 @@ test('window fallback routes actual codes and PrintScreen alias without a second
   await ok(service,{op:'triggerKey',code:'ArrowRight'});
   await until(service.state,state=>state.trigger.activeWaves===2&&twoOrigins(state),'window presses did not overlap');
   await ok(service,{op:'triggerKey',code:'F13'});
-  const print=await until(service.state,state=>state.trigger.activeWaves===3&&state.colors[index('PrintScreen')]!=='#000000',
+  await until(service.state,state=>state.trigger.activeWaves===3&&state.colors[index('PrintScreen')]!=='#000000',
     'window F13 did not address the physical PrintScreen slot');
   await ok(service,{op:'triggerKey',code:'MediaPlayPause'});
-  assert.equal((await service.state()).trigger.activeWaves,print.trigger.activeWaves,'unknown DOM codes must not create a wave');
+  const media=await until(service.state,state=>state.trigger.activeWaves===4&&state.colors[index('F8')]!=='#000000',
+    'media play/pause did not address the F8 position');
+  await ok(service,{op:'triggerKey',code:'Unidentified'});
+  assert.equal((await service.state()).trigger.activeWaves,media.trigger.activeWaves,'unknown DOM codes must not create a wave');
 });
 
 test('explicit cross triggerFire uses req.code instead of the stored legacy code and validates unsupported positions',async t=>{
@@ -76,7 +79,7 @@ test('explicit cross triggerFire uses req.code instead of the stored legacy code
   assert.equal(first.trigger.config.code,'Enter');
   await ok(service,{op:'triggerFire',code:'ArrowRight'});
   await until(service.state,state=>state.trigger.activeWaves===2&&twoOrigins(state),'explicit tests did not retain independent origins');
-  const invalid=await service.command({op:'triggerFire',code:'MediaPlayPause'});
+  const invalid=await service.command({op:'triggerFire',code:'Unidentified'});
   assert.equal(invalid.ok,false);assert.equal((await service.state()).trigger.armed,true);
   assert.equal((await service.state()).trigger.activeWaves,2);
 });

@@ -37,8 +37,7 @@ import './studio-play-edit-v8.css';
 import './studio-workspace-layout.css';
 import {useWorkspaceLayout} from './useWorkspaceLayout';
 import { renderAnimation, animationDuration, applyArtworkAppearance, scaleColor } from "../../shared/render-animation.mjs";
-import { triggerPlaybackConfig } from "../../shared/trigger.mjs";
-import { typingCrossThumbnail } from "../../shared/typing-cross.mjs";
+import { isTypingTrigger, triggerPlaybackConfig, typingEffectDescription, typingEffectThumbnail } from "../../shared/trigger.mjs";
 import { Keyboard, lightingPeak } from "./Keyboard";
 import { ColorWheel } from "./ColorWheel";
 import { GamePanel } from "./GamePanel";
@@ -124,11 +123,31 @@ export function Studio({
   notify,
 }: Props) {
   const workspace=useWorkspaceLayout({aspectRatio:keyboardGeometry[getLayoutModel()].width/keyboardGeometry[getLayoutModel()].height,enabled:tab!=='game'});
-  const perKeySupported = state?.device.capabilities?.perKey !== false;
-  const isCross=tab==='trigger'&&draft.trigger?.effect==='cross';
+  const perKeySupported = state?.device.readOnly !== true && state?.device.capabilities?.perKey !== false;
+  const isTyping = tab === 'trigger' && isTypingTrigger(draft.trigger);
+  const typingSettings = useMemo(() => isTyping ? triggerPlaybackConfig(draft.trigger, draft.animation) : null, [isTyping, draft.trigger, draft.animation]);
+  const paletteTrigger = Boolean(typingSettings && typingSettings.effect !== 'cross');
+  const typingDescription = typingEffectDescription(typingSettings?.effect);
   const triggerArmed=Boolean(state?.trigger?.armed&&state.playback.mode==='trigger');
-  const crossThumbnail=useMemo(()=>isCross?typingCrossThumbnail(layout,triggerPlaybackConfig(draft.trigger,draft.animation).color):null,[isCross,layout,draft.trigger,draft.animation]);
-  const [crossPreviewColors,setCrossPreviewColors]=useState<string[]|null>(null);
+  const [localTriggerOwner] = useState(() => crypto.randomUUID());
+  const triggerOwner = editorId ?? localTriggerOwner;
+  const ownsTypingOutput = Boolean(isTyping && triggerArmed && state?.playback.editorId === triggerOwner
+    && state.trigger?.config?.effect === typingSettings?.effect && state.device.connectionSessionId
+    && state.device.connected && state.device.armed && state.device.protocolReady === true
+    && state.device.capabilities?.perKey === true && perKeySupported && state.firmware?.compatible !== false
+    && (!connectionDisplay || connectionDisplay.stateId === 'usbReady') && !state.playback.lastError);
+  const localTypingFire = useRef<((code:string)=>void)|null>(null);
+  const tryTypingKey = (code:string) => {
+    if (ownsTypingOutput && typingSettings && state) {
+      run(command({op:'triggerFire', code, expectedEffect:typingSettings.effect,
+        editorId:triggerOwner, connectionSessionId:state.device.connectionSessionId}));
+    } else localTypingFire.current?.(code);
+  };
+  const typingThumbnail = useMemo(() => {
+    if (!typingSettings) return null;
+    return typingEffectThumbnail(layout, typingSettings);
+  }, [layout, typingSettings]);
+  const [typingPreviewColors, setTypingPreviewColors] = useState<string[] | null>(null);
   const previewPeak = useMemo(() => lightingPeak([draft.colors, ...(draft.animation.frames || []).map(frame => frame.colors)]
     .map(colors => applyArtworkAppearance(colors, {...draft.animation, brightness: 100}))), [draft.colors, draft.animation]);
   const [tool, setTool] = useState<"paint" | "select" | "erase">("paint");
@@ -384,9 +403,9 @@ export function Studio({
   const savedScene = draft.id ? state?.scenes.find(scene => scene.id === draft.id) : undefined;
   const draftSaved = savedScene ? sceneContent(savedScene) === sceneContent(draft) : false;
   const selectedFrame = frames[Math.min(frameIndex, Math.max(0, frames.length - 1))];
-  const paintTools = !isCross&&(tab === "paint" || Boolean(frameEditor) || editingPattern);
+  const paintTools = !isTyping&&(tab === "paint" || Boolean(frameEditor) || editingPattern);
   const showingDraft = tab === "animation" && (!hardwarePlaying || animationNeedsApply) && (!paused || animationNeedsApply);
-  const currentColors = isCross ? triggerArmed?(state?.colors||blankColors()):(crossPreviewColors||crossThumbnail||blankColors()) : frameEditor ? frameColors : paintTools ? applyArtworkAppearance(draft.colors, editingPattern ? {brightness: draft.animation.brightness ?? 100} : draft.animation) : pagePreview && previewColors ? previewColors
+  const currentColors = isTyping ? ownsTypingOutput?(state?.colors||blankColors()):(typingPreviewColors||typingThumbnail||blankColors()) : frameEditor ? frameColors : paintTools ? applyArtworkAppearance(draft.colors, editingPattern ? {brightness: draft.animation.brightness ?? 100} : draft.animation) : pagePreview && previewColors ? previewColors
     : showingDraft ? applyArtworkAppearance(draft.animation.effect === "frames" ? selectedFrame?.colors || draft.colors : draft.colors, draft.animation)
       : tab === "trigger" && !(state?.playback.mode === "trigger" && state.trigger?.armed) ? applyArtworkAppearance(draft.colors, draft.animation) : outputColors;
   useEffect(() => {
@@ -430,7 +449,8 @@ export function Studio({
       commit(blankColors());
     }
   };
-  const triggerHasPattern=isCross?triggerPlaybackConfig(draft.trigger,draft.animation).color?.toLowerCase()!=='#000000'
+  const triggerHasPattern = paletteTrigger ? (typingSettings?.brightness ?? 100) > 0
+    : typingSettings ? typingSettings.color?.toLowerCase() !== '#000000'
     :applyArtworkAppearance(draft.colors,draft.animation).some(value=>value.toLowerCase()!=='#000000');
   // Explain the existing live effect above; this display never changes eligibility.
   const syncHoldReason = !live || tab !== 'paint' ? ''
@@ -459,7 +479,7 @@ export function Studio({
       : state?.device.connected && state.device.armed && state.playback.mode !== "idle" ? "正在显示其他输出；当前画布待应用"
       : "当前画布待应用到键盘");
   const status = tab === "paint" ? paintStatus : state?.lightPower?.sleeping ? "灯光已休眠" : !state?.device.connected ? "连接 USB 后即可播放到键盘"
-    : tab === "trigger" ? triggerArmed ? isCross?state?.trigger?.flashing?"连续按键独立叠加":"等待按键 · 每次按键产生独立光波":state?.trigger?.flashing ? "正在闪烁" : "等待按键 · 键盘保持熄灭" : "未启用按键触发"
+    : tab === "trigger" ? triggerArmed ? isTyping?state?.trigger?.flashing?"连续按键独立叠加":"等待按键 · 每次按键产生独立光波":state?.trigger?.flashing ? "正在闪烁" : "等待按键 · 键盘保持熄灭" : "未启用按键触发"
     : animationNeedsApply ? "点击「更新播放」应用当前动画。"
     : paused ? "播放已暂停" : hardwarePlaying ? "正在显示当前画布" : "尚未播放到键盘";
   const triggerAction = async (newPattern = false) => {
@@ -474,7 +494,7 @@ export function Studio({
     setPlayBusy(true);
     try {
       if (triggerArmed && !newPattern) await command({ op: "triggerStop" });
-      else await command({ op: "triggerArm", colors: applyArtworkAppearance(draft.colors, draft.animation), trigger: triggerPlaybackConfig(draft.trigger,draft.animation), ...(editorId&&{editorId,connectionSessionId:state.device.connectionSessionId}) });
+      else await command({ op: "triggerArm", colors: applyArtworkAppearance(draft.colors, draft.animation), trigger: triggerPlaybackConfig(draft.trigger,draft.animation), ...((editorId||isTyping)&&{editorId:triggerOwner,connectionSessionId:state.device.connectionSessionId}) });
     } finally { setPlayBusy(false); }
   };
   const handledPlayRequest = useRef<string | null>(null);
@@ -556,23 +576,26 @@ export function Studio({
             {tab === "paint" && <Switch label={tr("绘制时同步到键盘")} checked={live && perKeySupported && Boolean(state?.device.connected)} disabled={!perKeySupported || !state?.device.connected} onChange={value => { if (value) lastPreview.current = ""; setLive(value); }} />}
             {editingPattern && <Button onClick={() => setEditingPattern(false)} icon={<Check size={16} />}>{tr("完成编辑")}</Button>}
             {tab === "animation" && !frameEditor && <Button icon={<Eye size={16}/>} onClick={() => {setEditingPattern(false);setPagePreview(true);}}>{tr("预览动画")}</Button>}
-          </> : tab === "animation" ? <><Button icon={<Eye size={16} />} onClick={() => setPagePreview(value => !value)}>{tr(pagePreview ? "停止预览" : "预览动画")}</Button><span className="v5-helper">{tr("仅在页面播放")}</span>{draft.animation.effect !== "frames" && <Button kind="ghost" icon={<Paintbrush size={16} />} onClick={() => {setPagePreview(false);setEditingPattern(true);}}>{tr("编辑图案")}</Button>}</> : tab === "trigger"&&!isCross ? <Button icon={<Paintbrush size={16} />} onClick={() => setEditingPattern(true)}>{tr("编辑图案")}</Button> : null}
-          {!isCross&&<Button kind="ghost" icon={<Trash2 size={16}/>} disabled={!clearSource.some(value => !/^#0{6}$/i.test(value))} onClick={clearCanvas}>{tr(frameEditor || tab === "animation" && draft.animation.effect === "frames" ? "清空当前帧" : "清空画板")}</Button>}
+          </> : tab === "animation" ? <><Button icon={<Eye size={16} />} onClick={() => setPagePreview(value => !value)}>{tr(pagePreview ? "停止预览" : "预览动画")}</Button><span className="v5-helper">{tr("仅在页面播放")}</span>{draft.animation.effect !== "frames" && <Button kind="ghost" icon={<Paintbrush size={16} />} onClick={() => {setPagePreview(false);setEditingPattern(true);}}>{tr("编辑图案")}</Button>}</> : tab === "trigger"&&!isTyping ? <Button icon={<Paintbrush size={16} />} onClick={() => setEditingPattern(true)}>{tr("编辑图案")}</Button> : null}
+          {!isTyping&&<Button kind="ghost" icon={<Trash2 size={16}/>} disabled={!clearSource.some(value => !/^#0{6}$/i.test(value))} onClick={clearCanvas}>{tr(frameEditor || tab === "animation" && draft.animation.effect === "frames" ? "清空当前帧" : "清空画板")}</Button>}
         </div>
-        <div ref={workspace.keyboardRef} className="v5-keyboard keyboard-viewport" tabIndex={tab === "trigger" && !editingPattern && !isCross ? -1 : undefined} onPointerDown={tab === "trigger" && !editingPattern && !isCross ? event => { event.preventDefault(); event.currentTarget.focus({ preventScroll: true }); } : undefined}>
-          {layout.length ? <Keyboard modelId={getLayoutModel()} layout={layout} colors={currentColors} lightPreview={tab === "animation" && draft.animation.effect !== "static"} lightPreviewPeak={previewPeak} selected={paintTools ? selected : []} onKey={paintTools ? touchKey : undefined} onStrokeStart={paintTools ? startStroke : undefined} sideColor={state?.device.connected && typeof state.device.sideColor === "string" ? state.device.sideColor : undefined} /> : <div className="layout-loading">{tr("正在读取键盘布局…")}</div>}
+        <div ref={workspace.keyboardRef} className="v5-keyboard keyboard-viewport" tabIndex={tab === "trigger" && !editingPattern && !isTyping ? -1 : undefined} onPointerDown={tab === "trigger" && !editingPattern && !isTyping ? event => { event.preventDefault(); event.currentTarget.focus({ preventScroll: true }); } : undefined}>
+          {layout.length ? <Keyboard modelId={getLayoutModel()} layout={layout} colors={currentColors} lightPreview={paletteTrigger || (tab === "animation" && draft.animation.effect !== "static")} lightPreviewPeak={previewPeak} selected={paintTools ? selected : []} onKey={paintTools ? touchKey : undefined} onStrokeStart={paintTools ? startStroke : undefined}
+            onGameKey={isTyping ? index => { const key=layout.find(key=>key.index===index); if(key)tryTypingKey(key.code); } : undefined}
+            sideColor={state?.device.connected && typeof state.device.sideColor === "string" ? state.device.sideColor : undefined} /> : <div className="layout-loading">{tr("正在读取键盘布局…")}</div>}
         </div>
         </div>
         <div ref={workspace.auxiliaryRef} className="v5-workspace-aux">
         {frameEditor ? <div className="v5-canvas-note">{tr(`本次修改只应用到第 ${frameEditor.index + 1} 帧`)}</div>
-          : tab === "trigger" ? <div className="v5-canvas-note">{tr(isCross?'按任意键，从对应位置向横纵扩散。':`平时熄灭；按下 ${(draft.trigger?.code || "Space").replace(/^(Key|Digit)/, "")} 时显示此图案。`)}</div>
+          : tab === "trigger" ? <div className="v5-canvas-note">{tr(typingDescription ?? `平时熄灭；按下 ${(draft.trigger?.code || "Space").replace(/^(Key|Digit)/, "")} 时显示此图案。`)}</div>
           : tab === "animation" ? <>
             <div className="v5-animation-kind"><h3>{tr(draft.animation.effect === "frames" ? "逐帧动画" : "效果动画")}</h3><button onClick={() => { setPagePreview(false); setAnimation({ effect: draft.animation.effect === "frames" ? "move" : "frames" }); }}>{tr(draft.animation.effect === "frames" ? "切换到效果动画" : "切换到逐帧动画")}</button></div>
             {draft.animation.effect === "frames" && <div className="v5-frame-strip">{frames.map((frame, index) => <button key={index} className={`v5-frame-chip ${frameIndex === index ? "active" : ""}`} aria-label={tr(`选择第 ${index + 1} 帧`)} onClick={() => { setFrameIndex(index); setPagePreview(false); }}><Keyboard modelId={getLayoutModel()} layout={layout} colors={draft.animation.colorOverride !== undefined ? applyArtworkAppearance(frame.colors, draft.animation) : frame.colors} mini /><span><b>{index + 1}</b><span>{frame.duration} ms</span></span></button>)}<button className="v5-add-frame" disabled={frames.length >= 120} onClick={() => { setAnimation({ frames: [...frames, { colors: selectedFrame?.colors.slice() || draft.colors.slice(), duration: 300 }] }); setFrameIndex(frames.length); }}><Plus size={16} />{tr("新建帧")}</button></div>}
           </> : <div className="v5-canvas-controls v7-output-controls"><span>{tr("逐键输出亮度")}</span><input aria-label={tr("逐键输出亮度")} aria-describedby="studio-output-brightness-help" type="range" min="0" max="100" value={brightness} style={rangeStyle(brightness)} onChange={event => setBrightness(Number(event.target.value))} onPointerUp={() => run(command({ op: "settings", settings: { brightness } }))} onKeyUp={() => run(command({ op: "settings", settings: { brightness } }))} /><span>{brightness}%</span><button className="text-button" onClick={() => run(command({ op: "restore" }))} disabled={!state?.device.connected}><RotateCcw size={16} />{tr("恢复原灯效")}</button><div id="studio-output-brightness-help" className="v7-output-help"><p>{tr('影响所有逐键输出；不改 HEX，不随作品保存。')}</p><p>{tr('AI 状态灯还会叠加此全局亮度。')}</p></div></div>}
         </div>
       </section>
-      {paintTools ? paintPanel : tab === "trigger" ? <TriggerPanel state={state} command={command} draft={draft} setDraft={setDraft} layout={layout} notify={notify} onColors={commit} onPreviewColors={setCrossPreviewColors} /> : tab === "animation" ? <AnimationProperties draft={draft} setAnimation={setAnimation} frameIndex={frameIndex} setFrameIndex={setFrameIndex} onEditFrame={beginFrame} /> : <GamePanel state={state} command={command} />}
+      {paintTools ? paintPanel : tab === "trigger" ? <TriggerPanel state={state} command={command} draft={draft} setDraft={setDraft} layout={layout} notify={notify} onColors={commit} onPreviewColors={setTypingPreviewColors}
+        previewFire={localTypingFire} onTryTypingKey={tryTypingKey} ownsTypingOutput={ownsTypingOutput} editorId={triggerOwner} /> : tab === "animation" ? <AnimationProperties draft={draft} setAnimation={setAnimation} frameIndex={frameIndex} setFrameIndex={setFrameIndex} onEditFrame={beginFrame} /> : <GamePanel state={state} command={command} />}
     </div>
   </section>;
 }

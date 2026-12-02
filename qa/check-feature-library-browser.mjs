@@ -7,6 +7,8 @@ import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {FEATURE_IDS} from '../shared/sidebar-features.mjs';
+import {getLayoutForModel} from '../shared/layout.mjs';
+import {createPresets,lightingPresetKind} from '../shared/presets.mjs';
 import {fakeService} from '../tests/helpers/fake-service.mjs';
 import {initialSession,demoEvents} from '../ui/src/music/model.ts';
 
@@ -18,12 +20,17 @@ const cleanup=[],checks=[],exceptions=[];let chrome,ws,send;
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(read,check,label){for(let n=0;n<160;n++){const value=await read();if(check(value))return value;await delay(50);}throw Error('Timed out: '+label);}
 try {
- const service=await fakeService({after:fn=>cleanup.push(fn)},{freshLibrary:true,storedSettings:{language:'zh-CN'},firmwareVersion:'1.0.23.6',latestFirmware:'1.0.23.6',firmwareOffline:true},{environment:{PATH:'/usr/bin:/bin:/usr/sbin:/sbin',HOME:dir,TMPDIR:dir},uiDir:path.join(root,'ui/dist')});
+ const service=await fakeService({after:fn=>cleanup.push(fn)},{freshLibrary:true,storedSettings:{language:'zh-CN'},firmwareVersion:'1.0.23.6',latestFirmware:'1.0.23.6',firmwareOffline:true},{environment:{PATH:'/usr/bin:/bin:/usr/sbin:/sbin',HOME:dir,TMPDIR:dir},uiDir:process.argv[3]??path.join(root,'ui/dist')});
  const musicRequest=async(suffix,method='GET',value)=>{const response=await fetch(new URL('/api/music/'+suffix,service.url),{method,headers:{'X-Air-Token':service.token,'Content-Type':'application/json'},...(value?{body:JSON.stringify(value)}:{})});const data=await response.json();assert(data.ok,JSON.stringify(data));return data;};
  const original={...initialSession(),projectId:randomUUID(),name:'Morning Notes',events:demoEvents()};
  await musicRequest('session','POST',original);
  await musicRequest('works','POST',{...initialSession(),projectId:randomUUID(),name:'Quiet Rhythm',drumEnabled:true});
  assert((await service.command({op:'saveScene',scene:{name:'Evening Glow',colors:Array(84).fill('#88aacc'),animation:{effect:'static',direction:'right',speed:4,loop:true}}})).ok);
+ const catalog=createPresets(getLayoutForModel('air75-v3'));
+ for(const [name,source] of [['Saved echoes',catalog.find(p=>p.trigger?.effect==='echo-rings')],['Saved bass',catalog.find(p=>p.audio?.effect==='bass-iris')]]){
+   const {colors,animation,trigger,audio}=source;
+   assert((await service.command({op:'saveScene',scene:{name,colors,animation,trigger,audio}})).ok);
+ }
  const profile=path.join(dir,'chrome');await mkdir(profile);
  chrome=spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new','--remote-debugging-port=0','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update','--disable-gpu','--mute-audio','about:blank'],{stdio:'ignore'});
  const port=await until(()=>readFile(path.join(profile,'DevToolsActivePort'),'utf8').catch(()=>''),text=>text.includes('\n'),'Chrome port');
@@ -52,9 +59,68 @@ try {
    await click('我的作品');assert.equal(await collection(),'我的作品');
    await click(category,"document.querySelector('.unified-filter')");assert.equal(await collection(),'默认预设');
  }
- await click('灯光',"document.querySelector('.unified-filter')");
- await until(()=>evaluate("document.querySelectorAll('.lab-preset-library article').length"),n=>n===11,'11 lighting presets');
- assert.equal(await evaluate("Array.from(document.querySelectorAll('.lab-preset-library h3'),n=>n.textContent).includes('Bad Apple')"),true);
+ assert.equal(await evaluate("document.querySelector('.library-lighting-filters button[aria-pressed=true]')"),null);
+ await click('全部灯效',"document.querySelector('.library-lighting-filters')");
+ assert.equal(await evaluate("document.querySelector('.unified-filter button[aria-pressed=true]').textContent"),'灯光');
+ assert.equal(await evaluate("document.querySelector('.unified-source span').textContent"),catalog.length+' 个作品');
+ await click('全部',"document.querySelector('.unified-filter')");
+ const labels={trigger:'按键触发',audio:'音乐律动',normal:'普通灯效'};
+ const expectedSaved={trigger:'Saved echoes',audio:'Saved bass',normal:'Evening Glow'};
+ const lightingCards=()=>evaluate("Array.from(document.querySelectorAll('.unified-work-grid article')).filter(a=>a.getClientRects().length).map(a=>a.querySelector('h3')?.textContent)");
+ for(const [kind,label] of Object.entries(labels)){
+   await click(label,"document.querySelector('.library-lighting-filters')");
+   assert.equal(await evaluate("document.querySelector('.unified-filter button[aria-pressed=true]').textContent"),'灯光');
+   const wanted=catalog.filter(p=>lightingPresetKind(p)===kind).map(p=>p.name);
+   await until(lightingCards,names=>names.length===wanted.length,label+' presets');
+   assert.deepEqual((await lightingCards()).sort(),wanted.sort());
+   assert.equal(await evaluate("document.querySelector('.unified-source span').textContent"),wanted.length+' 个作品');
+   if(kind!=='normal')await shot('library-'+kind+'-zh');
+   await click('我的作品');
+   await until(lightingCards,names=>names.length===1&&names[0]===expectedSaved[kind],label+' saved');
+   if(kind==='audio'){
+     await click('打开作品 Saved bass');
+     assert.match(await evaluate("document.querySelector('[role=dialog]').textContent"),/模拟节拍/);
+     await click('关闭',"document.querySelector('[role=dialog]')");
+   }
+   await click('默认预设');
+ }
+ const setSearch=async text=>evaluate(`(()=>{const input=document.querySelector('.unified-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(text)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+ await setSearch('不存在的灯效');await until(()=>evaluate("document.querySelector('.unified-empty h2')?.textContent"),label=>label==='没有找到匹配的作品','empty filtered library');
+ assert.equal(await evaluate("document.querySelector('.unified-source span').textContent"),'0 个作品');
+ await click('清除筛选');
+ checks.push('Lighting kind and search filters work across both collections, with matching counts, saved audio previews and no music works leaking in');
+ await click('全部灯效',"document.querySelector('.library-lighting-filters')");
+ await until(lightingCards,names=>names.length===catalog.length,'all lighting presets');
+ assert((await lightingCards()).includes('Bad Apple'));
+ await click('按键触发',"document.querySelector('.library-lighting-filters')");
+ const auroraCard = "Array.from(document.querySelectorAll('.lab-preset-library article')).find(article => article.querySelector('h3')?.textContent === '极光晕染')";
+ const auroraLitKeys = () => evaluate(`(() => {
+   const keys = (${auroraCard})?.querySelectorAll('.keyboard-matrix .key:not(.fixed-keycap)');
+   return keys?.length ? Array.from(keys).filter(key => key.style.getPropertyValue('--key-color') !== '#000000').length : null;
+ })()`);
+ const auroraKey = code => `button[data-led="${getLayoutForModel('air75-v3').find(key => key.code === code).index}"]`;
+ const auroraColor = code => evaluate(`(${auroraCard})?.querySelector(${JSON.stringify(auroraKey(code))})?.style.getPropertyValue('--key-color')`);
+ const auroraLabel = code => evaluate(`(${auroraCard})?.querySelector(${JSON.stringify(auroraKey(code))})?.getAttribute('aria-label')`);
+ const beforeAurora = await service.state();
+ await until(auroraLitKeys, count => count > 0, 'Aurora Bloom thumbnail');
+ const pointerKey = await until(() => auroraLabel('KeyD'), Boolean, 'Aurora D button');
+ await click(pointerKey, `(${auroraCard})`);
+ await until(() => auroraColor('KeyD'), color => Boolean(color && color !== '#000000'), 'Aurora Bloom lights the clicked key');
+ await shot('aurora-bloom-library');
+ await until(auroraLitKeys, count => count === 0, 'Aurora Bloom returns to black after the click');
+ await click('仅页面预览 极光晕染');
+ assert.equal(await auroraLitKeys(),0,'Preview waits for input');
+ await send('Input.dispatchKeyEvent',{type:'keyDown',key:'l',code:'KeyL',windowsVirtualKeyCode:76});
+ await send('Input.dispatchKeyEvent',{type:'keyUp',key:'l',code:'KeyL',windowsVirtualKeyCode:76});
+ await until(() => auroraColor('KeyL'), color => Boolean(color && color !== '#000000'), 'Aurora Bloom lights the typed key');
+ await click('停止页面预览 极光晕染');
+ await page('library');
+ const afterAurora = await service.state();
+ assert.equal(afterAurora.trigger.armed, beforeAurora.trigger.armed);
+ assert.equal(afterAurora.playback.framesSent, beforeAurora.playback.framesSent);
+ assert.equal(afterAurora.scenes.length, beforeAurora.scenes.length);
+ checks.push('Aurora Bloom in the default library responds to a pointer click or typed key, fades to black and leaves output and saved works alone');
+ await click('普通灯效',"document.querySelector('.library-lighting-filters')");
  await click('使用预设 星光闪闪');await click('放弃修改并打开');await page('studio');
  const started=await until(()=>service.state(),state=>state.playback.mode==='animation'&&Boolean(state.playback.editorId),'editor animation on keyboard');
  assert(started.previewColors.some(c=>c!=='#000000'));
@@ -69,7 +135,7 @@ try {
  assert(!(await service.state()).settings.sidebarFeatures.includes('studio'));checks.push('add/remove and restart persistence');
  for(const id of [...(await service.state()).settings.sidebarFeatures]){await evaluate(`document.querySelector('[data-feature="${id}"] .feature-remove').click()`);await until(()=>service.state(),s=>!s.settings.sidebarFeatures.includes(id),'remove '+id);await settle();}
  assert.equal(await evaluate(`document.querySelectorAll('.feature-sidebar-nav button').length`),0);checks.push('empty personalized sidebar retains Feature Center, Devices and Settings');
- await click('添加作品库');await until(()=>service.state(),s=>s.settings.sidebarFeatures.includes('library'),'library add');await settle();await click('作品库');await page('library');await click('我的作品');await until(()=>evaluate(`document.querySelectorAll('.unified-work-grid article').length`),n=>n===3,'all works mixed');await shot('unified-library-zh');
+ await click('添加作品库');await until(()=>service.state(),s=>s.settings.sidebarFeatures.includes('library'),'library add');await settle();await click('作品库');await page('library');await click('我的作品');await until(()=>evaluate(`document.querySelectorAll('.unified-work-grid article').length`),n=>n===5,'all works mixed');await shot('unified-library-zh');
  checks.push('existing lighting + music visible without adding their editors');
  await click('演奏');await click('我的作品');await until(()=>evaluate(`document.querySelectorAll('.unified-work-grid article').length`),n=>n===2,'music filter');await click('添加演奏模式并编辑');await page('music');await until(()=>evaluate(`document.querySelector('input[aria-label="演奏名称"]')?.disabled`),v=>v===false,'editor read');
  const chosenName=await evaluate(`document.querySelector('input[aria-label="演奏名称"]').value`);assert(['Morning Notes','Quiet Rhythm'].includes(chosenName));

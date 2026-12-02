@@ -22,11 +22,12 @@ for (const [id,zh,en] of [
   ['settings.general','通用设置','General settings'],['settings.lighting','灯光与休眠','Lighting and sleep'],
   ['settings.ai','模型与 API','Models & API'],['settings.permissions','权限','Permissions'],['settings.about','关于与更新','About & updates'],
   ['studio.paint','绘制','Paint'],['studio.animation','动画','Animation'],['studio.trigger','按键触发','Key triggers'],['audio','声音律动','Audio reactive'],
+  ['studio.ai-lighting','AI 灯效','AI Lighting'],
   ['codex.tasks','任务与快捷键','Tasks and shortcuts'],['codex.lights','AI 状态灯','AI status lights'],['codex.setup','接入设置','Integration setup'],
   ['library.lighting','灯光作品','Lighting works'],['library.music','演奏作品','Music works'],
 ] as const) add({id:'open:'+id, names:[zh,en],kind:'open',page:id.split('.')[0] as VoicePage});
 
-for (const id of ['selection-question','typing-sounds','music','keyboard-pocket','drag-convert','voice-input','dock-scenes','color-picker','screen-replay','screen-awareness','smart-clipboard','desktop-shelf','key-buddy'] as const) {
+for (const id of ['selection-question','typing-sounds','music','keyboard-pocket','drag-convert','voice-input','dock-scenes','color-picker','screen-replay','screen-awareness','smart-clipboard','desktop-shelf','key-buddy','control-deck'] as const) {
   const feature = features.find(f=>f.id===id)!;
   toggle(id,id==='dock-scenes'?['Dock 场景快捷键','Dock scene shortcuts']:[feature.zh,feature.en],id,id);
 }

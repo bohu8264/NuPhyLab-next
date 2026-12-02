@@ -3,7 +3,7 @@ import {getLayoutModel} from '../../shared/layout.mjs';
 import {friendlyConnectionError} from './KeyRecoveryPanel';
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppState, Key, Notify } from "./types";
-import {nativeCodexKeys} from './codexKeys';
+import {nativeCodexRequest} from './codexKeys';
 import { setLayoutModel } from "../../shared/layout.mjs";
 declare global {
   interface Window {
@@ -28,6 +28,40 @@ async function request(path: string, body?: Record<string, unknown>) {
   return value;
 }
 export async function readAppState():Promise<AppState> { return request("/api/state"); }
+
+// Fields read by AppHost.applyKeyConfiguration, including the nested binding fields.
+// Key activity and diagnostics in the state response do not change native bindings.
+const keyConfigFields = ["revision", "setupRevision", "bindingEpoch", "source", "enabled", "bindingScope",
+  "bindings", "code", "keyCode", "physicalCodes", "dictationCodes"];
+function createKeyConfigSync() {
+  let pending: {value: unknown; signature: string} | null = null;
+  let confirmed: string | undefined;
+  let sending = false;
+  let generation = 0;
+  const submit = async (keys: unknown) => {
+    const value = keys ?? null;
+    pending = {value, signature: JSON.stringify(value, keyConfigFields)};
+    if (sending) return;
+    sending = true;
+    try {
+      while (pending && !window.__AIR_EXITING__) {
+        const next = pending;
+        pending = null;
+        if (next.signature === confirmed) continue;
+        const started = generation;
+        // A rejected/missing bridge or unexpected reply is retried on a fresh poll.
+        // AppHost also polls the authoritative config independently every 500 ms.
+        const reply = await nativeCodexRequest({kind: "config", value: next.value}).catch(() => null);
+        if (started === generation) confirmed = reply?.result === true ? next.signature : undefined;
+      }
+    } finally {
+      sending = false;
+    }
+  };
+  const reset = () => { generation++; pending = null; confirmed = undefined; };
+  return {submit, reset};
+}
+
 export function useAirApi(notify: Notify) {
   const [state, setState] = useState<AppState | null>(null);
   const [layout, setLayout] = useState<Key[]>([]);
@@ -37,6 +71,7 @@ export function useAirApi(notify: Notify) {
   const latestState = useRef<AppState | null>(null);
   const refreshId = useRef(0);
   const appliedRefresh = useRef(0);
+  const [keyConfig] = useState(createKeyConfigSync);
   const layoutSignature = useRef("");
   const applyLayout = useCallback((keys: Key[], modelId?: string) => {
     const model = isKeyboardModel(modelId) ? modelId : getLayoutModel();
@@ -49,38 +84,41 @@ export function useAirApi(notify: Notify) {
     }
   }, []);
   const refresh = useCallback(async () => {
-    if (window.__AIR_EXITING__) return;
+    if (!mounted.current || window.__AIR_EXITING__) return;
     const id = ++refreshId.current;
     try {
       const next = await request("/api/state");
       if (mounted.current && !window.__AIR_EXITING__ && id > appliedRefresh.current) {
         appliedRefresh.current = id;
-        await nativeCodexKeys({kind:'config',value:next.codex?.keys}).catch(()=>{});
-        if (!mounted.current || window.__AIR_EXITING__ || id !== appliedRefresh.current) return;
         latestState.current = next;
         if (Array.isArray(next.layout)) applyLayout(next.layout, next.device?.modelId);
         setState(next);
         setServiceError("");
+        void keyConfig.submit(next.codex?.keys);
       }
     } catch (error) {
-      if (mounted.current && !window.__AIR_EXITING__ && id > appliedRefresh.current)
+      if (mounted.current && !window.__AIR_EXITING__ && id > appliedRefresh.current) {
+        appliedRefresh.current = id;
         setServiceError(
           error instanceof Error ? error.message : "本地服务未响应",
         );
+        void keyConfig.submit(null);
+      }
     }
-  }, [applyLayout]);
+  }, [applyLayout, keyConfig]);
   useEffect(() => {
     const changed = () => { setExiting(Boolean(window.__AIR_EXITING__)); setServiceError(""); };
     window.addEventListener("nuphylab:shutdown", changed);
     return () => window.removeEventListener("nuphylab:shutdown", changed);
   }, []);
   useEffect(() => {
-    mounted.current = true;
-    if (exiting) return () => { mounted.current = false; };
+    mounted.current = !exiting;
+    if (exiting) return;
+    let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       await refresh();
-      if (mounted.current) {
+      if (active && !window.__AIR_EXITING__) {
         const gameRunning = latestState.current?.playback.mode === "game" &&
           latestState.current?.game.status === "running";
         const triggerArmed = latestState.current?.playback.mode === "trigger";
@@ -89,10 +127,13 @@ export function useAirApi(notify: Notify) {
     };
     void tick();
     return () => {
+      active = false;
       mounted.current = false;
+      appliedRefresh.current = refreshId.current;
+      keyConfig.reset();
       clearTimeout(timer);
     };
-  }, [refresh, notify, exiting]);
+  }, [refresh, keyConfig, exiting]);
   useEffect(() => {
     let active = true,
       timer: ReturnType<typeof setTimeout>;

@@ -1,6 +1,7 @@
 // Production TSX with a controlled geometry result: verifies ref/handler wiring,
 // not CSS layout, WebKit/AppKit drawing or real scroll/wheel behavior.
 import test from 'node:test';
+import * as audioPreview from '../shared/audio-preview.mjs';
 import assert from 'node:assert/strict';
 import {createVMEnvironment,walkAll,textOf} from './helpers/source-ui-vm.mjs';
 import * as view from '../shared/agent-lighting-view.mjs';
@@ -21,6 +22,7 @@ async function environment(mode){
   const args=[],commands=[];let returned=0;
   const workspace={mode,style:{'--workspace-available-height':'460px','--workspace-keyboard-width':'600px','--workspace-header-height':'54px'},previewAway:mode==='flow',returnToKeyboard:()=>{returned++;},gridRef:{current:null},stageRef:{current:null},keyboardRef:{current:null},auxiliaryRef:{current:null},headerRef:{current:null}};
   const ui=createVMEnvironment({
+    '../../shared/audio-preview.mjs':audioPreview,
     'lucide-react':Object.fromEntries(['Play','Square','Moon','ArrowUp','AudioLines','SlidersHorizontal','ArrowUpRight','ShieldCheck','RotateCcw','ChevronRight'].map(name=>[name,stub(name)])),
     '../../shared/agent-lighting-view.mjs':view,'../../shared/codex-lighting.mjs':codex,'../../shared/claude-lighting.mjs':claude,'../../shared/codex-keys.mjs':codexKeys,'../../shared/claude-keys.mjs':claudeKeys,'../../shared/layout.mjs':layouts,'../../shared/render-animation.mjs':rendering,
     '../../shared/device-status.mjs':{lightingUnavailableMessage:()=>''},'../../shared/audio-effects.mjs':{AUDIO_EFFECTS},

@@ -30,22 +30,17 @@ export type Animation = {
 };
 export type Scene = {
   id?: string;
+  lightingRecipe?: import('../../shared/lighting-recipe.mjs').LightingRecipe;
   modelId?: KeyboardModel;
   name: string;
   colors: string[];
   animation: Animation;
+  audio?: import('../../shared/audio-effects.mjs').AudioVisual;
   trigger?: TriggerConfig;
   createdAt?: string;
   updatedAt?: string;
 };
-export type TriggerConfig = {
-  code: string;
-  count: number;
-  intervalMs: number;
-  effect?: 'cross';
-  color?: string;
-  speed?: number;
-};
+export type TriggerConfig = import("../../shared/trigger.mjs").TriggerConfig;
 export type TriggerState = {
   armed: boolean;
   flashing: boolean;

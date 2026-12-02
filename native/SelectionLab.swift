@@ -318,6 +318,16 @@ enum LabKeychain {
    if sideSelection.token==event.token{cancel()}
   }
  }
+ var deckCaptureIssue:String? {
+  guard featureAdded,preferences.enabled else{return language == .zh ? "请先启用智能框选。" : "Enable Smart Selection first."}
+  if !missing.isEmpty {return language == .zh ? "请先完成智能框选的 macOS 授权。" : "Grant Smart Selection its macOS permissions first."}
+  let issue=configurationIssue(preferences);return issue.isEmpty ? nil:LabText.text(issue,language:language)
+ }
+ func captureFromDeck() throws {
+  if let issue=deckCaptureIssue {throw LabIssue(issue)}
+  startFromShortcut()
+  guard !overlays.isEmpty else {throw LabIssue(language == .zh ? "当前无法开始框选。" : "Unable to start Smart Selection.")}
+ }
  private func shortcutBegan(){guard !hold.keyboard else{return};startFromShortcut(held:true)}
  private func shortcutReleased(){if hold.releaseKeyboard(){commitSelection()};overlayFeedback()}
  private func startFromShortcut(held:Bool=false){

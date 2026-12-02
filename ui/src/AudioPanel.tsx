@@ -1,18 +1,20 @@
 import {keyboardGeometry} from './keyboard-geometry';
-import {blank,getLayoutModel} from '../../shared/layout.mjs';
+import {blank,defaultAnimation,getLayoutModel} from '../../shared/layout.mjs';
+import type {KeyboardModel} from '../../shared/layout.mjs';
+import {audioThumbnail} from '../../shared/audio-preview.mjs';
 import { rangeStyle } from "./rangeStyle";
 import {lightingUnavailableMessage} from '../../shared/device-status.mjs';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {AudioLines,Play,Square,SlidersHorizontal,ArrowUpRight,ShieldCheck,Moon,ArrowUp} from 'lucide-react';
 import {Keyboard} from './Keyboard';
-import {Button,run} from './primitives';
+import {Button,Modal,run} from './primitives';
 import {readAppState} from './api';
 import {audioPending,AudioPendingSaveError,type AudioConfig} from './audioPending';
 import {connectionCopy} from './connection-copy-v7';
 import {t} from './i18n';
 import type {AppState,Command,Key} from './types';
 import {AUDIO_EFFECTS} from '../../shared/audio-effects.mjs';
-import type {AudioEffect} from '../../shared/audio-effects.mjs';
+import type {AudioEffect,AudioVisual} from '../../shared/audio-effects.mjs';
 import './audio-v5.css';
 import './inline-overlays-v6.css';
 import './creation-experience-v7.css';
@@ -23,6 +25,51 @@ export type {AudioConfig} from './audioPending';
 export type AudioState={active:boolean;available:boolean;systemSupported:boolean;status:string;error:string|null;level:number;bands:number[];devices:{id:string;name:string}[]};
 const defaults:AudioConfig={source:'system',deviceId:'',effect:'pulse',colorMode:'single',color:'#6f9e85',sensitivity:1.5,noiseFloor:-55};
 const errorText:Record<string,string>={microphonePermission:'请允许 NuPhy Lab 使用麦克风，然后重新开始。',inputUnavailable:'麦克风不可用，请检查连接或选择其他设备。',systemCapture:'系统声音暂不可用，请检查录音权限后重试。',systemPermission:'请允许 NuPhy Lab 录制系统声音，然后重新开始。',systemFormat:'当前输出设备的音频格式暂不支持，请切换输出设备。',systemUnsupported:'系统声音需要 macOS 14.2 或更新版本，请改用麦克风',keyboardDisconnected:'键盘已断开，声音采集已停止。',lightingFailed:'灯效输出已停止，请检查键盘连接后重试。',captureStopped:'声音采集已中断，请重新开始。'};
+function SaveAudioScene({config,layout,modelId,command}:{config:AudioConfig;layout:Key[];modelId:KeyboardModel;command:Command}){
+  const [draft,setDraft]=useState<{id:string;visual:AudioVisual}|null>(null);
+  const [name,setName]=useState(''),[busy,setBusy]=useState(false);
+  const [error,setError]=useState(''),[saved,setSaved]=useState(false);
+  const saving=useRef(false);
+
+  function open(){
+    const {effect,color,colorMode}=config;
+    setDraft({id:crypto.randomUUID(),visual:{effect,color,colorMode}});
+    setName(t(AUDIO_EFFECTS.find(item=>item.id===effect)?.label??'声音律动'));
+    setError('');setSaved(false);
+  }
+  async function save(){
+    if(!draft||!name.trim()||saving.current||getLayoutModel()!==modelId)return;
+    saving.current=true;setBusy(true);setError('');
+    const {visual,id}=draft;
+    const title=name.trim();
+    try{
+      const scene={id,name:title,modelId,audio:visual,colors:audioThumbnail(layout,visual),animation:defaultAnimation};
+      await command({op:'saveScene',scene},{silent:true});
+      setDraft(null);setSaved(true);
+    }catch{
+      // A write may have succeeded before the acknowledgement was lost.
+      const latest=await readAppState().catch(()=>null);
+      const item=latest?.scenes?.find(entry=>entry.id===id);
+      if(item?.name===title&&item.modelId===modelId&&item.audio?.effect===visual.effect&&
+         item.audio.color===visual.color&&item.audio.colorMode===visual.colorMode){
+        setDraft(null);setSaved(true);
+      }else setError('保存失败，请重试。');
+    }finally{saving.current=false;setBusy(false);}
+  }
+  return <div className="audio-save-scene">
+    <Button onClick={open}>{t('存入作品库')}</Button>
+    {saved&&<p role="status">{t('作品已保存到这台 Mac')}</p>}
+    {draft&&<Modal title={t('存入作品库')} busy={busy} initialFocus="input" onClose={()=>setDraft(null)} footer={<>
+      <Button disabled={busy} onClick={()=>setDraft(null)}>{t('取消')}</Button>
+      <Button kind="primary" busy={busy} disabled={!name.trim()} onClick={()=>run(save())}>{t('保存')}</Button>
+    </>}>
+      <label className="form-field">{t('作品名称')}<input aria-label={t('作品名称')} value={name} maxLength={80} disabled={busy}
+        onChange={event=>{setName(event.target.value);setError('');}}
+        onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing){event.preventDefault();run(save());}}}/></label>
+      {error&&<p className="overlay-field-error" role="alert">{t(error)}</p>}
+    </Modal>}
+  </div>;
+}
 export function AudioPanel({state,layout,command}:{state:AppState|null;layout:Key[];command:Command}){
   const workspace=useWorkspaceLayout({aspectRatio:keyboardGeometry[getLayoutModel()].width/keyboardGeometry[getLayoutModel()].height});
   const saved=state?.settings.audio as AudioConfig|undefined;
@@ -53,6 +100,7 @@ export function AudioPanel({state,layout,command}:{state:AppState|null;layout:Ke
   const unavailable=state?.device.capabilities?.perKey===false?lightingUnavailableMessage(state):!state?.device.connected?'声音律动需要 USB 有线连接':!audio?.available?'请在 NuPhy Lab 桌面应用中使用声音律动':config.source==='system'&&!audio.systemSupported?'系统声音需要 macOS 14.2 或更新版本，请改用麦克风':null;
   const navigate=(target:string)=>window.dispatchEvent(new CustomEvent('nuphylab:navigate',{detail:target}));
   const level=capturing ? Math.max(0,Math.min(1,audio.level||0)) : 0;
+  const effectInfo=AUDIO_EFFECTS.find(item=>item.id===config.effect);
   const currentError=actionError||(audio?.error?t(errorText[audio.error]??errorText.captureStopped):'');
   const permissionsError=['microphonePermission','systemPermission','systemCapture'].includes(audio?.error??'');
   const statusText=audio?.error?'声音律动已停止':audio?.status==='paused'?'随键盘休眠':audio?.status==='requesting'?'等待声音权限':audio?.status==='starting'?'正在连接声音':capturing?`${config.source==='system'?'系统声音':'麦克风'} · 正在采集`:'尚未采集声音';
@@ -73,7 +121,9 @@ export function AudioPanel({state,layout,command}:{state:AppState|null;layout:Ke
       {config.source==='microphone'&&<label className="audio-v5-field"><span>{t('输入设备')}</span><select aria-label={t('输入设备')} aria-invalid={missingInput||undefined} disabled={!!audio?.active||busy} value={config.deviceId} onChange={e=>{setActionError('');change({deviceId:e.target.value});}}><option value="">{t('系统默认麦克风')}</option>{config.deviceId&&!audio?.devices.some(d=>d.id===config.deviceId)&&<option value={config.deviceId}>{t('所选设备已断开')}</option>}{audio?.devices.map(d=><option value={d.id} key={d.id}>{d.name}</option>)}</select>{missingInput&&<span className="inline-v6-field-error" role="alert">{t('所选麦克风已断开，请重新选择')}</span>}</label>}
       {audio?.active&&<p className="audio-v5-description">{t('停止律动后可切换来源。')}</p>}
       <label className="audio-v5-field"><span>{t('律动效果')}</span><select aria-label={t('律动效果')} value={config.effect} onChange={e=>change({effect:e.target.value as AudioEffect})}>{AUDIO_EFFECTS.map(({id,label})=><option key={id} value={id}>{t(label)}</option>)}</select></label>
+      {effectInfo&&<p className="audio-v5-description">{t(effectInfo.description)}</p>}
       <div className="audio-v5-field"><span>{t('颜色')}</span><div className="audio-v5-color"><input aria-label={t('律动颜色')} type="color" value={config.color} disabled={config.colorMode==='colorful'} onChange={e=>change({color:e.target.value})}/><select aria-label={t('颜色模式')} value={config.colorMode} onChange={e=>change({colorMode:e.target.value as AudioConfig['colorMode']})}><option value="single">{t('单色')}</option><option value="colorful">{t('彩色')}</option></select></div></div>
+      <SaveAudioScene key={getLayoutModel()} modelId={getLayoutModel()} layout={layout} config={config} command={command}/>
       <details className="audio-v5-adjust inline-v6-details"><summary><SlidersHorizontal size={15}/><span>{t('灵敏度与噪声门限')}</span></summary><label><span>{t('灵敏度')}<output>{config.sensitivity.toFixed(2)}×</output></span><input aria-label={t('灵敏度')} type="range" min="0.25" max="4" step="0.05" value={config.sensitivity} style={rangeStyle(config.sensitivity,.25,4)} onChange={e=>change({sensitivity:Number(e.target.value)})}/></label><label><span>{t('噪声门限')}<output>{config.noiseFloor} dB</output></span><input aria-label={t('噪声门限')} type="range" min="-80" max="-20" step="1" value={config.noiseFloor} style={rangeStyle(config.noiseFloor,-80,-20)} onChange={e=>change({noiseFloor:Number(e.target.value)})}/></label><p>{t('低于门限的声音不会触发灯光。')}</p></details>
       {pending.audioError&&<div className="inline-v6-notice inline-v6-error audio-v6-settings-error" role="alert"><p>{connectionCopy({zh:'声音设置的保存结果尚未确认，修改已保留。',en:'Saving audio settings is not confirmed. Your changes are kept.'})}</p><Button kind="ghost" busy={retrying} onClick={()=>run(retrySettings())}>{connectionCopy({zh:'重试保存',en:'Retry save'})}</Button></div>}
       <button className="audio-v5-link" onClick={()=>navigate('lighting')}><Moon size={16}/>{t('管理灯光休眠')}</button>

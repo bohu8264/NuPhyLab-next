@@ -2,9 +2,13 @@
 
 [NuPhy Lab home](README.md) · [简体中文指南](README.zh-CN.md)
 
-NuPhy Lab is a macOS lighting studio for **NuPhy AIR65 / AIR75 / AIR100 V3, NODE75 / NODE100 (LP / HP), and Kick75 (ANSI)**. Connect a keyboard by USB to detect the model automatically. Artwork stays separate for each model.
+NuPhy Lab is a macOS lighting studio for **NuPhy AIR65 / AIR75 / AIR100 V3, NODE75 / NODE100 (LP / HP), and Kick75 (ANSI)**. Connect a keyboard by USB to detect the model automatically. Hand-painted works use their original layout. Designs saved from AI Lighting can adapt to other supported layouts.
 
 It includes drawing, animation, key-triggered effects, games, audio-reactive lighting, a local artwork library, and Codex / Claude Code task shortcuts and status lights.
+
+## AI Lighting
+
+Open **Lighting Studio → AI Lighting** and describe an effect, such as “Keep the keyboard red and make WASD white.” **Generate lighting** uses the text model in **Settings → Models & API**. You can preview eight layouts without a keyboard. A compatible USB keyboard plays the generated effect immediately. Choose **Save artwork** to name it. Open **Library → Lighting → My Works** to rename or edit it later.
 
 ## Voice Control
 

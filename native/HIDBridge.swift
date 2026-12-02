@@ -1,8 +1,9 @@
 // Air75 V3 / Kick75 user-space HID bridge. No firmware or session-key setters.
 // Keymap writes are limited to journaled factory function-key leases with full restoration.
-// Build: swiftc -O native/HIDBridge.swift -o native/air75-hid-bridge
+// Build with scripts/build-native.mjs (shares the function-row observer with the host).
 import Foundation
 import CryptoKit
+import func Carbon.IsSecureEventInputEnabled
 import IOKit
 import IOKit.hid
 import CoreGraphics
@@ -731,16 +732,20 @@ struct LightingJournals {
     }
     var profiles: [UInt8] { [UInt8(0), 1].filter { FileManager.default.fileExists(atPath: url($0).path) } }
     var hasLegacy: Bool { FileManager.default.fileExists(atPath: legacyURL.path) }
+    func decode(_ data: Data) throws -> LightingBackup {
+        let record = try JSONDecoder().decode(LightingBackup.self, from: data)
+        guard ((record.schema == 1 && record.sideOnly != true) || (record.schema == 2 && record.sideOnly == true && record.customColors == nil)), record.vendorID == 0x19f5, record.productID == productID,
+              S4.readableState(record.state, firmware: record.firmware, model: model), record.renderedColors.count == model.totalCount * 3,
+              record.customColors == nil || record.customColors?.count == model.keyCount * 3,
+              (record.lightingProfile ?? 0) <= 1 else {
+            throw failure("INVALID_BACKUP", "The lighting backup has an invalid schema or size.")
+        }
+        return record
+    }
     func read(_ url: URL, serial: String) throws -> LightingBackup {
         do {
-            let record = try JSONDecoder().decode(LightingBackup.self, from: Data(contentsOf: url))
-            guard ((record.schema == 1 && record.sideOnly != true) || (record.schema == 2 && record.sideOnly == true && record.customColors == nil)), record.vendorID == 0x19f5, record.productID == productID,
-                  S4.readableState(record.state, firmware: record.firmware, model: model), record.renderedColors.count == model.totalCount * 3,
-                  record.customColors == nil || record.customColors?.count == model.keyCount * 3,
-                  (record.lightingProfile ?? 0) <= 1 else {
-                throw failure("INVALID_BACKUP", "The lighting backup has an invalid schema or size.")
-            }
-            if !record.serial.isEmpty && !serial.isEmpty && record.serial != serial {
+            let record = try decode(Data(contentsOf: url))
+            if record.serial != serial && (model == .air75 || (!record.serial.isEmpty && !serial.isEmpty)) {
                 throw failure("BACKUP_DEVICE_MISMATCH", "The pending backup belongs to a different keyboard serial number.")
             }
             return record
@@ -855,8 +860,13 @@ struct BoardSleepJournal {
     // A retained journal can be validated while no keyboard is attached. Device
     // matching is a separate prerequisite for every actual read/write lease.
     func readRetained() throws -> BoardSleepBackup {
+        do { return try Self.decodeRetained(Data(contentsOf: url)) }
+        catch let error as BridgeError { throw error }
+        catch { throw failure("SLEEP_BACKUP_INVALID", "The original board sleep record cannot be read; it has been retained.") }
+    }
+    static func decodeRetained(_ data: Data) throws -> BoardSleepBackup {
         let saved: BoardSleepBackup
-        do { saved = try JSONDecoder().decode(BoardSleepBackup.self, from: Data(contentsOf: url)) }
+        do { saved = try JSONDecoder().decode(BoardSleepBackup.self, from: data) }
         catch { throw failure("SLEEP_BACKUP_INVALID", "The original board sleep record cannot be read; it has been retained.") }
         guard saved.schema == 1, !saved.createdAt.isEmpty,
               let savedModel = USBKeyboardModel.identify(vendor:saved.vendorID,product:saved.productID),
@@ -917,13 +927,186 @@ struct BoardSleepJournal {
     }
 }
 
+// Older helpers kept every Air75 original beside the unprofiled lighting file.
+// Pin that directory to its original owner in place, so an interrupted upgrade
+// never splits lighting, sleep and key originals across two directories.
+enum Air75JournalScope {
+    private static var uncertain: BridgeError {
+        failure("BACKUP_SCOPE_UNCERTAIN", "无法确认 Air75 V3 恢复记录的归属，已保留原件并暂停设置写入。")
+    }
+
+    static func trusted(_ serial: String) -> Bool {
+        let value = serial.lowercased()
+        let generic = ["012345abcdef", "0123456789abcdef", "123456789", "1234567890", "unknown", "default", "none", "n/a", "null", "serialnumber", "serial number", "air75 v3", "nuphy air75 v3", "air75-v3", "air75v3", "nuphy"]
+        return !serial.isEmpty && serial == serial.trimmingCharacters(in: .whitespacesAndNewlines) &&
+            serial.utf8.count <= 128 && !serial.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) &&
+            Set(value).count > 1 && !generic.contains(value) && !value.hasPrefix("generic") &&
+            !value.hasPrefix("nuphy keybord") && !value.hasPrefix("nuphy keyboard")
+    }
+
+    private static func digest(_ serial: String) -> String {
+        SHA256.hash(data: Data(serial.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // Distinguish absence from a protected file, broken link or unreadable
+    // directory. Never publish an empty baseline on a failed read.
+    private static func existingFile(_ url: URL) throws -> Data? {
+        let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else {
+            if errno == ENOENT { return nil }
+            throw uncertain
+        }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var stat = Darwin.stat()
+        guard fstat(fd, &stat) == 0, stat.st_mode & S_IFMT == S_IFREG, stat.st_size <= 256 * 1024 else { throw uncertain }
+        return try file.readToEnd() ?? Data()
+    }
+
+    private struct Owner: Codable {
+        let schema: Int
+        let identity: String
+    }
+    private struct Records {
+        var identities = Set<String>()
+        var unverifiedKeys = false
+        var unverifiedSettings = false
+        var empty: Bool { identities.isEmpty && !unverifiedKeys && !unverifiedSettings }
+    }
+    private static func records(_ base: URL) throws -> Records {
+        let journals = LightingJournals(legacyURL: base)
+        let dir = base.deletingLastPathComponent()
+        let keys = dir.appendingPathComponent("function-key-backup.json")
+        var records = Records()
+        for url in [base, journals.url(0), journals.url(1), dir.appendingPathComponent("board-sleep-backup.json"), keys] {
+            guard let data = try existingFile(url) else { continue }
+            let serial: String
+            if url == keys {
+                let record = try JSONDecoder().decode(FunctionKeyBackup.self, from: data)
+                guard (record.modelId ?? USBKeyboardModel.air75.rawValue) == USBKeyboardModel.air75.rawValue,
+                      (record.productID ?? 0x1028) == 0x1028, record.original.count == USBKeyboardModel.air75.keymapKeyCount,
+                      record.locationId > 0, record.firmware.count == 6 else { throw uncertain }
+                serial = record.serial
+            } else if url.lastPathComponent == "board-sleep-backup.json" {
+                let record = try BoardSleepJournal.decodeRetained(data)
+                guard record.productID == 0x1028 else { throw uncertain }
+                serial = record.serial
+            } else {
+                let record = try journals.decode(data)
+                if url != base {
+                    guard journals.url(record.lightingProfile ?? 0) == url else { throw uncertain }
+                }
+                serial = record.serial
+            }
+            if trusted(serial) { records.identities.insert(digest(serial)) }
+            else if url == keys { records.unverifiedKeys = true }
+            else { records.unverifiedSettings = true }
+        }
+        guard records.identities.count <= 1,
+              records.identities.isEmpty || (!records.unverifiedKeys && !records.unverifiedSettings) else { throw uncertain }
+        return records
+    }
+
+    private static func readOwner(_ url: URL) throws -> String? {
+        guard let data = try existingFile(url) else { return nil }
+        guard let saved = try? JSONDecoder().decode(Owner.self, from: data), saved.schema == 1,
+              saved.identity.utf8.count == 64, saved.identity.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+        else { throw uncertain }
+        return saved.identity
+    }
+
+    private static func bind(_ proposed: String, at url: URL) throws -> String {
+        let dir = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let temp = dir.appendingPathComponent(".air75-owner-\(UUID().uuidString).tmp")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try JSONEncoder().encode(Owner(schema: 1, identity: proposed)).write(to: temp, options: .withoutOverwriting)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temp.path)
+        let file = try FileHandle(forWritingTo: temp)
+        defer { try? file.close() }
+        try file.synchronize()
+        guard Darwin.link(temp.path, url.path) == 0 || errno == EEXIST else { throw uncertain }
+        let directoryFD = Darwin.open(dir.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY)
+        guard directoryFD >= 0 else { throw uncertain }
+        defer { Darwin.close(directoryFD) }
+        guard Darwin.fsync(directoryFD) == 0, let owner = try readOwner(url) else { throw uncertain }
+        return owner
+    }
+
+    // The reviewed firmware upgrade replaces a generic descriptor with a
+    // per-board serial. Only its explicit, full-keymap F4 confirmation may
+    // reference the old directory. New RGB, sleep and key leases stay scoped.
+    static func confirmedUpgradeCandidate(base: URL, selected: URL, serial: String, firmware: [UInt8]) throws -> URL? {
+        guard selected != base, S4.isAirLinkFirmware(firmware),
+              serial.range(of: "^[A-F0-9]{12}$", options: .regularExpression) != nil else { return nil }
+        let local = selected.deletingLastPathComponent().appendingPathComponent("function-key-backup.json")
+        let legacy = base.deletingLastPathComponent().appendingPathComponent("function-key-backup.json")
+        guard try existingFile(local) == nil, let data = try existingFile(legacy) else { return nil }
+        let saved = try JSONDecoder().decode(FunctionKeyBackup.self, from: data)
+        guard saved.serial == "NuPhy Keybord 0720", saved.firmware == [23,0,1,170,6,0],
+              saved.assignments == [FunctionKeyAssignment(position:4,target:61)] else { return nil }
+        return legacy
+    }
+
+    static func select(base: URL, serial: String) throws -> URL {
+        do {
+            let root = base.deletingLastPathComponent()
+            let ownerFile = base.deletingPathExtension().appendingPathExtension("air75-owner.json")
+            let legacy = try records(base)
+            guard !legacy.unverifiedSettings else { throw uncertain }
+            let identity = trusted(serial) ? digest(serial) : nil
+            let devices = root.appendingPathComponent("devices", isDirectory: true)
+            let directory = devices.appendingPathComponent("air75-v3-1028-" + (identity ?? "unverified"), isDirectory: true)
+            // Disallow two apparent scopes resolving to the same physical directory.
+            for node in [devices, directory] {
+                var info = Darwin.stat()
+                if lstat(node.path, &info) == 0 {
+                    guard info.st_mode & S_IFMT == S_IFDIR else { throw uncertain }
+                } else if errno != ENOENT { throw uncertain }
+            }
+            let scoped = directory.appendingPathComponent(base.lastPathComponent)
+            let stored = try records(scoped)
+            let legacyIdentity = legacy.identities.first
+            var owner = try readOwner(ownerFile)
+            if owner == nil, let proposed = legacyIdentity ?? (legacy.empty && stored.empty ? identity : nil) {
+                owner = try bind(proposed, at: ownerFile)
+            }
+            if let owner {
+                guard legacyIdentity == nil || legacyIdentity == owner,
+                      !legacy.unverifiedKeys else { throw uncertain }
+                if owner == identity {
+                    guard stored.empty else { throw uncertain }
+                    return base
+                }
+            }
+            // A previously used scoped directory may survive loss of the marker.
+            // An unlabelled F4-only original still has the separately verified,
+            // explicitly confirmed recovery flow. RGB/wake/sleep have no such flow.
+            if owner == nil, identity == nil {
+                if legacy.unverifiedKeys || (legacy.empty && stored.empty) {
+                    guard stored.empty else { throw uncertain }
+                    return base
+                }
+            }
+            guard !stored.unverifiedSettings, stored.identities.allSatisfy({ $0 == identity }),
+                  !stored.unverifiedKeys || identity == nil else { throw uncertain }
+            return scoped
+        } catch { throw uncertain }
+    }
+}
+
 final class Air75Device {
     private let baseBackupURL: URL
+    private var selectedAir75Base: URL?
+    private var historicalAirFunctionKey: URL?
+    private var scopeCheckedOnHandle = false
+    private var canReadAttachedScope: Bool { model != .air75 || !connected || scopeCheckedOnHandle }
+    var systemKeyMappingURL: URL { baseBackupURL.deletingLastPathComponent().appendingPathComponent("key-mapping-backup.json") }
     private(set) var model: USBKeyboardModel = .air75
     private(set) var productID: Int = 0x1028
     var journals: LightingJournals {
         let base: URL
-        if model == .air75 { base = baseBackupURL }
+        if model == .air75 { base = selectedAir75Base ?? baseBackupURL }
         else {
             let identity = journalIdentity
             base = baseBackupURL.deletingLastPathComponent().appendingPathComponent("devices/\(model.rawValue)-\(String(productID,radix:16))-\(identity)").appendingPathComponent(baseBackupURL.lastPathComponent)
@@ -933,12 +1116,11 @@ final class Air75Device {
     var keyLedCount: Int { model.keyCount }
     var customColorScale: Int { model == .air75 && S4.stateLength(firmware, model: model) == 22 ? 200 : 255 }
     var backupURL: URL { journals.url(lightingProfile) }
-    var functionKeyBackupURL: URL { journals.legacyURL.deletingLastPathComponent().appendingPathComponent("function-key-backup.json") }
-    // Keep the legacy AIR location; other models use their own product/serial
-    // namespace so a Kick can neither overwrite nor restore an AIR original.
+    var functionKeyBackupURL: URL { historicalAirFunctionKey ?? journals.legacyURL.deletingLastPathComponent().appendingPathComponent("function-key-backup.json") }
+    // Keep all keyboard originals in the same physical-device directory.
     var boardSleepJournal: BoardSleepJournal { BoardSleepJournal(url: journals.legacyURL.deletingLastPathComponent().appendingPathComponent("board-sleep-backup.json")) }
     private var locationId: Int { testExchange == nil ? device.flatMap { propertyInt($0,kIOHIDLocationIDKey) } ?? 0 : testLocation?() ?? 1 }
-    var hasFunctionKeyBackup: Bool { FileManager.default.fileExists(atPath:functionKeyBackupURL.path) }
+    var hasFunctionKeyBackup: Bool { canReadAttachedScope && FileManager.default.fileExists(atPath:functionKeyBackupURL.path) }
     private var manager: IOHIDManager?
     private var lockFD: Int32 = -1
     private var device: IOHIDDevice?
@@ -1012,10 +1194,10 @@ final class Air75Device {
     var ownsChanges: Bool { mutationAttempted }
     var ownsFunctionKeyChanges: Bool { connected && ownsCurrentFunctionKeyLease }
     var hasLostFunctionKeyRecovery: Bool { functionKeyMutationAttempted && !hasFunctionKeyBackup }
-    var recoveryPending: Bool { backup != nil || journals.hasLegacy || FileManager.default.fileExists(atPath: backupURL.path) }
-    var deferredProfiles: [UInt8] { journals.profiles.filter { $0 != lightingProfile } }
+    var recoveryPending: Bool { canReadAttachedScope && (backup != nil || journals.hasLegacy || FileManager.default.fileExists(atPath: backupURL.path)) }
+    var deferredProfiles: [UInt8] { canReadAttachedScope ? journals.profiles.filter { $0 != lightingProfile } : [] }
     var hasPendingBackups: Bool { recoveryPending || !deferredProfiles.isEmpty }
-    var boardSleepLeasePending: Bool { ((model == .air75 || model == .kick75) && boardSleepJournal.exists) || sleepMutationAttempted }
+    var boardSleepLeasePending: Bool { canReadAttachedScope && (((model == .air75 || model == .kick75) && boardSleepJournal.exists) || sleepMutationAttempted) }
     private var supportsBoardSleepLease: Bool { model.supportsBoardSleep(firmware) && supportsConnectionWake && !serial.isEmpty }
     private var boardSleepLeaseStatus: [String: Any] {
         ["supported":supportsBoardSleepLease,"active":connected && sleepLeaseGeneration == connectionGeneration && boardSleepLeasePending,
@@ -1048,11 +1230,15 @@ final class Air75Device {
     }
     private func adoptConnectionIdentity(_ nextModel:USBKeyboardModel,_ nextProduct:Int,_ nextSerial:String,_ nextLocation:Int) {
         let nextIdentity = nextSerial.isEmpty ? "location-\(nextLocation)" : nextSerial.utf8.map { String(format:"%02x",$0) }.joined()
-        if nextProduct != productID || nextSerial != serial || nextIdentity != journalIdentity {
+        scopeCheckedOnHandle = false
+        historicalAirFunctionKey = nil
+        if nextProduct != productID || nextSerial != serial || nextIdentity != journalIdentity ||
+            (nextModel == .air75 && !Air75JournalScope.trusted(nextSerial)) {
             // Keep the old namespace on disk, but never carry its in-memory
             // ownership into another namespace (including empty-serial ports).
             backup=nil;mutationAttempted=false;functionKeyMutationAttempted=false;functionKeyOwnerConnection=nil
             firstPaintVerified=false;lastPaint=nil;firmware=[];keyRecoveryError=nil
+            selectedAir75Base=nil;recoveryProfile=nil;profileRecoveryPending=false;lightingProfile=0;restoreExpectedProfile=nil
             sleepMutationAttempted=false;sleepLeaseGeneration=nil;sleepLeaseOriginal=nil
         }
         model=nextModel;productID=nextProduct;serial=nextSerial;journalIdentity=nextIdentity
@@ -1308,7 +1494,16 @@ final class Air75Device {
         // A successfully reprobed firmware is a new lighting session even if
         // this helper controlled the pre-upgrade firmware. Retire that ownership
         // only here, after A1/A0/D1/D5/D2 all validate; status/restore still block.
-        do { try selectRecoveryProfile(reconnected: true) }
+        do {
+            if model == .air75 && !scopeCheckedOnHandle {
+                let scoped = try Air75JournalScope.select(base: baseBackupURL, serial: serial)
+                historicalAirFunctionKey = try Air75JournalScope.confirmedUpgradeCandidate(
+                    base: baseBackupURL, selected: scoped, serial: serial, firmware: firmware)
+                selectedAir75Base = scoped
+                scopeCheckedOnHandle = true
+            }
+            try selectRecoveryProfile(reconnected: true)
+        }
         catch {
             protocolReady = false; armed = false
             compatibilityError = (error as? BridgeError) ?? failure("RECOVERY_CHECK_FAILED", error.localizedDescription)
@@ -1657,6 +1852,9 @@ final class Air75Device {
         }
     }
     private func performFunctionKeyPreparation(_ keys:[String]) throws -> [String:Any] {
+        if historicalAirFunctionKey != nil && !hasFunctionKeyBackup {
+            throw failure("KEY_LEASE_BACKUP", "旧版功能键恢复记录已改变，请重新连接键盘。")
+        }
         let map = try readKeymap()
         guard let mode=map["mode"] as? Int,let active=map["active"] as? [Int],let defaults=map["defaults"] as? [[Int]] else {
             throw failure("KEYMAP_UNSUPPORTED", "无法确认功能键的物理位置。")
@@ -1715,6 +1913,7 @@ final class Air75Device {
         }
     }
     private func performAutomaticFunctionKeyRestore() throws -> [String:Any] {
+        if connected && !canReadAttachedScope { throw compatibilityError ?? failure("BACKUP_SCOPE_UNCERTAIN", "尚未确认当前键盘的恢复记录。") }
         guard hasFunctionKeyBackup else {
             guard !functionKeyMutationAttempted else {
                 throw failure("KEY_LEASE_BACKUP","本轮 功能键临时键位的原备份缺失，无法确认恢复；已停止后续修改。")
@@ -1766,7 +1965,8 @@ final class Air75Device {
         ["model":model.name,"firmware":S4.firmwareVersion(firmware),"port":locationId]
     }
     private func archiveObservedOriginalFunctionKeyHistory() throws -> Bool {
-        guard connected,protocolReady,hasFunctionKeyBackup,!ownsCurrentFunctionKeyLease,!hasLostFunctionKeyRecovery else {return false}
+        guard connected,protocolReady,hasFunctionKeyBackup,!ownsCurrentFunctionKeyLease,!hasLostFunctionKeyRecovery,
+              model != .air75 || Air75JournalScope.trusted(serial) else {return false}
         let data=try Data(contentsOf:functionKeyBackupURL),saved=try loadFunctionKeyBackup()
         let map=try readKeymap(),mac=try keyLayer(0xb2,0)
         let defaults=map["defaults"] as? [[Int]] ?? []
@@ -1940,6 +2140,7 @@ final class Air75Device {
         let archiveHandle=try FileHandle(forWritingTo:archive)
         do {try archiveHandle.synchronize();try archiveHandle.close()} catch {try? archiveHandle.close();throw error}
         keyRecoveryError=nil
+        historicalAirFunctionKey=nil
         return ["restored":true,"verified":true,"archived":true,"writesPerformed":shouldWrite,"keymapEntriesVerified":restored.count,"recovery":keyRecovery]
     }
     func readRGB() throws -> [UInt8] {
@@ -4212,8 +4413,11 @@ final class TriggerHooks {
     private var source: CFRunLoopSource?
     private var keyCode: Int?
     private var typingCodes = Set<Int>()
-    // Keep this allowlist aligned with shared/trigger-keys.json. Modifier keys,
-    // Fn and the encoder are deliberately excluded from the keyDown observer.
+    private let physicalRow = LightingFunctionRow()
+    private let rowPresses = LightingRowPresses()
+    // Match two differently represented events only at their actual press times.
+    private let searchAliases = LightingRowPresses(tolerance: 0.004)
+    // Single-key triggers use the same positions as shared/trigger-keys.json.
     static let allowedCodes: Set<Int> = [
         0,1,2,3,4,5,6,7,8,9,11,12,13,14,15,16,17,18,19,20,21,22,23,24,
         25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,
@@ -4250,20 +4454,25 @@ final class TriggerHooks {
         63:CGEventFlags.maskSecondaryFn.rawValue
     ]
     static var allowedTypingCodes: Set<Int> {
-        allowedCodes.union(modifierDeviceMasks.keys).union([57,105])
+        // The typing request lists positions on the current layout. These
+        // additional ANSI keypad positions are used by Aurora on full-size boards.
+        let keypad: Set<Int> = [0x41, 0x43, 0x45, 0x47, 0x4B, 0x4C, 0x4E,
+                                0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5B, 0x5C]
+        return allowedCodes.union(modifierDeviceMasks.keys).union([57,105,107,113,LightingFunctionRow.calculatorPosition]).union(keypad)
     }
     static func requestedTypingCodes(_ command: [String:Any]) throws -> Set<Int> {
+        let allowed = Self.allowedTypingCodes
         guard let enabled = command["enabled"] as? NSNumber,
               CFGetTypeID(enabled) == CFBooleanGetTypeID(), enabled.boolValue,
               command["mode"] as? String == "typing",
               command["keyCode"] == nil, command["modifiers"] == nil, command["suppress"] == nil,
-              let raw = command["keyCodes"] as? [NSNumber], !raw.isEmpty, raw.count <= 96 else {
+              let raw = command["keyCodes"] as? [NSNumber], !raw.isEmpty, raw.count <= allowed.count else {
             throw failure("INVALID_TRIGGER_MONITOR", "Typing lighting requires an explicit supported key-position list and cannot suppress input.")
         }
         var codes = Set<Int>()
         for value in raw {
             guard CFGetTypeID(value) != CFBooleanGetTypeID(), value.doubleValue == Double(value.intValue),
-                  allowedTypingCodes.contains(value.intValue), codes.insert(value.intValue).inserted else {
+                  allowed.contains(value.intValue), codes.insert(value.intValue).inserted else {
                 throw failure("INVALID_TRIGGER_KEY", "Typing lighting key positions must be unique supported key codes.")
             }
         }
@@ -4271,7 +4480,7 @@ final class TriggerHooks {
     }
     static func shouldTriggerTyping(type: CGEventType, code: Int, flags: CGEventFlags,
                                     autorepeat: Int64, configured: Set<Int>, synthetic: Bool = false) -> Bool {
-        guard !synthetic, configured.contains(code) else { return false }
+        guard !synthetic, code != LightingFunctionRow.calculatorPosition, configured.contains(code) else { return false }
         if type == .flagsChanged {
             if code == 57 { return true } // Caps Lock toggles on each physical press.
             guard let mask = modifierDeviceMasks[code] else { return false }
@@ -4282,9 +4491,12 @@ final class TriggerHooks {
     func stop() {
         if let tap = tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
         if let source = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        physicalRow.stop()
+        rowPresses.clear()
+        searchAliases.clear()
         tap = nil; source = nil; keyCode = nil; typingCodes.removeAll()
     }
-    func configure(_ command: [String: Any]) throws -> [String: Any] {
+    func configure(_ command: [String: Any], keyMap: () -> [String:Any]?) throws -> [String: Any] {
         let typing = command["mode"] as? String == "typing"
         if let enabled = command["enabled"] as? NSNumber,
            CFGetTypeID(enabled) == CFBooleanGetTypeID(), !enabled.boolValue {
@@ -4296,6 +4508,8 @@ final class TriggerHooks {
         guard requestedCode != nil || !requestedTyping.isEmpty else {
             return ["enabled": false, "ordinaryTypingRecorded": false]
         }
+        // Keep the original listen-only session monitor. A narrow HID supplement
+        // can still see physical F keys when macOS or another shortcut consumes them.
         let context = Unmanaged.passUnretained(self).toOpaque()
         let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue) |
             (typing ? CGEventMask(1) << CGEventType.flagsChanged.rawValue : 0)
@@ -4313,9 +4527,31 @@ final class TriggerHooks {
             CFMachPortInvalidate(newTap)
             throw failure("TRIGGER_MONITOR_FAILED", "macOS could not attach the lighting trigger observer.")
         }
+        let watched = requestedCode.map { Set([$0]) } ?? requestedTyping
+        let observesRow = (!watched.isDisjoint(with: LightingFunctionRow.keyCodes) || watched.contains(LightingFunctionRow.calculatorPosition))
+            && IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
+        let calibration = observesRow ? keyMap() : nil
         keyCode = requestedCode; typingCodes = requestedTyping; tap = newTap; source = newSource
         CFRunLoopAddSource(CFRunLoopGetMain(), newSource, .commonModes)
         CGEvent.tapEnable(tap: newTap, enable: true)
+        if observesRow {
+            physicalRow.start(keyMap:calibration, factorySearch: typing && requestedTyping.contains(118)) { [weak self] code in
+                guard let self else { return }
+                if let search = self.physicalRow.lastPressFactorySearch {
+                    guard self.typingCodes.contains(118), self.searchAliases.replaceFactoryAliases(search) else { return }
+                    emit(["event":"triggerKey", "keyCode":code])
+                    return
+                }
+                let time = self.physicalRow.lastPressUptime ?? ProcessInfo.processInfo.systemUptime
+                let alias = self.physicalRow.lastKeyboardAlias
+                let flags = CGEventSource.flagsState(.combinedSessionState)
+                if self.rowPresses.physical(code: code, alias: alias, time: time),
+                   Self.acceptsPhysicalRow(code:code, shared:self.physicalRow.lastPressShared, flags:flags,
+                                           typing:self.typingCodes, single:self.keyCode) {
+                    emit(["event":"triggerKey", "keyCode":code])
+                }
+            }
+        }
         return ["enabled": true, "ordinaryTypingRecorded": false, "recordsText":false,
                 "mode":typing ? "typing":"single", "keyCount":typing ? requestedTyping.count:1]
     }
@@ -4329,15 +4565,37 @@ final class TriggerHooks {
             if Self.shouldTriggerTyping(type:type,code:code,flags:event.flags,
                 autorepeat:event.getIntegerValueField(.keyboardEventAutorepeat),configured:typingCodes,
                 synthetic:event.getIntegerValueField(.eventSourceUnixProcessID)>0) {
-                emit(["event":"triggerKey","keyCode":code])
+                deliverKey(code, event)
             }
             return
         }
         if Self.shouldTrigger(type: type, code: code, flags: event.flags,
                               autorepeat: event.getIntegerValueField(.keyboardEventAutorepeat),
                               configuredCode: keyCode) {
-            emit(["event": "triggerKey", "keyCode": code])
+            deliverKey(code, event)
         }
+    }
+
+    static func acceptsPhysicalRow(code: Int, shared: Bool, flags: CGEventFlags,
+                                   typing: Set<Int>, single: Int?) -> Bool {
+        typing.contains(code) || (!shared && single == code && flags.intersection(KeyHooks.modifierMask).isEmpty)
+    }
+
+    private func deliverKey(_ code: Int, _ event: CGEvent) {
+        let send = { emit(["event":"triggerKey", "keyCode":code]) }
+        if !typingCodes.isEmpty && physicalRow.factorySearchEnabled &&
+            (code == 55 || code == 49) {
+            guard !IsSecureEventInputEnabled() else { searchAliases.clear(); return }
+            searchAliases.session(code:code, time:Double(event.timestamp) / 1_000_000_000, waitForHID:true) {
+                if !IsSecureEventInputEnabled() { send() }
+            }
+            return
+        }
+        guard physicalRow.isRunning, LightingFunctionRow.keyCodes.contains(code) || [105,107,113].contains(code) else {
+            send(); return
+        }
+        rowPresses.session(code:code, time:Double(event.timestamp) / 1_000_000_000,
+                           waitForHID:keyCode == code && physicalRow.mayShare(code), deliver:send)
     }
 }
 
@@ -4354,7 +4612,7 @@ final class JSONServer {
     private var finishing = false
     init(device: Air75Device) {
         self.device = device
-        adaptation = KeyAdaptation(journal:device.backupURL.deletingLastPathComponent().appendingPathComponent("key-mapping-backup.json"))
+        adaptation = KeyAdaptation(journal:device.systemKeyMappingURL)
         do { _ = try adaptation.restore() } catch { diagnostic("Pending key restore: \(error)") }
     }
     func enqueue(_ command: [String: Any]) {
@@ -4448,7 +4706,7 @@ final class JSONServer {
             if !keyErrors.isEmpty { result["keyRestoreErrors"] = keyErrors }
             return result
         case "keyMonitor": return try keys.configure(command)
-        case "triggerMonitor": return try trigger.configure(command)
+        case "triggerMonitor": return try trigger.configure(command, keyMap: { try? device.readKeymap() })
         case "codexProcess":
             // Public process metadata; no AX tree, chat text or private IPC.
             let processes = NSRunningApplication.runningApplications(withBundleIdentifier:"com.openai.codex").filter{!$0.isTerminated}
@@ -4889,8 +5147,12 @@ func testAirLinkKeyRecovery(_ check:@escaping (Bool,String)throws->Void) throws 
     if scenario == "factoryDrift" {factoryMac[20]=77}
     let connected=try device.connect()
     try check(writes==before,"AIRLINK \(scenario): reconnect never blindly restores an old firmware key")
+    if scenario == "wrongSerial" {
+        try check(!device.hasFunctionKeyBackup && (try Data(contentsOf:journal)) == data, "an unrelated serial cannot claim the unlabelled original F4 record")
+        continue
+    }
     if scenario == "futureFirmware" {
-        try check(connected["protocolReady"] as? Bool == false && device.hasFunctionKeyBackup,"unreviewed future AIRLINK firmware stays read-only with history retained")
+        try check(connected["protocolReady"] as? Bool == false && (try Data(contentsOf:journal)) == data,"unreviewed future AIRLINK firmware stays read-only with history retained")
         continue
     }
     try check(connected["protocolReady"] as? Bool == true && (connected["capabilities"] as? [String:Any])?["perKey"] as? Bool == true,"AIRLINK \(scenario): exact reviewed firmware passes read-only probes")
@@ -5187,8 +5449,8 @@ func testIdentifiedReadOnlyLifecycle(_ check: (Bool, String) throws -> Void) thr
         catch let error as BridgeError {try check(error.code != "SELF_TEST","read-only session retains a previous F4 record")}
         let disconnected=try device.disconnect()
         try check(disconnected["connected"] as? Bool == false && disconnected["unsafeWritesNeeded"] as? Bool == false,"identified read-only device releases cleanly without claiming mutations")
-        try check(disconnected["identified"] as? Bool == false && disconnected["firmwareDetectionAvailable"] as? Bool == false && disconnected["functionKeyRecoveryPending"] as? Bool == true,
-                  "read-only disconnect clears identity but truthfully retains the old F4 record flag")
+        try check(disconnected["identified"] as? Bool == false && disconnected["firmwareDetectionAvailable"] as? Bool == false && disconnected["functionKeyRecoveryPending"] as? Bool == (model != .air75),
+                  "read-only disconnect never attributes an unresolved Air75 F4 record to the current board")
         try check((try Data(contentsOf:device.backupURL)) == lighting && (try Data(contentsOf:device.functionKeyBackupURL)) == keys,"read-only disconnect leaves every original recovery byte untouched")
         try check(commands == [0xa1,0xd1,0xa1,0xd1,0xa1,0xd1],"read-only operation and disconnect never send D6, D8 or B3")
     }
@@ -5300,7 +5562,7 @@ func testBoardSleepLifecycle(_ check: (Bool, String) throws -> Void) throws {
             splitBoard.sleep=originalSleep;_ = try split.connect()
         }
         do {_ = try split.armConnectionWake(expectedProfile:0);throw failure("SELF_TEST","stale wake profile accepted")}
-        catch let error as BridgeError {try check(error.code == (changedIdentity ? "SLEEP_RESTORE_REQUIRED":"LIGHTING_PROFILE_CHANGED"),"wake preflight error (changedIdentity=\(changedIdentity)): \(error)")}
+        catch let error as BridgeError {try check(error.code == "LIGHTING_PROFILE_CHANGED","wake preflight error (changedIdentity=\(changedIdentity)): \(error)")}
         try check(!splitBoard.frames.contains{$0[1]==0xd6 || $0[1]==0xd8},"failed wake preflight never writes either lighting profile")
         if changedIdentity {
             try check(splitBoard.writes==[0] && splitBoard.sleep==originalSleep && (try Data(contentsOf:recordURL))==record,"sleep recovery refuses a replacement identity and retains the original")
@@ -5417,10 +5679,15 @@ func testBoardSleepLifecycle(_ check: (Bool, String) throws -> Void) throws {
     try check(changedBoard.writes==[0] && (try Data(contentsOf:changedDevice.boardSleepJournal.url))==changedBytes,
         "owned offline mismatch neither writes nor deletes the replacement")
     let replacement = Board(), replacementDevice = try make(replacement)
-    _ = try replacementDevice.acquireBoardSleepLease();replacementDevice.didRemove();replacement.serial = "replacement-board"
+    _ = try replacementDevice.acquireBoardSleepLease()
+    let firstSleepURL = replacementDevice.boardSleepJournal.url, firstSleep = try Data(contentsOf: firstSleepURL)
+    replacementDevice.didRemove();replacement.serial = "replacement-board"
     _ = try replacementDevice.connect()
-    try rejected("replacement serial cannot restore the old sleep original") {_ = try replacementDevice.releaseBoardSleepLease()}
-    try check(replacement.writes == [0] && replacementDevice.boardSleepJournal.exists,"replacement connection sends no sleep restoration to a different board")
+    let noLease = try replacementDevice.releaseBoardSleepLease()
+    try check(noLease["reason"] as? String == "noBoardSleepLease" && !replacementDevice.boardSleepJournal.exists,
+              "replacement serial has no inherited sleep lease")
+    try check(replacement.writes == [0] && (try Data(contentsOf: firstSleepURL)) == firstSleep,
+              "replacement connection sends no sleep restoration and leaves the original record intact")
 
     for variant in ["unknown","oldKick","emptySerial"] {
         let unsupported = Board()
@@ -6753,6 +7020,146 @@ func selfTest() throws {
     }
     let typingCodes = try TriggerHooks.requestedTypingCodes(["enabled":true,"mode":"typing","keyCodes":[0,49,56,60,57,105]])
     try check(typingCodes == Set([0,49,56,60,57,105]), "typing observer validates explicit positions")
+    var factoryMac = Array(repeating: 0, count: 98), factoryWin = factoryMac
+    factoryWin[4] = 61; factoryMac[4] = 0x7e07
+    let searchMap: [String:Any] = ["readOnly":true, "geometryVerified":true, "locationId":9, "productId":0x1028,
+                                     "mode":0, "firmwareVersion":"2.0.0.7", "defaults":[factoryMac,factoryWin], "active":factoryMac]
+    try check(LightingFunctionRow.ExtendedRow(searchMap)?.factorySearch == true, "reviewed Air75 factory search is eligible on Mac")
+    var standardSearch = factoryMac; standardSearch[4] = 61
+    var ambiguous = factoryMac; ambiguous[8] = 0x7e07
+    for change: [String:Any] in [["mode":1], ["firmwareVersion":"1.0.23.6"], ["productId":0x1026], ["readOnly":false],
+        ["geometryVerified":false], ["locationId":0], ["active":standardSearch], ["active":ambiguous], ["defaults":[standardSearch,factoryWin]]] {
+        try check(LightingFunctionRow.ExtendedRow(searchMap.merging(change){_,new in new})?.factorySearch != true,
+                  "custom, ambiguous, old or unverified F4 maps cannot interpret a search chord")
+    }
+    for (first, second, gap, allowed): (UInt32, UInt32, UInt64, Bool) in [
+        (0x2c,0xe3,0,true),(0xe3,0x2c,0,true),(0xe3,0x2c,1,false),
+        (0xe3,0x2c,1_000_000,false),(0xe3,0x2c,4_000_000,false),(0x2c,0xe3,8_000_000,false),
+        (0xe3,0x2c,164_000_000,false),(0xe7,0x2c,0,false),(0x2c,0x2c,0,false)] {
+        var observed = LightingFactorySearch()
+        let start = UInt64(10_000_000_000)
+        try check(observed.observe(usage:first,down:true,ticks:start) == nil, "isolated key never creates a search alias")
+        try check((observed.observe(usage:second,down:true,ticks:start+gap) != nil) == allowed,
+                  "measured factory and manual traces, one-tick differences and repeated reports stay distinct")
+        try check(observed.observe(usage:second,down:true,ticks:start+gap) == nil, "held element never duplicates F4")
+    }
+    var search = LightingFactorySearch()
+    // Measured on the attached Air75 V3: factory Space down first, left Command on the very
+    // same report; both released together 50.03ms later. A second press works.
+    for t:UInt64 in [1_000_000_000,1_300_000_000] {
+        _ = search.observe(usage:0x2c,down:true,ticks:t)
+        try check(search.observe(usage:0xe3,down:true,ticks:t) == t, "each factory press emits once at its hardware timestamp")
+        _ = search.observe(usage:0x2c,down:false,ticks:t+50_030_000)
+        try check(search.observe(usage:0xe3,down:false,ticks:t+50_030_000) == nil, "both same-frame releases are silent")
+    }
+    for physicalFirst in [true,false] {
+        let gate = LightingRowPresses(tolerance:0.004)
+        var bottom = [Int]()
+        let press = LightingFactorySearch.Press(command:10,space:10)
+        if physicalFirst { try check(gate.replaceFactoryAliases(press), "physical-first search accepted") }
+        gate.session(code:55,time:10.0002,waitForHID:true) { bottom.append(55) }
+        gate.session(code:49,time:10.0022,waitForHID:true) { bottom.append(49) }
+        if !physicalFirst { try check(gate.replaceFactoryAliases(press), "session-first search accepted") }
+        gate.session(code:55,time:10.06,waitForHID:true) { bottom.append(55) }
+        gate.session(code:49,time:10.14,waitForHID:true) { bottom.append(49) }
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        while bottom.count < 2 && ProcessInfo.processInfo.systemUptime < deadline { pump(0.01) }
+        try check(bottom == [55,49], "cancel only the matched bottom-row waves; keep ordinary later Command and Space")
+        try check(!gate.replaceFactoryAliases(.init(command:10.06, space:10.14)), "late HID cannot add F4 after fallback was displayed")
+    }
+    let rowKeys = LightingFunctionRow.keyCodes
+    let mediaRow = KeyAdaptation.keycapUsages
+    for index in rowKeys.indices {
+        try check(TriggerHooks.shouldTriggerTyping(type:.keyDown,code:rowKeys[index],flags:.maskSecondaryFn,autorepeat:0,
+                  configured:Set(rowKeys)), "F-row VK accepts system Fn mode at every position")
+        try check(LightingFunctionRow.position(page:7,usage:UInt32(58+index)) == index,
+                  "raw F key maps to its physical position even when consumed globally")
+        try check(LightingFunctionRow.position(page:UInt32(mediaRow[index] >> 32),usage:UInt32(truncatingIfNeeded:mediaRow[index])) == index,
+                  "consumer/system usage maps to the same physical F key")
+        let gate = LightingRowPresses()
+        var fired = 0
+        if gate.physical(code:rowKeys[index],alias:nil,time:1) { fired += 1 }
+        gate.session(code:rowKeys[index],time:1.001) { fired += 1 }
+        gate.session(code:rowKeys[index],time:1.013) { fired += 1 }
+        if gate.physical(code:rowKeys[index],alias:nil,time:1.012) { fired += 1 }
+        try check(fired == 2, "raw/CG duplicate matching supports either arrival order and adjacent real taps")
+    }
+    try check(!LightingFunctionRow.supportsMedia(vendor:0x1234,builtIn:false,keyboard:true),
+              "a mouse that advertises a keyboard collection cannot masquerade as media-row keys")
+    try check(LightingFunctionRow.supportsMedia(vendor:0,builtIn:true,keyboard:true), "built-in Mac keyboard can supply media-row input")
+    let defaults = Array(58...69)
+    let extendedValues = Array(104...115)
+    func rowMap(_ active: [Int]) -> LightingFunctionRow.ExtendedRow? {
+        LightingFunctionRow.ExtendedRow(["readOnly":true,"geometryVerified":true,"locationId":11,"productId":0x1028,
+                                         "defaults":[active,defaults + Array(repeating:0,count:active.count-12)],"active":active])
+    }
+    let extended = rowMap(extendedValues)
+    func calculatorMap(_ product:Int, _ active:[Int]) -> LightingFunctionRow.ExtendedRow? {
+        let layout = defaults + [178,0]
+        return LightingFunctionRow.ExtendedRow(["readOnly":true,"geometryVerified":true,"locationId":11,"productId":product,
+                                                "defaults":[layout,layout],"active":active])
+    }
+    let calcPosition = LightingFunctionRow.calculatorPosition
+    for board in [0x1036,0x1037] {
+        try check(LightingFunctionRow.lightCode(page:12,usage:0x192,calibrated:calculatorMap(board,defaults+[178,0])) == calcPosition,
+                  "dedicated NODE100 calculator has a HID-derived light position")
+        for invalid in [defaults+[178,178], defaults+[0,178], defaults+[0,0]] {
+            try check(LightingFunctionRow.lightCode(page:12,usage:0x192,calibrated:calculatorMap(board,invalid)) == nil,
+                      "shared, moved or remapped calculator cannot masquerade as the known physical key")
+        }
+    }
+    try check(LightingFunctionRow.lightCode(page:12,usage:0x192,calibrated:calculatorMap(0x1028,defaults+[178,0])) == nil
+              && LightingFunctionRow.lightCode(page:12,usage:0x192,calibrated:nil) == nil,"unsupported or uncalibrated board has no calculator light alias")
+    try check(!TriggerHooks.allowedCodes.contains(calcPosition) && TriggerHooks.allowedTypingCodes.contains(calcPosition)
+              && !TriggerHooks.shouldTriggerTyping(type:.keyDown,code:calcPosition,flags:[],autorepeat:0,configured:[calcPosition]),
+              "calculator is an opt-in HID position and cannot be supplied as a CG key or single-key shortcut")
+    let factoryRow = [105,106,32262,32263,32264,32278,172,174,171,168,170,169]
+    try check(rowMap(factoryRow)?.indices == [105:0,106:1], "factory F1/F2 calibration distinguishes extended VK aliases")
+    try check(rowMap(factoryRow + [105])?.indices[105] == nil, "ambiguous extended report keeps its original identity")
+    let sharedRow = rowMap(factoryRow + [168,169])
+    try check(sharedRow?.mediaPosition(9) == 9 && sharedRow?.sharedMediaPositions == Set([9,11]),
+              "F10/mute and F12/volume shared with a knob still identify one illuminated row position")
+    let sharedCode = rowKeys[9]
+    try check(TriggerHooks.acceptsPhysicalRow(code:sharedCode,shared:true,flags:[],typing:[sharedCode],single:nil)
+              && !TriggerHooks.acceptsPhysicalRow(code:sharedCode,shared:true,flags:[],typing:[],single:sharedCode)
+              && TriggerHooks.acceptsPhysicalRow(code:sharedCode,shared:false,flags:[],typing:[],single:sharedCode),
+              "a shared report lights in any-key mode, but only a dedicated F key fires a single binding")
+    var duplicateF = factoryRow
+    duplicateF[8] = duplicateF[9]
+    try check(rowMap(duplicateF)?.mediaPosition(9) == nil, "two F positions sharing the same report have no unambiguous light origin")
+    let sharedGate = LightingRowPresses()
+    var sharedSingleCount = 0
+    sharedGate.session(code:sharedCode,time:1,waitForHID:true) { sharedSingleCount += 1 }
+    if sharedGate.physical(code:sharedCode,alias:nil,time:1.001),
+       TriggerHooks.acceptsPhysicalRow(code:sharedCode,shared:true,flags:[],typing:[],single:sharedCode) { sharedSingleCount += 1 }
+    pump(0.05)
+    try check(sharedSingleCount == 0, "a delayed shared media report suppresses even a translated F10 delivered first")
+    try check(rowMap(factoryRow)?.mediaPosition(11) == 11, "dedicated volume-up usage maps to F12")
+    for index in 0..<12 {
+        try check(LightingFunctionRow.position(page:7,usage:UInt32(104+index),extended:extended?.indices ?? [:]) == index,
+                  "verified extended row uses its current F position")
+        try check(LightingFunctionRow.position(page:7,usage:UInt32(104+index)) == nil,
+                  "uncalibrated F13-F24 never masquerade as physical F1-F12")
+    }
+    try check(LightingFunctionRow.position(page:7,usage:0x2c) == nil, "ordinary Space and Spotlight macros have no distinct F4 report")
+    try check(LightingFunctionRow.position(page:7,usage:4) == nil, "F-row observer never interprets ordinary letters")
+    let aliases = LightingRowPresses()
+    var aliasesEmitted = [Int]()
+    aliases.session(code:107,time:1) { aliasesEmitted.append(107) }
+    if aliases.physical(code:122,alias:107,time:1.001) { aliasesEmitted.append(122) }
+    aliases.session(code:113,time:2) { aliasesEmitted.append(113) }
+    pump(0.05)
+    try check(aliasesEmitted == [122,113], "calibrated F14 beats its Scroll alias; true Pause passes")
+    aliases.session(code:105,time:3) { aliasesEmitted.append(105) }
+    aliases.clear(); pump(0.05)
+    try check(aliasesEmitted == [122,113], "disarm cancels deferred alias events")
+    try check(try TriggerHooks.requestedTypingCodes(["enabled":true,"mode":"typing","keyCodes":[107,113]]) == Set([107,113]),
+              "full-size boards may request ScrollLock and Pause")
+    let keypadTypingCodes = try TriggerHooks.requestedTypingCodes(["enabled":true,"mode":"typing","keyCodes":[0x47,0x4C,0x53,0x5C]])
+    try check(TriggerHooks.shouldTriggerTyping(type:.keyDown,code:0x53,flags:[],autorepeat:0,configured:keypadTypingCodes), "typing observer accepts requested ANSI keypad positions")
+    try check(!TriggerHooks.shouldTriggerTyping(type:.keyDown,code:0x53,flags:[],autorepeat:1,configured:keypadTypingCodes), "the keypad also skips held-key repeat")
+    let largestTypingCodes = try TriggerHooks.requestedTypingCodes(["enabled":true,"mode":"typing","keyCodes":Array(TriggerHooks.allowedTypingCodes)])
+    try check(largestTypingCodes == TriggerHooks.allowedTypingCodes, "full-size typing observers can include every allowed mapped position")
     try check(TriggerHooks.shouldTriggerTyping(type:.keyDown,code:0,flags:.maskShift,autorepeat:0,configured:typingCodes), "typing includes shifted letters")
     try check(!TriggerHooks.shouldTriggerTyping(type:.keyDown,code:0,flags:[],autorepeat:1,configured:typingCodes), "typing skips held-key repeat")
     try check(!TriggerHooks.shouldTriggerTyping(type:.keyUp,code:0,flags:[],autorepeat:0,configured:typingCodes), "typing release does not add waves")
@@ -6809,61 +7216,66 @@ func selfTest() throws {
     emit(["ok": true, "selfTest": "passed", "checks": checks, "hardwareOpened": false, "inputMonitorOpened": false])
 }
 
-let arguments = Array(CommandLine.arguments.dropFirst())
-if arguments.contains("--self-test-firmware-update") {
-    do {
-        var count=0
-        let check:(Bool,String) throws -> Void = {value,message in
-            guard value else {throw failure("SELF_TEST",message)};count+=1
+@main
+enum HIDBridgeMain {
+    static func main() {
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        if arguments.contains("--self-test-firmware-update") {
+            do {
+                var count=0
+                let check:(Bool,String) throws -> Void = {value,message in
+                    guard value else {throw failure("SELF_TEST",message)};count+=1
+                }
+                try testAirLinkColorGuard(check)
+                try testAirLinkKeyRecovery(check)
+                for model in USBKeyboardModel.allCases where model != .air65 {try testFunctionKeyLifecycle(check,model:model)}
+                try testFunctionKeyRecoveryLifecycle(check,model:.air75)
+                try testFunctionKeyRecoveryLifecycle(check,model:.kick75)
+                try testFirmwareUpgradeLifecycle(check)
+                emit(["ok":true,"selfTest":"firmware-update-passed","checks":count,"hardwareOpened":false,"inputMonitorOpened":false]);Darwin.exit(0)
+            } catch {diagnostic("\(error)");Darwin.exit(1)}
         }
-        try testAirLinkColorGuard(check)
-        try testAirLinkKeyRecovery(check)
-        for model in USBKeyboardModel.allCases where model != .air65 {try testFunctionKeyLifecycle(check,model:model)}
-        try testFunctionKeyRecoveryLifecycle(check,model:.air75)
-        try testFunctionKeyRecoveryLifecycle(check,model:.kick75)
-        try testFirmwareUpgradeLifecycle(check)
-        emit(["ok":true,"selfTest":"firmware-update-passed","checks":count,"hardwareOpened":false,"inputMonitorOpened":false]);Darwin.exit(0)
-    } catch {diagnostic("\(error)");Darwin.exit(1)}
-}
-if arguments.contains("--self-test") {
-    do { try selfTest(); Darwin.exit(0) } catch { diagnostic("\(error)"); Darwin.exit(1) }
-}
-if arguments.contains("--help") {
-    print("air75-hid-bridge [--backup /absolute/path.json] [--self-test]\nJSONL stdin/stdout. See native/PROTOCOL.md. HID opens only after connect or restore.")
-    Darwin.exit(0)
-}
-var backupPath = FileManager.default.homeDirectoryForCurrentUser
-    .appendingPathComponent("Library/Application Support/Air75 Studio/lighting-backup.json").path
-var index = 0
-while index < arguments.count {
-    guard arguments[index] == "--backup", index + 1 < arguments.count, arguments[index + 1].hasPrefix("/") else {
-        diagnostic("Use --backup followed by an absolute path."); Darwin.exit(64)
-    }
-    backupPath = arguments[index + 1]; index += 2
-}
-// Ignore SIGPIPE so shutdown can still restore when the parent closes stdout.
-signal(SIGPIPE, SIG_IGN)
-signal(SIGINT, SIG_IGN); signal(SIGTERM, SIG_IGN); signal(SIGHUP, SIG_IGN)
-let server = JSONServer(device: Air75Device(backupURL: URL(fileURLWithPath: backupPath)))
-let signals = [SIGINT, SIGTERM, SIGHUP].map { value -> DispatchSourceSignal in
-    let source = DispatchSource.makeSignalSource(signal: value, queue: .main)
-    source.setEventHandler { server.shutdown() }; source.resume(); return source
-}
-DispatchQueue.global(qos: .userInitiated).async {
-    while let line = readLine(strippingNewline: true) {
-        if line.utf8.count > 32768 {
-            DispatchQueue.main.async { emit(["id": NSNull(), "ok": false, "error": failure("REQUEST_TOO_LARGE", "A JSONL request must be smaller than 32 KiB.").json]) }
-            continue
+        if arguments.contains("--self-test") {
+            do { try selfTest(); Darwin.exit(0) } catch { diagnostic("\(error)"); Darwin.exit(1) }
         }
-        do {
-            guard let command = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
-                throw failure("INVALID_JSON", "Every line must be a JSON object.")
+        if arguments.contains("--help") {
+            print("air75-hid-bridge [--backup /absolute/path.json] [--self-test]\nJSONL stdin/stdout. See native/PROTOCOL.md. HID opens only after connect or restore.")
+            Darwin.exit(0)
+        }
+        var backupPath = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Air75 Studio/lighting-backup.json").path
+        var index = 0
+        while index < arguments.count {
+            guard arguments[index] == "--backup", index + 1 < arguments.count, arguments[index + 1].hasPrefix("/") else {
+                diagnostic("Use --backup followed by an absolute path."); Darwin.exit(64)
             }
-            DispatchQueue.main.async { server.enqueue(command) }
-        } catch {
-            DispatchQueue.main.async { emit(["id": NSNull(), "ok": false, "error": failure("INVALID_JSON", "Invalid JSON request.").json]) }
+            backupPath = arguments[index + 1]; index += 2
         }
+        // Ignore SIGPIPE so shutdown can still restore when the parent closes stdout.
+        signal(SIGPIPE, SIG_IGN)
+        signal(SIGINT, SIG_IGN); signal(SIGTERM, SIG_IGN); signal(SIGHUP, SIG_IGN)
+        let server = JSONServer(device: Air75Device(backupURL: URL(fileURLWithPath: backupPath)))
+        let signals = [SIGINT, SIGTERM, SIGHUP].map { value -> DispatchSourceSignal in
+            let source = DispatchSource.makeSignalSource(signal: value, queue: .main)
+            source.setEventHandler { server.shutdown() }; source.resume(); return source
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            while let line = readLine(strippingNewline: true) {
+                if line.utf8.count > 32768 {
+                    DispatchQueue.main.async { emit(["id": NSNull(), "ok": false, "error": failure("REQUEST_TOO_LARGE", "A JSONL request must be smaller than 32 KiB.").json]) }
+                    continue
+                }
+                do {
+                    guard let command = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
+                        throw failure("INVALID_JSON", "Every line must be a JSON object.")
+                    }
+                    DispatchQueue.main.async { server.enqueue(command) }
+                } catch {
+                    DispatchQueue.main.async { emit(["id": NSNull(), "ok": false, "error": failure("INVALID_JSON", "Invalid JSON request.").json]) }
+                }
+            }
+            DispatchQueue.main.async { server.finishInput() }
+        }
+        withExtendedLifetime(signals) { CFRunLoopRun() }
     }
-    DispatchQueue.main.async { server.finishInput() }
 }
-CFRunLoopRun()

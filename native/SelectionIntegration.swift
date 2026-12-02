@@ -92,6 +92,8 @@ enum SelectionPermissionProbe {
     var shortcutSaveIssue: ((InputBinding) -> String?)? { get set }
     var commandModel: AIConfiguration? { get }
     var assistTranslationLanguage: String { get }
+    var deckCaptureIssue:String? { get }
+    func captureFromDeck() throws
     var isBusy: Bool { get }
     var dragReservedTrigger: String? { get }
     var selectionReservedBinding: InputBinding? { get }
@@ -106,7 +108,10 @@ enum SelectionPermissionProbe {
     func refreshAuthorization()
     func shutdown()
 }
-extension SelectionFeature { var assistTranslationLanguage:String { "Simplified Chinese" }; var commandModel:AIConfiguration? { nil }; func setFeatureAdded(_ added:Bool) {} ; func setExternalShortcutRecording(_ active:Bool) {} ; var selectionReservedBinding:InputBinding? {nil}; var dragReservedTrigger:String? {nil}; func cancel() { cancel(animatePanel: false) } }
+extension SelectionFeature {
+    var deckCaptureIssue:String? { "Smart Selection is unavailable." }
+    func captureFromDeck() throws { throw NSError(domain:"NuPhyLab.Selection",code:1,userInfo:[NSLocalizedDescriptionKey:deckCaptureIssue ?? "Unavailable"]) }
+    var assistTranslationLanguage:String { "Simplified Chinese" }; var commandModel:AIConfiguration? { nil }; func setFeatureAdded(_ added:Bool) {} ; func setExternalShortcutRecording(_ active:Bool) {} ; var selectionReservedBinding:InputBinding? {nil}; var dragReservedTrigger:String? {nil}; func cancel() { cancel(animatePanel: false) } }
 
 @MainActor enum SelectionFeatureFactory {
     static func make(directory: URL, featureAdded:Bool=true) -> any SelectionFeature {

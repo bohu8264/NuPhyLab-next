@@ -3,6 +3,17 @@ import heartKeys from "./heart-keys.json" with { type: "json" };
 import {typingCrossThumbnail} from './typing-cross.mjs';
 import {holidayPatterns} from "./holiday-lighting.mjs";
 import {silhouetteAnimation} from "./silhouette-lighting.mjs";
+import {auroraBloomThumbnail} from "./aurora-bloom.mjs";
+
+import {KEY_EFFECT_PRESETS, designedKeyThumbnail} from './key-effects.mjs';
+import {AUDIO_EFFECTS} from './audio-effects.mjs';
+import {audioThumbnail} from './audio-preview.mjs';
+
+export function lightingPresetKind(scene) {
+  if (scene.audio) return 'audio';
+  if (scene.trigger) return 'trigger';
+  return 'normal';
+}
 
 export const DEFAULT_COLOR = "#dc847b";
 const BLACK = "#000000";
@@ -108,6 +119,12 @@ export function createPresets(keys) {
       mix(wings[key.index], folded[key.index], cycle(phase)), 32, 100),
     ...holidays,
     {
+      id: "aurora-bloom", name: "极光晕染", category: "motion",
+      description: "点击预览键盘或按键，光晕会从对应按键扩散。",
+      colors: auroraBloomThumbnail(keys), animation: animation(),
+      trigger: {code:"Space", count:3, intervalMs:600, effect:"aurora-bloom", speed:4},
+    },
+    {
       id: "bad-apple-silhouette", name: "Bad Apple", category: "motion",
       description: "人影抛起苹果，画面切到特写，再从左到右反转黑白。原创无声循环。",
       colors: silhouette.colors, animation: animation("frames", silhouette.frames),
@@ -118,5 +135,15 @@ export function createPresets(keys) {
       colors:typingCrossThumbnail(keys),animation:animation(),
       trigger:{code:'Space',count:3,intervalMs:600,effect:'cross',color:'#ffffff',speed:4},
     },
+    ...KEY_EFFECT_PRESETS.map(({id, name, description}) => {
+      const trigger = {code:'Space', count:3, intervalMs:600, effect:id, speed:4};
+      return {id, name, description, category:'motion', trigger,
+        animation:animation(), colors:designedKeyThumbnail(keys, trigger)};
+    }),
+    ...AUDIO_EFFECTS.map(({id, label, description, color = '#68caff', colorMode = 'colorful'}) => {
+      const audio = {effect:id, color, colorMode};
+      return {id:'audio-' + id, name:label, description, category:'motion', audio,
+        animation:animation(), colors:audioThumbnail(keys, audio)};
+    }),
   ];
 }

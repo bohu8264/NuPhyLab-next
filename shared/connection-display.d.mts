@@ -30,6 +30,7 @@ export type ConnectionDisplayInput = {
 };
 export type ConnectionDisplayReason = Readonly<{
   title:ConnectionDisplayCopy;short:ConnectionDisplayCopy;body:ConnectionDisplayCopy;
+  showWorkBody?:boolean;
   action:ConnectionActionId;devicePrimary?:ConnectionActionId;devicePrimaryCopy?:ConnectionDisplayCopy;
 }>;
 export type ConnectionDisplay = Readonly<{

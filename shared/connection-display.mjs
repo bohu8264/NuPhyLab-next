@@ -411,6 +411,16 @@ const GAME_NAMES = freeze({
   pong: {zh:'双人乒乓球',en:'Two-player Pong'},
 });
 const RESTORE_BLOCK_CODES = new Set(['RESTORE_REQUIRED','RECOVERY_REQUIRED','PRESET_RECOVERY_CONFLICT']);
+const READ_ONLY_RECOVERY_ADVICE = freeze({
+  BACKUP_DEVICE_MISMATCH: {
+    zh:'已保留另一把键盘的恢复记录。请通过 USB 接回那把键盘，再检查连接。',
+    en:'NuPhy Lab has kept the other keyboard’s recovery record. Reconnect that keyboard by USB, then check the connection again.',
+  },
+  BACKUP_SCOPE_UNCERTAIN: {
+    zh:'恢复记录已保留，暂时无法确认它属于哪把键盘。请通过 USB 接回之前使用的键盘，再检查连接。',
+    en:'NuPhy Lab has kept the recovery record and could not confirm which keyboard it belongs to. Reconnect the keyboard you used before by USB, then check the connection again.',
+  },
+});
 const pair = (zh,en) => ({zh,en});
 const join = (first,second) => pair(first.zh + second.zh,first.en + second.en);
 const format = (template,values) => pair(
@@ -471,7 +481,10 @@ export function deriveConnectionDisplay({state=null,serviceError='',canvasModelI
     freshUsb?'usbReady':bluetoothOnly?'bluetoothOnly':'disconnected';
   // Explicit pause outranks old reasons; no discarded reason escapes to consumers.
   if(stateId!=='attention')reasonId=null;
-  const reason=reasonId?REASON_COPY[reasonId]:null;
+  let reason=reasonId?REASON_COPY[reasonId]:null;
+  if (reasonId==='readOnly' && Object.hasOwn(READ_ONLY_RECOVERY_ADVICE,device.errorCode)) {
+    reason={...reason,body:READ_ONLY_RECOVERY_ADVICE[device.errorCode],showWorkBody:true};
+  }
   const identity=serviceFresh?sidebarDeviceIdentity(state):{modelName:null,transport:null};
   const capability={
     kind:readOnly?'readOnly':knownPerKey?'perKey':stockOnly?'stockOnly':capabilityUnknown?'unknown':'unavailable',

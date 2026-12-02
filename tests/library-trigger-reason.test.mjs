@@ -8,7 +8,8 @@ import vm from 'node:vm';
 import ts from '../ui/node_modules/typescript/lib/typescript.js';
 import * as appearance from '../shared/render-animation.mjs';
 import * as triggers from '../shared/trigger.mjs';
-import * as typingCross from '../shared/typing-cross.mjs';
+import * as presetKinds from '../shared/presets.mjs';
+import * as audioPreview from '../shared/audio-preview.mjs';
 
 // Full production Library TSX, including the nested triggerPlayReason and JSX
 // disabled/description expressions. Effects/child rendering/API are controlled:
@@ -34,9 +35,11 @@ function fixture(scenes,{connected=true,serviceError='',display,otherState={},ca
     if(name==='../../shared/device-status.mjs')return{lightingUnavailableMessage:()=> 'Fixture USB unavailable'};
     if(name==='../../shared/render-animation.mjs')return appearance;
     if(name==='../../shared/trigger.mjs')return triggers;
-    if(name==='../../shared/typing-cross.mjs')return typingCross;
+    if(name==='../../shared/presets.mjs')return presetKinds;
+    if(name==='../../shared/audio-preview.mjs')return audioPreview;
     if(name==='./primitives')return{Button:component('Button'),Empty:component('Empty'),Modal:component('Modal'),run:p=>{void p.catch(()=>{});}};
     if(name==='./presets')return{presetCatalog:()=>catalog};
+    if(name==='./lightingKeyEvents')return{};
     if(name==='./Keyboard')return{Keyboard:component('Keyboard'),lightingPeak:()=>1};
     if(name==='./api')return{exportScenes(){throw Error('Unexpected export');}};
     throw Error('Unexpected Library import '+name);
@@ -97,6 +100,17 @@ test('production Library permits generated cross trajectories on an empty canvas
   assert.equal(f.play('dark-cross').props.disabled,true);
   f.play('dark-cross').props.onClick();assert.equal(f.plays.length,1);
   assert.equal(f.text(f.described(f.play('dark-cross'))),'当前设置下图案没有亮起的按键，请调整颜色或作品亮度。');
+});
+
+test('saved Aurora can enable its trigger with a blank canvas and respects artwork brightness',()=>{
+  const trigger={code:'Space',count:3,intervalMs:600,effect:'aurora-bloom',speed:4};
+  const normal=scene('aurora',{colors:Array(84).fill('#000000'),trigger});
+  const dark={...normal,id:'dark-aurora',animation:{...normal.animation,brightness:0}};
+  const f=fixture([normal,dark]);
+  assert.equal(f.play('aurora').props.disabled,false);
+  f.play('aurora').props.onClick();
+  assert.deepEqual(f.plays,[normal]);
+  assert.equal(f.play('dark-aurora').props.disabled,true);
 });
 
 test('production Library keeps builtin trigger settings on both direct play and explicit editor entry',()=>{

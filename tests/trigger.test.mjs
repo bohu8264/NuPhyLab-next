@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
-import { blank, heart, layout, presets } from "../shared/layout.mjs";
-import { DEFAULT_TRIGGER, TRIGGER_KEYS, validateTrigger } from "../shared/trigger.mjs";
+import { blank, getLayoutForModel, heart, layout, presets } from "../shared/layout.mjs";
+import { KEYBOARD_MODEL_IDS } from '../shared/keyboard-models.mjs';
+import { TypingCross } from '../shared/typing-cross.mjs';
+import { AuroraBloom } from '../shared/aurora-bloom.mjs';
+import { DEFAULT_TRIGGER, TRIGGER_KEYS, TYPING_KEYS, isTypingTrigger, resolveTypingKeyCode, triggerPlaybackConfig, typingKeysForTrigger, validateTrigger } from "../shared/trigger.mjs";
 import { TriggerEffect } from "../server/trigger.mjs";
 import { Store, validateScene } from "../server/storage.mjs";
 
@@ -38,6 +41,61 @@ test("trigger defaults, customization and native keycodes validate without accep
   assert.equal(TRIGGER_KEYS.find((key) => key.code === "Insert").keyCode, 114);
   for (const input of [null, [], "Space", { code: "Fn" }, { code: "MetaRight" }, { code: "CapsLock" }, { code: "" }, { count: 0 }, { count: 21 }, { count: 2.5 }, { count: "3" }, { count: Infinity }, { intervalMs: 199 }, { intervalMs: 2001 }, { intervalMs: 600.5 }, { intervalMs: NaN }, { unknown: true }]) {
     assert.throws(() => validateTrigger(input), JSON.stringify(input));
+  }
+});
+
+test("Aurora keeps its palette, accepts playback brightness, and shares its input positions with Typing Cross", () => {
+  const trigger = {effect: "aurora-bloom"};
+  const config = validateTrigger(trigger);
+  assert.deepEqual(config, {...DEFAULT_TRIGGER, ...trigger, speed: 4});
+  assert.ok(isTypingTrigger(config));
+  assert.ok(isTypingTrigger({effect: "cross"}));
+  assert.equal(isTypingTrigger(DEFAULT_TRIGGER), false);
+  assert.throws(() => validateTrigger({...trigger, color: "#112233"}));
+  for (const brightness of [-1, 101, NaN, null, "50"])
+    assert.throws(() => validateTrigger({...trigger, brightness}));
+  assert.throws(() => validateTrigger({effect: "cross", brightness: 50}));
+  assert.throws(() => validateTrigger({...trigger, speed: 11}));
+  assert.deepEqual(triggerPlaybackConfig(config, {brightness: 25}), {...config, brightness: 25});
+  assert.deepEqual(triggerPlaybackConfig({...config, brightness: 50}, {brightness: 25}), {...config, brightness: 12.5});
+  assert.deepEqual(validateScene({name: "Aurora Bloom", colors: blank(), trigger}).trigger, config);
+  const typing = typingKeysForTrigger(config);
+  assert.equal(typingKeysForTrigger({effect: "cross"}), typing);
+  assert.deepEqual(typing.slice(0, TYPING_KEYS.length), TYPING_KEYS);
+  assert.equal(typing.length, TYPING_KEYS.length + 18);
+  assert.equal(typing.find(key => key.code === "LaunchCalculator").keyCode, 0x0c0192);
+  assert.equal(new Set(typing.map(key => key.keyCode)).size, typing.length);
+  assert.equal(typing.find(key => key.code === "NumpadEnter").keyCode, 0x4c);
+});
+
+test("typing effects start at each physical layout position and resolve available media keys", () => {
+  const row = ['BrightnessDown', 'BrightnessUp', 'MissionControl', 'BrowserSearch', 'Dictation',
+    'DoNotDisturb', 'MediaTrackPrevious', 'MediaPlayPause', 'MediaTrackNext',
+    'AudioVolumeMute', 'AudioVolumeDown', 'AudioVolumeUp'];
+  const nativeKeys = typingKeysForTrigger({effect: 'cross'});
+  for (const model of KEYBOARD_MODEL_IDS) {
+    const keys = getLayoutForModel(model);
+    for (const [i, mediaCode] of row.entries()) {
+      const code = `F${i + 1}`;
+      const position = keys.find(key => key.code === code);
+      assert.equal(resolveTypingKeyCode(mediaCode, keys), position?.code ?? null, `${model} ${mediaCode}`);
+      if (position) assert.ok(nativeKeys.some(key => key.code === code));
+    }
+    assert.equal(resolveTypingKeyCode('Unidentified', keys), null);
+    for (const Effect of [TypingCross, AuroraBloom]) {
+      const effect = new Effect(keys);
+      for (const {code, index} of keys) {
+        assert.equal(resolveTypingKeyCode(code, keys), code);
+        assert.equal(effect.fire(code, 0), true);
+        assert.notEqual(effect.render(40)[index], '#000000', `${model} ${Effect.name} ${code}`);
+        effect.clear();
+      }
+    }
+  }
+  const full = getLayoutForModel('node100-hp');
+  for (const [alias, code, vk] of [['F13', 'PrintScreen', 105], ['F14', 'ScrollLock', 107], ['F15', 'Pause', 113]]) {
+    assert.equal(resolveTypingKeyCode(alias, full), code);
+    assert.equal(nativeKeys.find(key => key.code === code).keyCode, vk);
   }
 });
 

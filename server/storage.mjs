@@ -3,11 +3,13 @@ import {assertNativeFeaturesOffBeforeAdding} from './sidebar-runtime.mjs';
 import {migrateSidebarFeatures} from './sidebar-migration.mjs';
 import {DEFAULT_AMBIENT_LIGHTING,validateAmbientLighting} from '../shared/ambient-lighting.mjs';
 import {getCanvasCount,isKeyboardModel} from '../shared/keyboard-models.mjs';
+import {normalizeLightingRecipe,renderLightingRecipe} from '../shared/lighting-recipe.mjs';
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { getLayoutModel, defaultAnimation } from "../shared/layout.mjs";
 import { GAME_TYPES, validateGameType } from "../shared/games.mjs";
+import {AUDIO_EFFECTS} from '../shared/audio-effects.mjs';
 import { validateTrigger } from "../shared/trigger.mjs";
 import { validateStatusColors } from "../shared/codex-lighting.mjs";
 import { DEFAULT_LIGHT_TIME_MS, validLightTime } from "../shared/lighting-power.mjs";
@@ -83,6 +85,15 @@ export function validateAnimation(a = {}, { legacy = false, modelId=getLayoutMod
     throw new Error("请先添加至少一帧");
   return out;
 }
+const audioEffectIds = new Set(AUDIO_EFFECTS.map(effect => effect.id));
+function validateSceneAudio(value) {
+  if (!value || !audioEffectIds.has(value.effect) || !['single','colorful'].includes(value.colorMode) ||
+      typeof value.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(value.color) ||
+      Object.keys(value).some(key => !['effect','color','colorMode'].includes(key)))
+    throw new Error('作品中的声音律动设置无效');
+  return {effect:value.effect, color:value.color.toLowerCase(), colorMode:value.colorMode};
+}
+
 export function validateScene(scene, now = new Date().toISOString()) {
   if (
     !scene ||
@@ -99,12 +110,29 @@ export function validateScene(scene, now = new Date().toISOString()) {
     throw new Error("作品 ID 无效");
   if (scene.modelId !== undefined && !isKeyboardModel(scene.modelId))
     throw new Error("作品键盘型号无效");
+  const modelId = scene.modelId ?? "air75-v3";
+  const colors = validateColors(scene.colors,modelId);
+  const animation = validateAnimation(scene.animation,{legacy:true,modelId});
+  if (scene.audio !== undefined && scene.trigger !== undefined) throw new Error('作品只能使用一种互动方式');
+  const audio = scene.audio === undefined ? undefined : validateSceneAudio(scene.audio);
+  let lightingRecipe;
+  if (scene.lightingRecipe && !scene.trigger && !audio) {
+    // A hand-edited scene keeps its exact pixels. Only an intact recipe may
+    // be projected onto other layouts; older/imported scenes remain usable.
+    try {
+      const recipe = normalizeLightingRecipe(scene.lightingRecipe);
+      const rendered = renderLightingRecipe(recipe,modelId);
+      if (colors.every((c,i) => c === rendered.colors[i]) &&
+          JSON.stringify(animation) === JSON.stringify(validateAnimation(rendered.animation,{modelId}))) lightingRecipe = recipe;
+    } catch { /* The stored pixels are still valid if optional recipe data is damaged. */ }
+  }
   return {
     id: scene.id ?? randomUUID(),
     name: scene.name.trim(),
     ...(scene.modelId ? { modelId: scene.modelId } : {}),
-    colors: validateColors(scene.colors,scene.modelId ?? "air75-v3"),
-    animation: validateAnimation(scene.animation, { legacy: true,modelId:scene.modelId ?? "air75-v3" }),
+    colors, animation,
+    ...(audio ? {audio} : {}),
+    ...(lightingRecipe ? {lightingRecipe} : {}),
     ...(scene.trigger !== undefined ? { trigger: validateTrigger(scene.trigger) } : {}),
     createdAt:
       typeof scene.createdAt === "string" &&
@@ -369,12 +397,26 @@ export class Store {
     await rename(tmp, this.file);
     this.data = next;
   }
+  scenesForModel(modelId) {
+    const source = this.data.scenes;
+    if (this.sceneView?.source === source && this.sceneView.modelId === modelId) return this.sceneView.scenes;
+    const scenes = [];
+    for (const scene of source) {
+      if ((scene.modelId ?? "air75-v3") === modelId) scenes.push(scene);
+      else if (scene.lightingRecipe) scenes.push({...scene,modelId,...renderLightingRecipe(scene.lightingRecipe,modelId)});
+    }
+    this.sceneView = {source,modelId,scenes};
+    return scenes;
+  }
   async saveScene(scene) {
     const entry = validateScene(scene),
       scenes = [...this.data.scenes];
     const i = scenes.findIndex((s) => s.id === entry.id);
     if (i >= 0) {
-      if ((scenes[i].modelId ?? "air75-v3") !== (entry.modelId ?? "air75-v3"))
+      const original = scenes[i];
+      if ((original.modelId ?? "air75-v3") !== (entry.modelId ?? "air75-v3") &&
+          !(original.lightingRecipe && scene.lightingRecipe &&
+            JSON.stringify(original.lightingRecipe) === JSON.stringify(normalizeLightingRecipe(scene.lightingRecipe))))
         throw new Error("不能用另一型号的作品覆盖原作品，请另存为新作品。");
       entry.createdAt = scenes[i].createdAt;
       scenes[i] = entry;

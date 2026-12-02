@@ -65,7 +65,7 @@ test('color mode migrates single-color preferences and validates partial updates
   assert.throws(()=>validateAudio({colorMode:'invalid'}));
   for(const label of ['颜色模式','单色','彩色','多种颜色随声音流动，安静时熄灭。'])assert(!/[\u3400-\u9fff]/.test(translate('en',label)));
 });
-test('all ten multicolor effects keep their brightness, rhythm, masks and silent decay',()=>{
+test('all multicolor effects keep their brightness, rhythm, masks and silent decay',()=>{
   for(const {id:effect} of AUDIO_EFFECTS){
     const single=new AudioReactive(),colorful=new AudioReactive();let peakHues=0,frame;
     const config={...DEFAULT_AUDIO,effect,color:'#ffffff'};
@@ -105,8 +105,8 @@ test('multicolor spectrum assigns stable distinct hues to the eight frequency ba
   }
   assert.equal(new Set(hues).size,8);
 });
-test('all ten audio effects handle silence, frequency placement, decay and unknown LED safely',()=>{
-  assert.equal(AUDIO_EFFECTS.length,10);assert.equal(new Set(AUDIO_EFFECTS.map(e=>e.id)).size,10);
+test('all audio effects handle silence, frequency placement, decay and unknown LED safely',()=>{
+  assert.equal(AUDIO_EFFECTS.length,14);assert.equal(new Set(AUDIO_EFFECTS.map(e=>e.id)).size,AUDIO_EFFECTS.length);
   for(const {id:effect,label,description} of AUDIO_EFFECTS){
     assert.equal(validateAudio({effect}).effect,effect);
     assert(!/[\u3400-\u9fff]/.test(translate('en',label)+translate('en',description)));
@@ -139,7 +139,7 @@ test('volume pulse preserves strong contrast in loud and quiet music instead of 
     assert(top-bottom>170,'the beat-to-pause contrast must remain visible');
   }
 });
-test('ten effects have distinct animated output and switching never revives old trails',()=>{
+test('all effects have distinct animated output and switching never revives old trails',()=>{
   const signatures=new Set();
   for(const {id:effect} of AUDIO_EFFECTS){
     const renderer=new AudioReactive(),frames=[];
@@ -148,7 +148,7 @@ test('ten effects have distinct animated output and switching never revives old 
     for(let now=2500;now<=7000;now+=50)renderer.render({...DEFAULT_AUDIO,effect},now,true);
     assert(renderer.render({...DEFAULT_AUDIO,effect:'pulse'},7050,true).every(c=>c==='#000000'));
   }
-  assert.equal(signatures.size,10,'effects must differ in movement or spatial pattern');
+  assert.equal(signatures.size,AUDIO_EFFECTS.length,'effects must differ in movement or spatial pattern');
 });
 test('heart has two beat accents and bass/treble respond on separate halves',()=>{
   const heart=new AudioReactive();heart.feed(input(0.6));const peaks=[];

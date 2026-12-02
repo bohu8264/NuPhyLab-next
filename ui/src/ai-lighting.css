@@ -1,0 +1,12 @@
+.ai-lighting {display:grid;gap:22px;min-width:0;}
+.ai-lighting-compose,.ai-lighting-preview {display:grid;gap:14px;min-width:0;padding:18px 20px;border:1px solid #e5e5e5;border-radius:14px;}
+.ai-lighting-compose>label,.ai-lighting-heading h2 {margin:0;font-size:15px;font-weight:600;}
+.ai-lighting-compose textarea {width:100%;box-sizing:border-box;resize:vertical;min-height:64px;max-height:220px;padding:10px 12px;border:1px solid #d8d8d8;border-radius:8px;background:#fafafa;color:inherit;font:inherit;line-height:1.55;}
+.ai-lighting-heading,.ai-lighting-actions,.ai-lighting-actions>div,.ai-lighting-options {display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.ai-lighting-heading,.ai-lighting-actions {justify-content:space-between;}
+.ai-lighting-heading h2 {overflow-wrap:anywhere;}
+.ai-lighting-heading label,.ai-lighting-heading span,.ai-lighting-actions>span,.ai-lighting-actions>.text-button {font-size:12px;color:#666;}
+.ai-lighting-heading select {margin-left:4px;font:inherit;}
+.ai-lighting-feedback {margin:0;padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.5;overflow-wrap:anywhere;}
+.ai-lighting-canvas {min-width:0;}
+.ai-lighting-canvas .model-keyboard {width:100%;min-width:0;max-width:min(100%,calc(clamp(140px,31vh,300px) * var(--ai-keyboard-ratio)));margin:0 auto;}

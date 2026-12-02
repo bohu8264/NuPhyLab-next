@@ -48,7 +48,7 @@ Lighting uses USB. AIR75 V3 ANSI supports official firmware 2.0.0.7. Open **Devi
 - 18 local typing sounds with separate large-key levels.
 - Six performance instruments, drums, clips and a personal music library.
 - Codex / Claude Code task shortcuts and status lights.
-- Automatic USB model detection, with separate artwork for each keyboard model.
+- Automatic USB model detection. In **Lighting Studio → AI Lighting**, describe an effect, preview it on a keyboard layout, and save it under your own name. Generated designs adapt to the connected layout.
 - Selection translation, summaries, explanations, reply drafts and questions, with optional local speech transcription and your own model service.
 - Chinese and English interfaces, with 16 saved translation-language choices.
 
@@ -211,7 +211,7 @@ Enable **Feature Center → Add Drag Convert**, drag files from Finder, press Sh
 - 18 款本地打字音效，可分别调节大键声音。
 - 六种演奏音色、鼓机、片段与个人音乐作品库。
 - Codex / Claude Code 任务快捷键和状态灯。
-- USB 自动识别键盘型号，各型号的作品分别保存。
+- USB 自动识别键盘型号。在「灯光创作 → AI 灯效」描述想要的效果，可预览并命名保存，生成的作品会按连接键盘的布局重新排布。
 - 框选翻译、总结、解释、回复与提问，可选本机语音转写，并连接自己的模型服务。
 - 中英文界面与 16 种可保存的翻译目标语言。
 

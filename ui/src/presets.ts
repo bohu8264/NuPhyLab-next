@@ -4,6 +4,6 @@ export { DEFAULT_COLOR };
 export const heartColors = (layout: Key[], color?: string) => createHeart(layout, color);
 export const presetCatalog = (layout: Key[]) => createPresets(layout);
 export function presets(layout: Key[]): Scene[] {
-  return presetCatalog(layout).map(({ name, colors, animation, trigger }) => ({ name, colors, animation,
-    ...(trigger?{trigger:{...trigger}}:{}) }));
+  return presetCatalog(layout).map(({ name, colors, animation, trigger, audio }) => ({ name, colors, animation,
+    ...(audio ? {audio:{...audio}} : {}), ...(trigger?{trigger:{...trigger}}:{}) }));
 }

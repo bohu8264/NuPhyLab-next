@@ -74,10 +74,11 @@ import Carbon
         return value.keyCode == UInt32(kVK_ANSI_V) || VoiceHotkey.label(keyCode:value.keyCode, modifiers:0) == "V"
     }
 
-    private func open(in pid: pid_t, source: CommandSelection.ShortcutSource, copyBaseline: Int? = nil) {
+    private func open(in pid: pid_t, source: CommandSelection.ShortcutSource, copyBaseline: Int? = nil, deckCommand: SelectionCommand? = nil) {
+        let choices=deckCommand.map { [$0] } ?? library.ordered(english)
         guard enabled, session == nil, CommandSelection.isCurrent(pid) else { return }
         guard case let .focused(target) = source else {
-            present(source:"",commands:library.ordered(english),copyFrom:pid,copyBaseline:copyBaseline)
+            present(source:"",commands:choices,copyFrom:pid,copyBaseline:copyBaseline)
             return
         }
         var text = ""
@@ -86,7 +87,25 @@ import Carbon
         catch let error as SelectionCommandError { warning = error.message(english) }
         catch { warning = error.localizedDescription }
         guard CommandSelection.isCurrent(pid) else { return }
-        present(source:text,commands:library.ordered(english),warning:warning)
+        present(source:text,commands:choices,warning:warning)
+        if deckCommand != nil, !text.isEmpty, warning.isEmpty, let session { run(session) }
+    }
+
+    var deckCommandChoices:[[String:String]] { library.ordered(english).map { ["id":$0.id,"name":$0.name] } }
+    func openFromDeck(_ action:String="commands",argument:String="",translation:String="English") throws {
+        guard enabled,session==nil,!IsSecureEventInputEnabled(),let app=NSWorkspace.shared.frontmostApplication,
+              CommandSelection.isCurrent(app.processIdentifier) else { throw SelectionCommandError.unavailable }
+        let pid=app.processIdentifier
+        let entry:SelectionCommand?
+        switch action {
+        case "translate": entry=SelectionCommand(id:"deck-translate",name:english ? "Translate":"翻译",instruction:"Translate the selected text into "+translation+". Return the translated text.")
+        case "summarize": entry=SelectionCommand(id:"deck-summary",name:english ? "Summarize":"总结",instruction:english ? "Summarize the main points of the selection.":"概括选中文字的主要内容。")
+        case "polish": entry=SelectionCommand(id:"deck-polish",name:english ? "Polish text":"润色",instruction:english ? "Polish the selection. Preserve meaning and language. Return only the revised text.":"润色选中文字，保留原意和语言，仅返回修改后的文字。")
+        case "customCommand":
+            guard let c=library.ordered(english).first(where:{ $0.id==argument }) else { throw SelectionCommandError.unavailable };entry=c
+        default:entry=nil
+        }
+        open(in:pid,source:CommandSelection.shortcutSource(bundleID:app.bundleIdentifier){ CommandSelection.capture(in:pid) },deckCommand:entry)
     }
 
     // macOS Services passes only the selection supplied for this invocation.
