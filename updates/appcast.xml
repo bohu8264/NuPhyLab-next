@@ -6,31 +6,35 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>NuPhy Lab</title>
         <item>
-            <title>1.2.59</title>
-            <pubDate>Fri, 27 Nov 2026 19:16:26 +0800</pubDate>
+            <title>1.2.61</title>
+            <pubDate>Wed, 02 Dec 2026 22:09:58 +0800</pubDate>
             <link>https://github.com/bohu8264/NuPhyLab-next</link>
-            <sparkle:version>1.2.59</sparkle:version>
-            <sparkle:shortVersionString>1.2.59</sparkle:shortVersionString>
+            <sparkle:version>1.2.61</sparkle:version>
+            <sparkle:shortVersionString>1.2.61</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.5</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <description sparkle:format="plain-text"><![CDATA[NUPHY-RELEASE-NOTES 1
-version:1.2.59
+version:1.2.61
 [zh-CN]
-NuPhy Lab 1.2.59
+NuPhy Lab 1.2.61
 
-• 侧栏默认依次显示灯光创作、键盘搭子、AI 助手和作品库。可在功能中心添加或移除工具，升级会保留已保存的侧栏及其顺序。
-• 开启键盘搭子后，桌面小猫会跟着你敲 KICK75、动鼠标。可以挑选五只内置猫中的一只，也可以使用支持图片的模型，根据自家猫的照片生成外观。
+• 作品库的灯光可以按「按键触发」「音乐律动」「普通灯效」筛选。新增八款按键触发灯效和四款音乐律动灯效。
+• 点击预设中的键盘可以预览对应键位的灯效。在 Air75 V3 上按实体 F4 会从 F4 键位起光，「极光晕染」扩到最大后随即回收。
+• 在「AI 灯效」中描述颜色、图案和动作，预览后可以命名并保存到「我的作品」。通过 USB 连接兼容键盘即可播放。
+• 在功能中心添加「控制台」，用卡片和场景整理常用操作。轮换使用多把键盘时，每把键盘的恢复记录会分别保留。
 [en]
-NuPhy Lab 1.2.59
+NuPhy Lab 1.2.61
 
-• The default sidebar now shows Lighting Studio, Key Buddy, AI Assistant and Library, in that order. Add or remove tools in Feature Center. Updates keep your saved sidebar and its order.
-• Turn on Key Buddy to see a desktop cat type on a KICK75 and reach for the mouse. Choose one of five built-in cats or create one from your own cat photo using a vision-capable model.
+• Filter the Lighting Library by Key Triggered, Music Reactive or Standard. Try eight new key-triggered effects and four new music-reactive effects.
+• Click keys in a preset preview to see the light spread from that key. On Air75 V3, the physical F4 key now lights the F4 position, and Aurora Bloom starts fading back as soon as it reaches its widest point.
+• Describe colors, patterns and movement in AI Lighting. Preview the result, give it a name and save it to My Works. Connect a compatible keyboard by USB to play it.
+• Add Control Deck from the Feature Center to organize actions into cards and scenes. NuPhy Lab now keeps separate recovery records when you use more than one keyboard.
 ]]></description>
-            <enclosure url="https://github.com/bohu8264/NuPhyLab-next/releases/download/v1.2.59/NuPhyLab-1.2.59-macOS-AppleSilicon.dmg" length="53332137" type="application/octet-stream" sparkle:edSignature="FRubAsS/1qsCip51luhN4cTHDZOn82P9s6Yg10wwSSvcU4R2TUXO3ULD+I1Vp7RpUZFqQPjQmaWM1tq7gWn6CA=="/>
+            <enclosure url="https://github.com/bohu8264/NuPhyLab-next/releases/download/v1.2.61/NuPhyLab-1.2.61-macOS-AppleSilicon.dmg" length="53978092" type="application/octet-stream" sparkle:edSignature="AGzL1BsJjKSVC42idyYnJqpbjhjsh0fWpojVWgRGo8jmw2pzTR+TAxpzRhqM9c/ENmrJb0Z4jyRkoRlYbMffCQ=="/>
         </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: JBjT5qleHPbBRFrz2DgNeBDKeCCRC7C0sFQXrO2+XkT3pDXCwJ5gDsobsUazjKFm6DMBozQtKjL6elwTjIgPCw==
-length: 2126
+edSignature: esfQ3fDkjxTbqW9jurfH/cjL/HiCooslH3GSmtMv02Z5dxwIL4Ho6x4cj2RUtT5OafrzXJ/3GAVHJF4dH/d5BQ==
+length: 2718
 -->
