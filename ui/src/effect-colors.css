@@ -1,0 +1,22 @@
+.effect-colors { display:grid; justify-items:start; gap:10px; }
+.effect-color-modes { display:inline-flex; gap:2px; padding:2px; border-radius:8px; background:#e9e9e9; }
+.effect-color-modes button { background:transparent; border:0; border-radius:6px; color:#545454; padding:4px 11px; font:inherit; font-size:12px; cursor:pointer; }
+.effect-color-modes button[aria-pressed=true] { background:#fff; color:#141414; box-shadow:0 1px 3px #0002; }
+.effect-color-stops { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.effect-color-stop { display:inline-flex; gap:4px; align-items:center; padding:4px; background:#fff; border:1px solid #ddd; border-radius:7px; }
+.effect-color-stop input[type=color] { width:21px; height:21px; padding:0; border:0; border-radius:4px; background:none; overflow:hidden; cursor:pointer; }
+.effect-color-stop input[type=color]::-webkit-color-swatch-wrapper { padding:0; }
+.effect-color-stop input[type=color]::-webkit-color-swatch { border:1px solid #0002; border-radius:4px; }
+.effect-color-stop input[type=text] { width:7.5ch; height:auto; padding:1px; border:0; box-shadow:none; border-radius:3px; font:11px ui-monospace,monospace; color:#333; background:transparent; }
+.effect-color-count { display:flex; gap:3px; }
+.effect-color-count button { display:grid; place-items:center; width:25px; height:25px; border:1px solid #ddd; border-radius:6px; background:#fff; color:#444; cursor:pointer; }
+.effect-color-count button:disabled, .effect-color-reset:disabled { opacity:.45; cursor:default; }
+.effect-color-reset { background:none; border:0; padding:0; font:inherit; font-size:12px; text-decoration:underline; text-underline-offset:2px; color:#555; cursor:pointer; }
+.library-color-editor { border-top:1px solid #e4e4e4; padding-top:8px; font-size:12px; }
+.library-color-editor .button { margin-top:10px; }
+.audio-v5-properties>.effect-colors { margin:12px 0; }
+.library-color-toggle { background:none; border:0; padding:1px 0; color:#444; font:inherit; font-weight:550; cursor:pointer; }
+.library-color-toggle::after { content:'⌄'; display:inline-block; margin-left:6px; }
+.library-color-toggle[aria-expanded=true]::after { transform:rotate(180deg); }
+.library-color-editor .effect-colors { margin-top:9px; }
+.effect-color-original { font-size:11px; color:#666; }

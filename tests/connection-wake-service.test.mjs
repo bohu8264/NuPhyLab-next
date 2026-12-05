@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fakeService,until} from './helpers/fake-service.mjs';
+import {DEFAULT_COMMAND_IDS} from '../shared/codex-keys.mjs';
 
 const durationMs=4400;
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -12,7 +13,8 @@ const tasks=[{id:'wake-a',title:'Isolated running task',status:'running'},
 const identity={transport:'USB',vendorId:0x19f5,productId:0x1028,ledCount:104,keyLedCount:84,
   protocolReady:true,locationId:0x12300000,serialNumber:'isolated-air-wake',
   backupPath:'/isolated/air75-wake/original-lighting.json'};
-const settings={autoConnect:false,codexEnabled:false,claudeEnabled:false,quotaSideEnabled:false,
+// Seed the shortcut profile before launch: a settings command during startup correctly cancels the animation under test.
+const settings={codexCommandIds:[...DEFAULT_COMMAND_IDS],autoConnect:false,codexEnabled:false,claudeEnabled:false,quotaSideEnabled:false,
   brightness:27,lightDurationMs:0,lightIdleMs:0,codexSelectedPulse:false,codexAmbient:false,
   codexBrightness:100};
 const journalState=[1,72,3,0,1,0,9,75,128,2,65,0,0,0,19,51,68,0,0,0,0,0];
@@ -61,6 +63,47 @@ const playing=service=>until(service.state,state=>state.connectionWake?.active==
   'verified USB Air did not start its connection animation',1800);
 const completed=service=>until(service.state,state=>state.connectionWake?.status==='completed',
   'connection animation did not complete after 4400 ms',6000);
+
+test('a user-started typing effect keeps advancing after a failed connection animation',async t=>{
+  const service=await fixture(t);
+  await ok(service,{op:'connect'});
+  await playing(service);
+  await service.configure({failPaint:1});
+  await until(service.state,state=>state.connectionWake.reason==='outputFailed' && !state.device.armed,
+    'expected wake failure before starting the artwork');
+  // A failed frame can leave hardware idle without a positive rollback receipt.
+  // Pressing a key still produces a frame on the old path, masking the frozen clock.
+  const arm={op:'triggerArm',colors:art,trigger:{effect:'aurora-bloom',speed:4}};
+  await ok(service,arm);
+  await ok(service,{op:'triggerFire',code:'F4'});
+  await until(service.state,s=>s.previewColors.filter(color=>color!=='#000000').length>3,
+    'single key never expanded without a second press',1100);
+  const end=await until(service.state,s=>!s.trigger.flashing && s.previewColors.every(c=>c==='#000000'),
+    'single key never completed and faded to black',2000);
+  assert.equal(end.trigger.armed,true);
+  const ops=await service.operations(), from=ops.findIndex(op=>op.event==='simulatedRollback');
+  const next=ops.slice(from+1), restore=next.findIndex(op=>op.op==='restore'), rearm=next.findIndex(op=>op.op==='arm');
+  assert.ok(from>=0 && restore>=0 && rearm>restore);
+  assert.ok(paints(next.slice(rearm)).length>5);
+});
+
+test('a failed recovery rejects explicit lighting playback without arming or starting a frame loop',async t=>{
+  const service=await fixture(t);
+  await ok(service,{op:'connect'});
+  await playing(service);
+  await service.configure({failPaint:1,failWholeRestore:true});
+  await until(service.state,state=>state.connectionWake.reason==='outputFailed' && !state.device.armed,'expected failed wake');
+  const mark=(await service.operations()).length;
+  const answer=await service.command({op:'triggerArm',colors:art,trigger:{effect:'aurora-bloom'}});
+  assert.equal(answer.ok,false);
+  assert.equal((await service.state()).trigger.armed,false);
+  const next=(await service.operations()).slice(mark);
+  assert.equal(next.filter(op=>op.op==='restore').length,1);
+  assert.equal(next.some(op=>['arm','paint'].includes(op.op)),false);
+  await service.configure({failWholeRestore:false});
+  await ok(service,{op:'triggerArm',colors:art,trigger:{effect:'aurora-bloom'}});
+  assert.equal((await service.state()).trigger.armed,true);
+});
 
 test('connection wake requires a fully verified Air USB identity and never upgrades older fixtures',async t=>{
   const cases=[
@@ -519,7 +562,9 @@ test('removing USB during startup stops its frame producer and the next physical
 });
 
 test('helper restart cancels startup without treating its replacement as a physical insertion',async t=>{
-  const service=await fixture(t,{recordHelperPid:true,storedSettings:{autoConnect:true}});
+  // Seed settings before auto-connect. A post-launch settings command is a
+  // real user action and can cancel the very animation this test exercises.
+  const service=await fixture(t,{freshLibrary:true,recordHelperPid:true,storedSettings:{autoConnect:true}});
   const initial=await playing(service);
   const spawned=(await service.operations()).find(op=>op.event==='simulatedHelperStarted');
   assert.ok(Number.isInteger(spawned?.pid)&&spawned.pid>0);

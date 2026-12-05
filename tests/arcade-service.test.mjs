@@ -8,6 +8,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("all arcade games own lighting and return to the previous scene without changing it", async (t) => {
   const service = await fakeService(t);
+  await service.addFeature('game');
   const colors = Array(84).fill("#000000");
   colors[20] = "#dc847b";
   colors[23] = "#6493d7";
@@ -54,6 +55,7 @@ test("arcade commands reject invalid types before changing the current session o
 
 test("whack input scores immediately, pause freezes time, and records stay separated by game", async (t) => {
   const service = await fakeService(t);
+  await service.addFeature('game');
   await service.command({ op: "gameStart", gameType: "whack", speed: 1 });
   const first = (await service.state()).game;
   const hit = await service.command({ op: "gameInput", code: first.targetCode, pressed: true });
@@ -73,6 +75,7 @@ test("whack input scores immediately, pause freezes time, and records stay separ
 
 test("pong releases both players on pause and disconnect and resumes only on request", async (t) => {
   const service = await fakeService(t);
+  await service.addFeature('game');
   await service.command({ op: "gameStart", gameType: "pong", speed: 1 });
   await service.command({ op: "gameInput", code: "KeyW", pressed: true });
   await service.command({ op: "gameInput", code: "ArrowDown", pressed: true });
@@ -96,6 +99,7 @@ test("pong releases both players on pause and disconnect and resumes only on req
 
 test("record write failure leaves play and lighting responsive and reports an unsaved record", async (t) => {
   const service = await fakeService(t);
+  await service.addFeature('game');
   await service.command({ op: "gameStart", gameType: "whack", speed: 1 });
   await mkdir(path.join(service.dataDir, "library.json.tmp"));
   const first = (await service.state()).game;
@@ -114,6 +118,7 @@ test("record write failure leaves play and lighting responsive and reports an un
 
 test("ending a disconnected game defers its previous scene until reconnect, while explicit stop cancels it", async (t) => {
   const service = await fakeService(t);
+  await service.addFeature('game');
   const colors = Array(84).fill("#000000");
   colors[20] = "#dc847b";
   await service.command({ op: "settings", settings: { brightness: 100, autoConnect: false } });
@@ -144,21 +149,26 @@ async function failMemory(service) {
   await service.command({op:'gameInput',code:wrong});
 }
 const fullRed = state => state.colors.slice(0,83).every(c=>c==='#ff0000') && state.colors[83]==='#000000';
-const allDark = state => state.colors.every(c=>c==='#000000');
+const gameFlashWithTask = (state, color) => state.codex.lighting.ownsOutput && state.colors[1] !== '#000000' &&
+  state.colors.slice(2,7).every(c=>c==='#000000') && state.colors[83]==='#000000' &&
+  [state.colors[0], ...state.colors.slice(7,83)].every(c=>c===color);
 
 test('loss keeps output advancing through three flashes, then stops dark; restart is idempotent',async t=>{
   const service=await fakeService(t,{tasks:[{id:'test',status:'running'}]});
-  await service.command({op:'settings',settings:{brightness:100,codexEnabled:true}});
+  await service.addFeature('game');
+  await service.command({op:'settings',settings:{brightness:100,codexEnabled:true,codexBrightness:100,codexAmbient:false,codexSelectedPulse:false}});
   await failMemory(service);
   let state=await service.state();
   assert.equal(state.game.status,'over');
   assert.equal(state.game.lossFlashing,true);
   assert.equal(state.playback.playing,true);
-  assert.ok(fullRed(state),'game feedback must cover task-status keys too');
-  await until(service.state,allDark,'red flash did not switch off');
-  await until(service.state,fullRed,'second red flash did not occur');
+  assert.equal(state.colors[1],'#304ffe');
+  assert.ok(gameFlashWithTask(state,'#ff0000'),'red feedback and the task LED must be visible together');
+  await until(service.state,v=>gameFlashWithTask(v,'#000000'),'red flash did not switch off');
+  await until(service.state,v=>gameFlashWithTask(v,'#ff0000'),'second red flash did not occur');
   state=await until(service.state,s=>!s.game.lossFlashing&&!s.playback.playing,'flash sequence did not finish');
-  assert.ok(allDark(state));
+  assert.ok(gameFlashWithTask(state,'#000000'));
+  assert.equal(state.colors[1],'#304ffe');
   assert.equal(state.game.status,'over');
   const replies=await Promise.all([service.command({op:'gameRestart',speed:3}),service.command({op:'gameRestart',speed:8})]);
   assert.ok(replies.every(reply=>reply.ok));
@@ -175,6 +185,7 @@ test('loss keeps output advancing through three flashes, then stops dark; restar
 
 test('restart during a red flash cancels the old sequence; ending feedback restores the prior scene',async t=>{
   const service=await fakeService(t);
+  await service.addFeature('game');
   const art=Array(84).fill('#123456');art[83]='#000000';
   await service.command({op:'settings',settings:{brightness:100,codexEnabled:false}});
   await service.command({op:'preview',colors:art});

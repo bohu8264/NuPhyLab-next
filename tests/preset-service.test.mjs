@@ -37,9 +37,20 @@ test("every built-in preset can be sent, paused and saved through the real servi
     assert.equal(result.ok, true, preset.id);
     if(scene.trigger){
       assert.deepEqual(saved.result.savedScene.trigger,scene.trigger);
-      assert.equal((await service.state()).trigger.armed,true);
-      assert.ok((await service.state()).colors.every(color=>color==='#000000'));
-      await service.command({op:'triggerFire',code:'KeyG'});
+      const waiting = await service.state();
+      assert.equal(waiting.trigger.armed,true);
+      if (scene.trigger.effect === 'prism-chase') {
+        const count = waiting.colors.filter(color => color !== '#000000').length;
+        assert.ok(count >= 5 && count <= 8);
+        assert.equal((await service.command({op:'triggerFire'})).ok,true);
+        const moved = await service.state();
+        assert.equal(moved.colors.filter((color,i) => color !== waiting.colors[i]).length,2);
+        assert.equal((await service.command({op:'triggerFire'})).ok,true);
+        assert.equal((await service.state()).trigger.activeWaves,1);
+      } else {
+        assert.ok(waiting.colors.every(color=>color==='#000000'));
+        await service.command({op:'triggerFire',code:'KeyG'});
+      }
       await until(service.state,state=>state.colors.some(color=>color!=='#000000'),'typing preset did not react');
       await until(service.state,state=>!state.trigger.flashing,'typing tail did not finish');
       assert.equal((await service.state()).trigger.armed,true,'tail completion keeps listening');

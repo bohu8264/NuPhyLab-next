@@ -11,11 +11,16 @@ export function getKeyboardProfile(id='air75-v3') {
   if(!isKeyboardModel(id))throw new Error(`Unsupported keyboard model: ${id}`);
   return KEYBOARD_MODELS[id];
 }
+export const isAir75V3 = id => id === 'air75-v3' || id === 'air75-v3-iso' || id === 'air75-v3-jis';
 export const getCanvasCount = (id='air75-v3') => getKeyboardProfile(id).canvasCount;
 // Legacy AIR/Kick artwork keeps 84 slots. Larger layouts use their own size.
 export const MAX_CANVAS_COUNT = Math.max(...Object.values(KEYBOARD_MODELS).map(p=>p.canvasCount));
 export function canvasCountForLayout(keys) {
   if (!Array.isArray(keys) || keys.some(k=>!Number.isInteger(k.index)||k.index<0||k.index>=MAX_CANVAS_COUNT))
     throw new TypeError('Invalid keyboard LED index');
-  return Math.max(84,...keys.map(key=>key.index+1));
+  // A regional Air75 also reports one LED under its interchangeable top module.
+  // Keep that slot black in complete frames, including frames made from filtered keys.
+  const count = keys[0]?.canvasCount ?? 84;
+  if (!Number.isInteger(count) || count < 84 || count > MAX_CANVAS_COUNT) throw new TypeError('Invalid keyboard canvas size');
+  return Math.max(count,...keys.map(key=>key.index+1));
 }

@@ -4,11 +4,13 @@
 
 ## English
 
-NuPhy Lab supports the following ANSI USB profiles. Use a USB data cable and select wired mode. Keep other keyboard control software closed while NuPhy Lab controls the keyboard.
+NuPhy Lab supports the following USB profiles. Use a USB data cable and select wired mode. Keep other keyboard control software closed while NuPhy Lab controls the keyboard.
 
 | Model | Qualified firmware | Per-key LEDs | Function row |
 | --- | --- | --- | --- |
-| AIR75 V3 | 1.0.23.6, 2.0.0.7 | 84 | F1–F12 |
+| AIR75 V3 ANSI | 1.0.23.6, 2.0.0.7 | 84 | F1–F12 |
+| AIR75 V3 ISO | 2.0.0.7, 2.0.2.8 | 85 | F1–F12 |
+| AIR75 V3 JIS | 2.0.0.7 | 88 | F1–F12 |
 | Kick75 | 4.0.18.6 | 80 | F1–F12 |
 | NODE75 LP | 1.0.10.6 | 84 | F1–F12 |
 | NODE75 HP | 1.0.10.6 | 82 | F1–F12 |
@@ -23,7 +25,7 @@ The table lists supported firmware versions. Use the app's firmware check or [of
 
 Version 1.2.50 supports USB lighting and function-key control on the ANSI model with official firmware 2.0.0.7. In **AI Assistant → Status lights**, choose backlighting for individual tasks or side LEDs for the overall current batch. Command keys have a separate switch.
 
-Some original backlight effects or main colors need adjustment before they can be restored reliably. If the app prompts you, choose a stock backlight effect and set its main color to white in NuPhyIO before enabling backlighting, or use side LEDs.
+On Air75 V3 firmware 2.0.0.7, NuPhy Lab checks the original backlight on the keyboard before taking control. When the session ends, it restores the original settings and verifies the key colors for custom lighting.
 
 If a firmware upgrade leaves Lab asking to confirm earlier function-key restoration, use **Check & restore keys** in AI Assistant after confirming that the connected keyboard is the original one.
 
@@ -33,15 +35,17 @@ All profiles include model-specific drawing, animation, game and audio canvases,
 
 AIR65 V3 does not offer automatic F1–F12 takeover. NODE75 / NODE100 touch gestures are kept separate from AI function-key inputs; custom key assignments are preserved.
 
-Physical verification for the newly added models currently covers NODE75 LP only. The other new profiles have source, protocol, simulated lifecycle and interface checks; they still require hardware verification. First-install permission behavior on another Mac and actual AI command effects must be checked separately.
+Except for AIR75 V3, the profiles in the table use ANSI layouts. AIR75 V3 ISO was tested over USB on firmware 2.0.2.8. It has 84 drawable keys and a separate top-module slot. AIR75 V3 JIS has 87 drawable keys and a top-module slot. Its key layout, firmware data, simulated USB output and editor have been checked. Physical JIS testing is pending. NODE75 LP has also been tested on hardware. First-install permission behavior on another Mac and actual AI command effects must be checked separately.
 
 ## 中文
 
-NuPhy Lab 支持以下 ANSI 布局的 USB 适配。请使用数据线并选择有线档位；Lab 控制键盘时，请关闭其他键盘控制软件。
+NuPhy Lab 支持以下通过 USB 连接的键盘布局。请使用数据线并选择有线档位；Lab 控制键盘时，请关闭其他键盘控制软件。
 
 | 型号 | 已适配固件 | 按键灯位 | F 区 |
 | --- | --- | --- | --- |
-| AIR75 V3 | 1.0.23.6, 2.0.0.7 | 84 | F1–F12 |
+| AIR75 V3 ANSI | 1.0.23.6, 2.0.0.7 | 84 | F1–F12 |
+| AIR75 V3 ISO | 2.0.0.7, 2.0.2.8 | 85 | F1–F12 |
+| AIR75 V3 JIS | 2.0.0.7 | 88 | F1–F12 |
 | Kick75 | 4.0.18.6 | 80 | F1–F12 |
 | NODE75 LP | 1.0.10.6 | 84 | F1–F12 |
 | NODE75 HP | 1.0.10.6 | 82 | F1–F12 |
@@ -56,7 +60,7 @@ NuPhy Lab 支持以下 ANSI 布局的 USB 适配。请使用数据线并选择�
 
 1.2.50 支持 ANSI 型号在官方 2.0.0.7 固件下的 USB 灯光与功能键控制。在 **AI 助手 → 状态灯** 选择背光显示各任务，或选择侧灯显示本轮整体任务。命令键有独立开关。
 
-部分原背光灯效或主灯颜色需要先调整，才能可靠恢复。若软件提示，请先在 NuPhyIO 选择原厂背光灯效并将主色设为白色，再启用背光，或选择侧灯模式。
+Air75 V3 使用 2.0.0.7 固件时，NuPhy Lab 会在接管前核对键盘原有背光。结束时会恢复原设置，原先使用自定义灯效的键盘还会逐键校验颜色。
 
 若升级固件后，Lab 提示原按键功能尚未确认，请确认连接的是原来那把键盘，再使用 AI 助手中的 **检查并恢复按键**。
 
@@ -66,4 +70,4 @@ NuPhy Lab 支持以下 ANSI 布局的 USB 适配。请使用数据线并选择�
 
 AIR65 V3 不提供 F1–F12 自动接管。NODE75 / NODE100 的触摸手势与 AI 功能键输入分开处理，保留自定义键位。
 
-新增型号的实体检查目前仅覆盖 NODE75 LP。其他新增型号已做源码、协议、模拟生命周期和界面检查，仍需实机验证。另一台 Mac 的首次安装授权流程，以及 AI 命令的实际效果，需要分别验收。
+表中除 AIR75 V3 外均为美配。AIR75 V3 欧配已在固件 2.0.2.8 上通过 USB 试灯，有 84 个可绘制键位。日配有 87 个可绘制键位，两者各有一个独立的顶部模块灯位。日配已核对键位、固件资料、模拟 USB 输出和编辑器，实体键盘待测。NODE75 LP 亦已通过实机检查。另一台 Mac 的首次安装授权流程，以及 AI 命令的实际效果，需要分别验收。

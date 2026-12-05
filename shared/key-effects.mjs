@@ -1,9 +1,37 @@
+import {effectPointColor} from './effect-palette.mjs';
 import {canvasCountForLayout} from './keyboard-models.mjs';
 
 // All distances are measured in key pitches, times in milliseconds at speed 4.
 const white = [240, 250, 255], cyan = [30, 222, 255], blue = [36, 82, 244];
 const lilac = [179, 127, 255], pink = [251, 61, 153], gold = [255, 186, 48];
+const grass = [84, 148, 29], coral = [255, 145, 117];
 const amber = [230, 71, 22], mint = [85, 255, 178], lime = [172, 251, 64];
+
+function prismRelay({source, keys, flash}) {
+  // Follow one actual switch per row. A stagger, split function row or a wide
+  // space bar should not interrupt the path between the strike and the top rail.
+  const rowOf = key => key.y - key.overY;
+  const from = rowOf(source);
+  const nearestByRow = new Map();
+  for (const key of keys) {
+    const row = rowOf(key);
+    if (row >= from) continue;
+    const previous = nearestByRow.get(row);
+    if (!previous || Math.abs(key.x - source.x) < Math.abs(previous.x - source.x))
+      nearestByRow.set(row, key);
+  }
+  let junction = source;
+  for (const [row, key] of nearestByRow) {
+    flash(key, 46 + (from - row) * 57, 192, white, cyan);
+    if (row < rowOf(junction)) junction = key;
+  }
+  const splitAt = 76 + (from - rowOf(junction)) * 57;
+  for (const key of keys) {
+    if (rowOf(key) !== rowOf(junction)) continue;
+    const distance = Math.abs(key.x - junction.x);
+    flash(key, splitAt + distance * 36, 238, key.x < junction.x ? lilac : cyan, blue);
+  }
+}
 
 function echoRings({neighbors, flash}) {
   for (const key of neighbors) {
@@ -86,8 +114,8 @@ function fireflies({neighbors, source, flash}) {
   for (const {key, variation} of around) {
     const when = 58 + 101 * key.radius + 110 * variation;
     const color = variation < 0.64 ? lime : gold;
-    flash(key, when, 245, color, [84, 148, 29]);
-    if (variation < 0.18) flash(key, when + 315, 185, lime, [84, 148, 29], 0.62);
+    flash(key, when, 245, color, grass);
+    if (variation < 0.18) flash(key, when + 315, 185, lime, grass, 0.62);
   }
 }
 
@@ -98,7 +126,7 @@ function silkRibbon({neighbors, horizontal, vertical, flash}) {
     const bend = vertical * 1.65 * Math.sin(0.94 * along);
     const offset = Math.abs(key.dy - bend);
     if (offset >= 1.18) continue;
-    const head = along % 5 < 2.5 ? [255, 145, 117] : pink;
+    const head = along % 5 < 2.5 ? coral : pink;
     flash(key, 45 + 68 * along, 390, head, lilac, 1 - 0.68 * offset);
   }
 }
@@ -106,32 +134,36 @@ function silkRibbon({neighbors, horizontal, vertical, flash}) {
 const designs = [
   {id:'echo-rings', name:'涟漪双环', englishName:'Echo Rings',
     description:'青蓝水环从按键荡开，第二圈紫色涟漪紧随其后。', englishDescription:'A cyan ripple spreads from the key, followed by a smaller violet ring.',
-    score:echoRings, strike:cyan, thumbnailMs:380},
+    score:echoRings, paletteColors:[cyan,lilac,blue], strike:cyan, thumbnailMs:380},
   {id:'rail-runner', name:'霓虹双轨', englishName:'Neon Rails',
     description:'薄荷绿和玫红从按下的键向左右飞驰，在同一行留下两截光尾。', englishDescription:'Mint and pink race in opposite directions along the pressed row, each with a trailing pulse.',
-    score:neonRails, strike:white, thumbnailMs:275},
+    score:neonRails, paletteColors:[white,mint,pink,blue], strike:white, thumbnailMs:275},
   {id:'ember-fountain', name:'火花喷泉', englishName:'Ember Fountain',
     description:'金色火星从指尖迸开，沿弧线落下，冷却成橘红。', englishDescription:'Golden embers leap from the key and cool to orange as they fall.',
-    score:emberFountain, strike:gold, thumbnailMs:455},
+    score:emberFountain, paletteColors:[gold,amber], strike:gold, thumbnailMs:455},
   {id:'prism-fan', name:'三棱镜', englishName:'Prism Fan',
     description:'按键亮起一道白光，向键盘内侧分出玫红、冰蓝和金黄三束光。', englishDescription:'A white strike splits into pink, ice-blue and golden rays across the board.',
-    score:prismFan, strike:white, thumbnailMs:363},
+    score:prismFan, paletteColors:[white,pink,cyan,gold], strike:white, thumbnailMs:363},
   {id:'ice-fracture', name:'冰川裂纹', englishName:'Ice Fracture',
     description:'冰白细线从落键处折转分叉，裂纹留下渐暗的蓝色余光。', englishDescription:'Fine white cracks fork from the pressed key and leave a fading blue afterglow.',
-    score:iceFracture, strike:white, thumbnailMs:386},
+    score:iceFracture, paletteColors:[white,cyan], strike:white, thumbnailMs:386},
   {id:'orbit-trail', name:'卫星轨迹', englishName:'Satellite Trail',
     description:'白色光点拖着淡紫色尾巴绕行一圈，回到最初按下的键。', englishDescription:'A white satellite traces a lavender orbit and returns to the key that launched it.',
-    score:satelliteTrail, strike:lilac, thumbnailMs:585},
+    score:satelliteTrail, paletteColors:[lilac,white], strike:lilac, thumbnailMs:585},
   {id:'fireflies', name:'指尖萤火', englishName:'Fingertip Fireflies',
     description:'邻近键上陆续亮起黄绿色萤火，错落闪烁后隐去。', englishDescription:'A scattering of yellow-green fireflies blinks across nearby keys.',
-    score:fireflies, strike:lime, thumbnailMs:470},
+    score:fireflies, paletteColors:[lime,gold,grass], strike:lime, thumbnailMs:470},
   {id:'silk-ribbon', name:'绸带穿梭', englishName:'Silk Ribbon',
     description:'一条珊瑚粉绸带从落键处出发，在各排键之间弯曲穿行。', englishDescription:'A coral ribbon weaves across the rows from the pressed key.',
-    score:silkRibbon, strike:pink, thumbnailMs:480},
+    score:silkRibbon, paletteColors:[pink,coral,lilac], strike:pink, thumbnailMs:480},
+  {id:'prism-relay', name:'折光回信', englishName:'Prism Relay',
+    description:'光从落键处逐排向上，在顶排分成青紫两束，向两侧渐次熄灭。', englishDescription:'Light rises from the pressed key and splits into two fading beams along the top row.',
+    score:prismRelay, strike:white, paletteColors:[white, cyan, lilac, blue], thumbnailMs:378},
 ];
 
-export const KEY_EFFECT_PRESETS = Object.freeze(designs.map(({id, name, englishName, description, englishDescription}) =>
-  Object.freeze({id, name, englishName, description, englishDescription})));
+export const KEY_EFFECT_PRESETS = Object.freeze(designs.map(({id, name, englishName, description, englishDescription, paletteColors}) =>
+  Object.freeze({id, name, englishName, description, englishDescription,
+    palette:Object.freeze(paletteColors.map(rgb=>'#'+rgb.map(channel=>channel.toString(16).padStart(2,'0')).join('')))})));
 const byId = new Map(designs.map(design => [design.id, design]));
 export const isDesignedKeyEffect = id => byId.has(id);
 const maxWaves = 32;
@@ -185,7 +217,16 @@ class KeyEffect {
       }
     };
     flash(source, 0, 230, this.design.strike, this.design.strike);
-    this.design.score({source, neighbors, horizontal, vertical, flash, trace});
+    this.design.score({source, keys:this.keys, neighbors, horizontal, vertical, flash, trace});
+    // Persist role coordinates with the cached score so animation callbacks
+    // do not have to inspect the whole design or rescore after a color edit.
+    const roleColors = this.design.paletteColors ?? flashes.flatMap(f => [f.head, f.tail]);
+    const roles = [...new Set(roleColors.map(rgb => rgb.join(',')))];
+    const positions = new Map(roles.map((color, i) => [color, i / Math.max(1, roles.length - 1)]));
+    for (const flash of flashes) {
+      flash.headPosition = positions.get(flash.head.join(','));
+      flash.tailPosition = positions.get(flash.tail.join(','));
+    }
     return {flashes, duration};
   }
 
@@ -199,7 +240,8 @@ class KeyEffect {
     return true;
   }
 
-  render(now, {speed = 4, brightness = 100} = {}) {
+  render(now, config = {}) {
+    const {speed = 4, brightness = 100} = config;
     if (!Number.isFinite(now)) throw new Error('触发时钟无效');
     if (!Number.isFinite(speed) || speed < 1 || speed > 10) throw new Error('触发速度应在 1–10 之间');
     if (!Number.isFinite(brightness) || brightness < 0 || brightness > 100) throw new Error('作品亮度应在 0–100 之间');
@@ -208,17 +250,21 @@ class KeyEffect {
     const out = Array(this.count).fill(black);
     if (!this.waves.length || !brightness) return out;
     const pixels = new Uint8Array(this.count * 3);
+    const selectColor = effectPointColor(config);
     for (const wave of this.waves) {
       const age = (now - wave.start) * rate;
-      for (const {index, at, length, head, tail, strength} of wave.score.flashes) {
+      for (const {index, at, length, head, tail, strength, headPosition, tailPosition} of wave.score.flashes) {
         const t = (age - at) / length;
         if (t < 0 || t >= 1) continue;
         const rise = at === 0 ? 1 : Math.min(1, t * 8);
         const value = rise * (1 - t) * (1 + 0.6 * t) * strength * (brightness / 100);
         const tint = Math.min(1, t * 1.9);
         const offset = index * 3;
+        const selected = selectColor && selectColor(
+          head.map((channel, c) => channel + (tail[c] - channel) * tint),
+          headPosition + (tailPosition - headPosition) * tint);
         for (let c = 0; c < 3; c++) {
-          const level = Math.round((head[c] + (tail[c] - head[c]) * tint) * value);
+          const level = Math.round((selected ? selected[c] : head[c] + (tail[c] - head[c]) * tint) * value);
           if (level > pixels[offset + c]) pixels[offset + c] = level;
         }
       }
@@ -244,5 +290,5 @@ export function designedKeyThumbnail(keys, config) {
   const effect = new KeyEffect(keys, design);
   const code = keys.find(key => key.code === 'KeyG')?.code ?? keys[0]?.code;
   if (code) effect.fire(code, 0);
-  return effect.render(design.thumbnailMs, {brightness:config.brightness});
+  return effect.render(design.thumbnailMs, {...config, speed:4});
 }

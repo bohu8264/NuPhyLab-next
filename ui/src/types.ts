@@ -1,3 +1,4 @@
+import type {AirPaintMotion, AirPaintRange} from '../../shared/air-paint-motion.mjs';
 import type {AmbientLightingSettings,AmbientLightingState} from '../../shared/ambient-lighting.mjs';
 import {blank} from '../../shared/layout.mjs';
 import type {KeyboardModel} from '../../shared/layout.mjs';
@@ -18,7 +19,8 @@ export const STUDIO_MODES: { id: StudioMode; label: string }[] = [
   { id: "trigger", label: "按键触发" },
   { id: "game", label: "游戏" },
 ];
-export type Animation = {
+export type EffectColors = {colorMode?:'single'|'colorful'; color?:string; palette?:string[]};
+export type Animation = EffectColors & {
   effect: "static" | "move" | "pulse" | "wave" | "frames";
   direction: Direction;
   speed: number;
@@ -26,7 +28,10 @@ export type Animation = {
   hueShift?: number;
   colorOverride?: string;
   brightness?: number;
-  frames?: { colors: string[]; duration: number }[];
+  timing?: 'recorded';
+  airPaint?: AirPaintMotion;
+  frameBlend?: true;
+  frames?: { colors: string[]; duration: number; airPaintRange?: AirPaintRange }[];
 };
 export type Scene = {
   id?: string;
@@ -148,6 +153,8 @@ export type AppState = {
     firmwareDetectionAvailable?: boolean;
     readOnly?: boolean;
     connectionSessionId?: string;
+    keycaps?: {region:string|null; source:'model'|'usb'|'saved'|'session'|'unknown'}|null;
+    lightingProfile?: number;
     connection?: {status:"ready"|"paused"|"waiting"|"reconnecting"|"attention"|"updateRequired";attempts:number};
     armed: boolean;
     modelId?: KeyboardModel;
@@ -169,6 +176,7 @@ export type AppState = {
   };
   colors: string[];
   scenes: Scene[];
+  scenesRevision?: string;
   previewColors?: string[];
   settings: {
     languagePreference?: "system" | "zh-CN" | "en";

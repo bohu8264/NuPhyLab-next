@@ -1,4 +1,6 @@
+import {validAirPaintMotion,validAirPaintRange} from '../shared/air-paint-motion.mjs';
 import {DEFAULT_SIDEBAR_FEATURES,validateSidebarFeatures,deactivateHiddenFeatures} from '../shared/sidebar-features.mjs';
+import {validateEffectPalette} from '../shared/effect-palette.mjs';
 import {assertNativeFeaturesOffBeforeAdding} from './sidebar-runtime.mjs';
 import {migrateSidebarFeatures} from './sidebar-migration.mjs';
 import {DEFAULT_AMBIENT_LIGHTING,validateAmbientLighting} from '../shared/ambient-lighting.mjs';
@@ -59,10 +61,26 @@ export function validateAnimation(a = {}, { legacy = false, modelId=getLayoutMod
       throw new Error("整体颜色必须是有效的 RGB 颜色");
     out.colorOverride = a.colorOverride.toLowerCase();
   }
+  if (a.colorMode !== undefined) {
+    if (!["single","colorful"].includes(a.colorMode)) throw new Error("灯效配色模式无效");
+    out.colorMode = a.colorMode;
+  }
+  if (a.color !== undefined) {
+    if (typeof a.color !== "string" || !/^#[a-f\d]{6}$/i.test(a.color)) throw new Error("灯效单色必须是有效的 RGB 颜色");
+    out.color = a.color.toLowerCase();
+  }
+  if (a.palette !== undefined) out.palette = validateEffectPalette(a.palette);
   if (a.brightness !== undefined) {
     if (!Number.isFinite(a.brightness) || a.brightness < 0 || a.brightness > 100)
       throw new Error("作品亮度应在 0–100 之间");
     out.brightness = a.brightness;
+  }
+  if (a.timing === 'recorded') out.timing = 'recorded';
+  if (a.frameBlend === true) out.frameBlend = true;
+  if (a.airPaint !== undefined) {
+    if (!validAirPaintMotion(a.airPaint)) throw new Error("光绘笔迹数据无效");
+    const {brush,color,points,resampled} = a.airPaint;
+    out.airPaint = {brush,color:color.toLowerCase(),points:points.slice(),...(resampled ? {resampled:true} : {})};
   }
   if (a.frames !== undefined) {
     if (!Array.isArray(a.frames) || a.frames.length > 120)
@@ -72,10 +90,13 @@ export function validateAnimation(a = {}, { legacy = false, modelId=getLayoutMod
         !f ||
         !Number.isFinite(f.duration) ||
         f.duration < 80 ||
-        f.duration > 10000
+        (out.timing === 'recorded' ? !Number.isSafeInteger(f.duration) || f.duration > Number.MAX_SAFE_INTEGER / 120 : f.duration > 10000)
       )
         throw new Error("每帧时长应为 80–10000 毫秒");
+      if (f.airPaintRange !== undefined && (!out.airPaint || !validAirPaintRange(f.airPaintRange)))
+        throw new Error("光绘帧的时间范围无效");
       return {
+        ...(f.airPaintRange ? {airPaintRange:f.airPaintRange.slice()} : {}),
         colors: validateColors(f.colors,modelId),
         duration: Math.round(f.duration),
       };
@@ -89,9 +110,10 @@ const audioEffectIds = new Set(AUDIO_EFFECTS.map(effect => effect.id));
 function validateSceneAudio(value) {
   if (!value || !audioEffectIds.has(value.effect) || !['single','colorful'].includes(value.colorMode) ||
       typeof value.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(value.color) ||
-      Object.keys(value).some(key => !['effect','color','colorMode'].includes(key)))
+      Object.keys(value).some(key => !['effect','color','colorMode','palette'].includes(key)))
     throw new Error('作品中的声音律动设置无效');
-  return {effect:value.effect, color:value.color.toLowerCase(), colorMode:value.colorMode};
+  return {effect:value.effect, color:value.color.toLowerCase(), colorMode:value.colorMode,
+    ...(value.palette === undefined ? {} : {palette:validateEffectPalette(value.palette)})};
 }
 
 export function validateScene(scene, now = new Date().toISOString()) {
@@ -393,20 +415,23 @@ export class Store {
     const { sidebarFeatures, ...settings } = next.settings;
     // Absence means follow the system. Earlier releases can still read this library.
     if (settings.language === "system") delete settings.language;
-    await writeFile(tmp, JSON.stringify({ ...next, settings }, null, 2), { mode: 0o600 });
+    await writeFile(tmp, JSON.stringify({ ...next, settings }), { mode: 0o600 });
     await rename(tmp, this.file);
     this.data = next;
   }
   scenesForModel(modelId) {
+    return this.sceneViewForModel(modelId).scenes;
+  }
+  sceneViewForModel(modelId) {
     const source = this.data.scenes;
-    if (this.sceneView?.source === source && this.sceneView.modelId === modelId) return this.sceneView.scenes;
+    if (this.sceneView?.source === source && this.sceneView.modelId === modelId) return this.sceneView;
     const scenes = [];
     for (const scene of source) {
       if ((scene.modelId ?? "air75-v3") === modelId) scenes.push(scene);
       else if (scene.lightingRecipe) scenes.push({...scene,modelId,...renderLightingRecipe(scene.lightingRecipe,modelId)});
     }
-    this.sceneView = {source,modelId,scenes};
-    return scenes;
+    this.sceneView = {source,modelId,scenes,revision:randomUUID()};
+    return this.sceneView;
   }
   async saveScene(scene) {
     const entry = validateScene(scene),

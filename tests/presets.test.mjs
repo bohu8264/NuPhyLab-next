@@ -14,12 +14,13 @@ import {AuroraBloom, AURORA_BLOOM_DURATION_MS, MAX_AURORA_BLOOMS} from '../share
 
 const lit = (colors) => colors.map((color, index) => color !== "#000000" ? index : -1).filter((index) => index >= 0);
 const holidays = ["santa-hat", "candy-cane", "christmas-tree", "christmas-stocking", "gift-box", "christmas-bell"];
+const choreographies = ["tidal-arc", "star-ferry", "ink-passage"];
 const retired = ["comet", "rain", "scan"];
 
 test("curated catalog animates every preset and preserves the chosen heart shape", () => {
   const presets = createPresets(layout);
-  assert.deepEqual(presets.map(p => p.id), ["heart", "star", "butterfly", ...holidays, "aurora-bloom", "bad-apple-silhouette", "typing-cross",
-    ...KEY_EFFECT_PRESETS.map(p=>p.id), ...AUDIO_EFFECTS.map(p=>'audio-'+p.id)]);
+  assert.deepEqual(presets.map(p => p.id), ["heart", "star", "butterfly", ...holidays, "aurora-bloom", "bad-apple-silhouette", "typing-cross", ...choreographies,
+    ...KEY_EFFECT_PRESETS.map(p=>p.id), 'prism-chase', ...AUDIO_EFFECTS.map(p=>'audio-'+p.id)]);
   assert.equal(new Set(presets.map((preset) => preset.id)).size, presets.length);
   assert.equal(presets[0].id, "heart");
   assert.equal(presets[0].name, "一颗小心意");
@@ -27,7 +28,7 @@ test("curated catalog animates every preset and preserves the chosen heart shape
   assert.equal(presets.find(p => p.id === "bad-apple-silhouette").name, "Bad Apple");
   assert.ok(!presets.some(preset => ["blank", "diamond", "bowtie", ...retired].includes(preset.id)));
   assert.equal(presets.filter((preset) => preset.category === "pattern").length, 9);
-  for (const [kind,count] of [['normal',10], ['trigger',10], ['audio',14]])
+  for (const [kind,count] of [['normal',13], ['trigger',12], ['audio',14]])
     assert.equal(presets.filter(p => lightingPresetKind(p) === kind).length, count);
   assert.deepEqual(lit(presets[0].colors).map((index) => layout.find((key) => key.index === index).code).sort(), [...heartKeys].sort());
   assert.equal(lit(presets[0].colors).length, 19);
@@ -39,7 +40,11 @@ test("curated catalog animates every preset and preserves the chosen heart shape
   for (const preset of presets) {
     const reactive = createTypingEffect(layout,preset.trigger?.effect);
     const audio = preset.audio && createAudioPreview(layout,preset.audio);
-    if(reactive){
+    if(preset.trigger?.effect === 'prism-chase'){
+      assert.ok(lit(reactive.render(0,preset.trigger)).length >= 5);
+      assert.ok(reactive.fire(reactive.suggestedKey,0));
+      assert.ok(reactive.fire(reactive.suggestedKey,0));
+    }else if(reactive){
       assert.ok(reactive.render(0,preset.trigger).every(color=>color==='#000000'),'typing preset must wait for input');
       reactive.fire('KeyG',0);
     }
@@ -138,6 +143,44 @@ test("community drawings preserve their photographed landmarks and compact layou
   }
 });
 
+test("choreographed loops follow the physical rows and keep their direction and timing on every layout", () => {
+  const level = color => Math.max(...[1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)));
+  for (const modelId of KEYBOARD_MODEL_IDS) {
+    const keys = getLayoutForModel(modelId);
+    const centres = keys.map(key => key.x + key.w / 2);
+    const top = Math.min(...keys.map(key => key.y));
+    const topRow = keys.filter(key => key.y === top);
+    const used = new Set(keys.map(key => key.index));
+    const catalog = createPresets(keys);
+    const [tide, stars, ink] = choreographies.map(id => catalog.find(p => p.id === id));
+    for (const preset of [tide, stars, ink]) {
+      const {colors, animation} = validateScene({...preset, modelId});
+      const duration = animation.frames.reduce((ms, frame) => ms + frame.duration, 0);
+      assert.deepEqual(renderAnimation(colors, animation, duration, keys), animation.frames[0].colors, modelId);
+      for (const frame of animation.frames) {
+        assert.equal(frame.colors.length, getKeyboardProfile(modelId).canvasCount, modelId);
+        assert.ok(frame.colors.every((value, index) => used.has(index) || value === "#000000"), modelId);
+      }
+    }
+    const span = frame => topRow.filter(key => level(tide.animation.frames[frame].colors[key.index]) >= 64).length;
+    assert.ok(span(7) < span(11) && span(11) < span(20) && span(20) === topRow.length, modelId);
+    assert.ok(span(20) > span(29) && span(29) > span(33), modelId);
+    const centreOfLight = frame => {
+      const levels = keys.map(key => level(stars.animation.frames[frame].colors[key.index]));
+      const sum = levels.reduce((total, value) => total + value, 0);
+      return centres.reduce((total, x, i) => total + x * levels[i], 0) / sum;
+    };
+    assert.ok(centreOfLight(9) < centreOfLight(17), modelId);
+    assert.ok(centreOfLight(27) > centreOfLight(31) && centreOfLight(31) > centreOfLight(34), modelId);
+    // The ribbon crosses the loop boundary at the same speed as neighbouring frames.
+    const frames = ink.animation.frames;
+    const difference = (a, b) => a.colors.reduce((sum, value, i) => sum + Math.abs(level(value) - level(b.colors[i])), 0);
+    const steps = frames.slice(1).map((frame, i) => difference(frame, frames[i]));
+    const seam = difference(frames[0], frames.at(-1));
+    assert.ok(seam > 0 && seam < 1.15 * Math.max(...steps), modelId);
+  }
+});
+
 test("silhouette casts the apple, holds its close-up, sweeps to the negative, then loops on tall and compact boards", () => {
   for (const model of ["air75-v3", "air65-v3"]) {
     const keys = getLayoutForModel(model);
@@ -172,15 +215,15 @@ test("aurora blooms blue to green from the chosen key and returns to black on ev
     assert.deepEqual(lit(at(0)), [], modelId);
     assert.equal(bloom.fire("NotAKey", 0), false);
     assert.equal(bloom.fire("KeyJ", 0), true);
-    const [, earlyGreen, earlyBlue] = pixel(at(160), "KeyJ");
+    const early = at(160);
+    const [, earlyGreen, earlyBlue] = pixel(early, "KeyJ");
     const peak = at(300);
     const [, peakGreen, peakBlue] = pixel(peak, "KeyJ");
     const [edgeRed, edgeGreen, edgeBlue] = pixel(peak, "KeyD");
-    const [, lateGreen, lateBlue] = pixel(at(1440), "KeyJ");
+    const [, lateGreen, lateBlue] = pixel(at(1120), "KeyJ");
     assert.ok(earlyBlue > earlyGreen && peakGreen > peakBlue && lateBlue > lateGreen, modelId);
     assert.ok(edgeBlue > edgeRed && edgeRed > edgeGreen && edgeBlue < peakBlue, modelId);
-    assert.ok(lit(at(160)).length < lit(peak).length, modelId);
-    assert.ok(lit(at(1680)).length > 0, modelId);
+    assert.ok(lit(early).length < lit(peak).length, modelId);
     assert.deepEqual(lit(at(AURORA_BLOOM_DURATION_MS)), [], modelId);
     assert.equal(bloom.activeWaves, 0, modelId);
     const farKey = keys.some(key => key.code === "Numpad5") ? "Numpad5" : "Escape";
@@ -206,6 +249,30 @@ test("aurora keeps independent overlapping waves and bounds fast successive inpu
   assert.equal(bloom.activeWaves, MAX_AURORA_BLOOMS);
   bloom.clear();
   assert.deepEqual(lit(bloom.render(800)), []);
+});
+
+test("a press during Aurora's final fade gets its own full bloom", () => {
+  for (const nextKey of ["F4", "Space"]) {
+    for (const config of [{}, {colorMode:"single", color:"#ff3030", brightness:50},
+                          {colorMode:"colorful", palette:["#30ff80","#7050ff"]}]) {
+      const old = new AuroraBloom(layout), next = new AuroraBloom(layout), both = new AuroraBloom(layout);
+      old.fire("F4", 0);
+      both.fire("F4", 0);
+      next.fire(nextKey, 1175);
+      both.fire(nextKey, 1175);
+      assert.ok(lit(old.render(1175, config)).length > 0);
+      assert.deepEqual(both.render(1175, config), old.render(1175, config));
+      assert.equal(both.activeWaves, 2);
+      for (const time of [1220, 1475, 2280]) {
+        const expected = next.render(time, config);
+        assert.ok(lit(expected).length > 0, nextKey);
+        assert.deepEqual(both.render(time, config), expected, nextKey);
+        assert.equal(both.activeWaves, 1);
+      }
+      assert.deepEqual(lit(both.render(2395, config)), []);
+      assert.equal(both.activeWaves, 0);
+    }
+  }
 });
 
 test('portable audio scenes cannot change the input source or combine independent triggers',()=> {

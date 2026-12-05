@@ -46,7 +46,7 @@ test('whole mode and task choice persist independently and tracking retains six 
  adapter.track(['a','b','c','d','e','f','seventh']);assert.equal(adapter.trackedIds.length,7);
 });
 
-test('service follows a task outside six slots, reacts to status changes, preserves the drawing and yields to games',async t=>{
+test('service follows a task outside six slots, reacts to status changes, preserves the drawing and keeps whole-task status over a running game',async t=>{
  const tasks=Array.from({length:7},(_,i)=>task('task-'+i));const s=await fakeService(t,{tasks});
  const sidebar=[...(await s.state()).settings.sidebarFeatures,'game'];
  assert.equal((await s.command({op:'settings',settings:{sidebarFeatures:sidebar}})).ok,true);
@@ -58,7 +58,7 @@ test('service follows a task outside six slots, reacts to status changes, preser
  await until(s.state,v=>v.colors[0]==='#00ff00','status change did not recolor keyboard');
  await s.configure({tasks:tasks.slice(0,6)});await until(s.state,v=>v.colors.every(c=>c==='#000000'),'missing task did not go dark');
  await s.configure({tasks});await until(s.state,v=>v.colors[0]==='#ff0000','returning task not restored');
- assert.equal((await s.command({op:'gameStart',gameType:'snake'})).ok,true);state=await s.state();assert.ok(state.colors.filter(c=>c!=='#000000').length<10);
+ assert.equal((await s.command({op:'gameStart',gameType:'snake'})).ok,true);state=await s.state();assert.equal(state.game.status,'running');assert.equal(state.codex.lighting.ownsOutput,true);assert.deepEqual(state.colors.slice(0,83),Array(83).fill('#ff0000'));
  assert.equal((await s.command({op:'gameStop'})).ok,true);assert.equal((await s.state()).colors[0],'#ff0000');
  assert.equal((await s.state()).device.state[10],0,'returning to Codex keeps side lights off');
  await s.command({op:'settings',settings:{codexLightMode:'keys'}});state=await s.state();assert.equal(state.colors[20],'#112233');assert.equal(state.colors[1],'#ff0000');

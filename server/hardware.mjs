@@ -280,15 +280,21 @@ export class Hardware extends EventEmitter {
   }
   updateState(result) {
     const present = result.connected === true || result.identified === true;
-    if (present && !this.identityPresent) {
+    const bytes = Array.isArray(result.firmware) ? result.firmware : this.state.firmwareBytes;
+    const version = result.firmwareVersion ?? (bytes?.length === 8 && bytes[3] === 0xaa ? `${bytes[2]}.${bytes[1]}.${bytes[0]}.${bytes[4] + bytes[5] * 256}` : this.state.firmware);
+    const boardChanged = this.identityPresent && result.identified === true &&
+      (this.state.modelId && result.modelId && this.state.modelId !== result.modelId ||
+       this.state.keycapDeviceId && result.keycapDeviceId && this.state.keycapDeviceId !== result.keycapDeviceId);
+    const firmwareChanged = this.identityPresent && result.identified === true && this.state.firmware && version && this.state.firmware !== version;
+    if (present && (!this.identityPresent || firmwareChanged || boardChanged)) {
       this.connectionGeneration++;
       this.identityPresent = true;
     } else if (result.connected === false && result.identified !== true) this.identityPresent = false;
-    const bytes = Array.isArray(result.firmware) ? result.firmware : this.state.firmwareBytes;
-    const version = result.firmwareVersion ?? (bytes?.length === 8 && bytes[3] === 0xaa ? `${bytes[2]}.${bytes[1]}.${bytes[0]}.${bytes[4] + bytes[5] * 256}` : this.state.firmware);
     this.state = {
       ...this.state,
       ...result,
+      ...(result.identified === true ? {keycapDeviceId:result.keycapDeviceId ?? null,hidCountryCode:result.hidCountryCode ?? 0} : {}),
+      ...(result.modelId === 'air75-v3-iso' && result.capabilities ? {capabilities:{...result.capabilities,sideWholeZone:false}} : {}),
       ...(typeof result.recoveryPending === "boolean" ? { needsRestore: result.recoveryPending } : {}),
       firmware: result.connected === false && result.firmwareDetectionAvailable !== true ? null : version,
       firmwareBytes: bytes,
@@ -367,8 +373,9 @@ export class Hardware extends EventEmitter {
   outputColorProfileStatus() {
     return deriveOutputColorProfileStatus(this.outputColorProfile, outputColorBinding(this.state));
   }
-  outputColors(colors, {brightness} = {}) {
-    const corrected = applyOutputColorProfile(colors, this.outputColorProfile, outputColorBinding(this.state));
+  outputColors(colors, {brightness, sampledPalette = false} = {}) {
+    // A palette reconstructed from a device readback is already in device color space.
+    const corrected = sampledPalette ? colors : applyOutputColorProfile(colors, this.outputColorProfile, outputColorBinding(this.state));
     // Omitted brightness retains the original Hardware API. The service passes
     // its unscaled frame explicitly: global dimming is linear output intensity,
     // after the profile's transfer/gains, rather than an sRGB colour edit.

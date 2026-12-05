@@ -6,6 +6,12 @@
 .lab-v5 .agent-light-controls .agent-zone-picker{margin:0;padding:12px 16px;gap:14px;border-radius:10px;background:#f7f7f7}
 .lab-v5 .agent-light-controls .agent-zone-picker h3{margin:0;font-size:12px;line-height:18px;white-space:nowrap}
 .lab-v5 .agent-light-controls .agent-zone-picker p{display:none}
+.lab-v5 .agent-light-controls .agent-zone-picker p.agent-side-unavailable {
+  display: block;
+  max-width: 27ch;
+  margin: 3px 0 0;
+  line-height: 1.4;
+}
 .lab-v5 .agent-light-controls .agent-zone-options{width:auto;min-width:0;padding:3px;border-radius:8px}
 .lab-v5 .agent-light-controls .agent-zone-options button{padding:6px 12px;line-height:18px;white-space:nowrap}
 .lab-v5 .agent-light-workspace .agent-light-page>.agent-light-heading{position:static;min-height:0;height:auto;margin:0;padding:4px 0 10px}

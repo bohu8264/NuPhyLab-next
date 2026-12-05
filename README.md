@@ -4,7 +4,7 @@
 
 ## English
 
-A macOS lighting studio for **NuPhy AIR65 / AIR75 / AIR100 V3, NODE75 / NODE100 (LP / HP), and Kick75 (ANSI)**, with keyboard games, audio-reactive lighting, and Codex / Claude Code task shortcuts and status lights.
+A macOS lighting studio for **NuPhy AIR75 V3 (ANSI, ISO and JIS), plus ANSI versions of AIR65 / AIR100 V3, NODE75 / NODE100 (LP / HP) and Kick75**, with keyboard games, audio-reactive lighting, and Codex / Claude Code task shortcuts and status lights.
 
 ### Key Buddy
 
@@ -37,7 +37,7 @@ The installer is signed with NuPhy's Developer ID and notarized by Apple.
 2. Connect the keyboard by USB and select wired mode. Follow the Input Monitoring and Accessibility prompts. The app may automatically close and reopen once to apply newly granted permissions.
 3. The app checks for updates automatically. You can also use **Settings → About & updates → Check for Updates**. Users on 1.1.x need to install the current version once manually.
 
-Lighting uses USB. AIR75 V3 ANSI supports official firmware 2.0.0.7. Open **Device → Firmware management** for NuPhyIO update guidance.
+Lighting uses USB. AIR75 V3 supports firmware 2.0.0.7 on ANSI, ISO and JIS, and 2.0.2.8 on ISO. Open **Device → Firmware management** for NuPhyIO update guidance.
 
 [Keyboard compatibility and firmware](docs/KEYBOARD_COMPATIBILITY.md). AIR65 V3 has no physical function row and does not offer automatic F1–F12 takeover.
 
@@ -86,7 +86,7 @@ Scene shortcuts start off. Record a combination for a scene, then enable **Scene
 
 Open **AI Assistant → Status lights** and choose **Backlight** or **Side LEDs**. Backlighting can show several tasks separately or follow one task across the keyboard. Side LEDs summarize the current batch from the selected source, staying green after every task explicitly succeeds and showing white when there is no current batch. Command keys have their own switch and can be used in side-light mode.
 
-The status-light page scales the keyboard preview to the available window space. If the original effect or main color on official 2.0.0.7 cannot be restored reliably, follow the prompt to choose a stock backlight effect and set its main color to white in NuPhyIO, then retry, or use side-light mode.
+The status-light page scales the keyboard preview to the available window space. On Air75 V3 firmware 2.0.0.7, NuPhy Lab checks the original backlight on the keyboard before taking control. When the session ends, it restores the original settings and verifies the key colors for custom lighting.
 
 [What's new in 1.2.50](docs/RELEASE_1.2.50.md) · [Keyboard compatibility](docs/KEYBOARD_COMPATIBILITY.md)
 
@@ -167,7 +167,7 @@ Enable **Feature Center → Add Drag Convert**, drag files from Finder, press Sh
 
 ## 中文
 
-为 **NuPhy AIR65 / AIR75 / AIR100 V3、NODE75 / NODE100（LP / HP）和 Kick75（ANSI）** 提供灯光创作、键盘游戏、声音律动，以及 Codex / Claude Code 任务快捷键和状态灯。
+为 **NuPhy AIR75 V3（美配 ANSI、欧配 ISO、日配 JIS），以及美配的 AIR65 / AIR100 V3、NODE75 / NODE100（LP / HP）和 Kick75** 提供灯光创作、键盘游戏、声音律动，以及 Codex / Claude Code 任务快捷键和状态灯。
 
 ### 键盘搭子
 
@@ -200,7 +200,7 @@ Enable **Feature Center → Add Drag Convert**, drag files from Finder, press Sh
 2. 用 USB 数据线连接键盘并切到有线模式。按软件提示授予输入监控和辅助功能权限；首次授权后，软件可能自动关闭并重新打开一次，使新权限生效。
 3. 软件会自动检查更新，也可打开 **设置 → 关于与更新 → 检查更新**。旧 1.1.x 用户需先手动安装一次新版。
 
-灯效使用 USB 连接。AIR75 V3 ANSI 支持官方 2.0.0.7 固件；需要更新时，可从「设备 → 固件管理」前往 NuPhyIO。
+灯效使用 USB 连接。AIR75 V3 的美配、欧配和日配支持固件 2.0.0.7，欧配还支持 2.0.2.8。需要更新时，可从「设备 → 固件管理」前往 NuPhyIO。
 
 [各型号固件与兼容范围](docs/KEYBOARD_COMPATIBILITY.md#中文)。AIR65 V3 无实体 F 区，不提供 F1–F12 自动接管。
 
@@ -249,7 +249,7 @@ Enable **Feature Center → Add Drag Convert**, drag files from Finder, press Sh
 
 打开 **AI 助手 → 状态灯**，选择 **背光模式** 或 **侧灯模式**。背光可分别显示多个任务，或用全键盘跟随一个任务；侧灯显示当前来源的整体任务状态。全部明确成功后保持绿色，没有本轮任务时显示白色。命令键有独立开关，侧灯模式下也可按需使用。
 
-状态灯页面会按窗口可用空间缩放键盘预览。官方 2.0.0.7 的原灯效或主色若无法可靠恢复，请按提示在 NuPhyIO 选择原厂背光灯效、将主色设为白色后重试，或使用侧灯模式。
+状态灯页面会按窗口可用空间缩放键盘预览。Air75 V3 使用 2.0.0.7 固件时，NuPhy Lab 会在接管前核对键盘原有背光。结束时会恢复原设置，原先使用自定义灯效的键盘还会逐键校验颜色。
 
 [1.2.50 更新说明](docs/RELEASE_1.2.50.md) · [键盘兼容性](docs/KEYBOARD_COMPATIBILITY.md#中文)
 

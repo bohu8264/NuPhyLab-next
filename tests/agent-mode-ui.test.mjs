@@ -96,9 +96,17 @@ test('actual mode-off recovery entry mounts the confirmed-recovery dialog and cl
   }
 });
 
-test('actual mode stays checked during the game/trigger and recording safety pauses with a clear explanation',async()=>{
-  for(const mode of['game','trigger']){
-    const f=await fixture({enabled:true,tab:'setup'});f.current.playback.mode=mode;f.current.codex.keys.enabled=false;f.instance.render();assert.equal(f.mode().props.checked,true);assert.ok(textOf(f.instance.tree).includes('快捷控制暂停'));assert.deepEqual(f.commands,[]);f.instance.unmount();
+test('the mode stays checked and explains which keys are active during games, reactive works and recording',async()=>{
+  for(const [mode,zone,keysEnabled,message] of [
+    ['game','backlight',false,'游戏期间，快捷控制暂停'],
+    ['trigger','backlight',true,'任务键可打开对应的 Codex 对话'],
+    ['trigger','side',false,'功能键保留键帽原功能'],
+  ]){
+    const f=await fixture({enabled:true,tab:'setup'});
+    f.current.settings.codexLightZone=zone;f.current.playback.mode=mode;f.current.codex.keys.enabled=keysEnabled;
+    f.instance.render();
+    assert.equal(f.mode().props.checked,true);assert.ok(textOf(f.instance.tree).includes(message));
+    assert.deepEqual(f.commands,[]);f.instance.unmount();
   }
   const f=await fixture({enabled:true});f.current.codex.keys.capturing=true;f.instance.render();assert.ok(textOf(f.instance.tree).includes('正在录入按键'));assert.equal(f.mode().props.checked,true);f.instance.unmount();
 });
@@ -126,6 +134,21 @@ for(const source of['codex','claude'])test(`actual ${source} setup enables the s
   const instance=f.ui.mount(Setup,{source,state:f.current,command:f.command});
   const label=source==='claude'?'开启 Claude Code 模式':'开启 Codex 模式',button=walkAll(instance.tree,node=>node.type===f.nodes.Button&&textOf(node)===label)[0];assert.ok(button);button.props.onClick();await f.flush();await f.ui.settle(instance);
   assert.deepEqual(f.commands.at(-1),{op:'agentMode',source,enabled:true});assert.equal(textOf(instance.tree).includes('启用功能键'),false);instance.unmount();f.instance.unmount();
+});
+
+test('setup confirms the six registered task keys by identity during a reactive work',async()=>{
+  const f=await fixture({enabled:true});
+  const Setup=(await f.ui.load(new URL('../ui/src/CodexSetup.tsx',import.meta.url))).exports.CodexSetup;
+  const codes=['F1','F2','F3','F4','F5','F6'];
+  f.current.native={inputMonitoring:true,accessibility:true,canPostEvents:true};
+  f.current.playback.mode='trigger';
+  f.current.codex.keys={enabled:true,bindings:codes.map(code=>({code})),host:{registered:[...codes],failed:[]}};
+  const instance=f.ui.mount(Setup,{state:f.current,command:f.command});
+  assert.match(textOf(instance.tree),/当前绑定按键已准备好/);
+  f.current.codex.keys.host.registered[5]='F12';
+  instance.render();
+  assert.doesNotMatch(textOf(instance.tree),/当前绑定按键已准备好/);
+  instance.unmount();f.instance.unmount();
 });
 
 test('actual AI lighting has no second start/stop/sleep action and uses the committed frame while artwork sleeps',async()=>{

@@ -1,4 +1,4 @@
-import { t as tr } from "./i18n";
+import { t as tr, language } from "./i18n";
 import { Button, run } from "./primitives";
 import { DurationField } from "./DurationField";
 import { DEFAULT_LIGHT_TIME_MS } from "../../shared/lighting-power.mjs";
@@ -6,7 +6,7 @@ import type { AppState, Command } from "./types";
 export function LightingTimers({state, command}:{state:AppState|null;command:Command}) {
   const power=state?.lightPower;
   return <section className="lighting-timers">
-    <div className="section-heading"><div><h2>{tr("灯光时间")}</h2><p className="muted">{tr("统一控制主灯、侧灯和 Codex 状态灯。")}</p></div>
+    <div className="section-heading"><div><h2>{tr("灯光时间")}</h2><p className="muted">{state?.device.connected && state.device.modelId==='air75-v3-iso' ? (language()==='en'?'Controls key backlighting and task status on the keys.':'控制键面背光和显示在键面的任务状态灯。') : tr("统一控制主灯、侧灯和 Codex 状态灯。")}</p></div>
       <Button disabled={!state?.device.armed} onClick={()=>run(command({op:"lightWake"}))}>{tr(power?.sleeping ? "唤醒灯光" : "重新计时")}</Button>
     </div>
     <div className="timer-grid">

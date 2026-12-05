@@ -87,6 +87,8 @@ async function deviceFixture(current=state()){
   const ui=createVMEnvironment({'lucide-react':Object.fromEntries(['ArrowLeft','Bluetooth','Cable','ChevronRight','CircleAlert','RotateCcw','Unplug'].map(name=>[name,stub(name)])),
     './primitives':{Button:nodes.Button,run:promise=>promise.catch(()=>{})},'./Keyboard':{Keyboard:nodes.Keyboard},'./FunctionKeyRecoveryDialog':{FunctionKeyRecoveryDialog:nodes.FunctionKeyRecoveryDialog},
     './StartupGuide':{firmwarePrompt:()=>null,showFirmwareGuide(){},useStartupCopy:()=>zh=>zh},'./KeyRecoveryPanel':{friendlyConnectionError:value=>value,keyRecoveryProblem:()=>null},'./codexKeys':{nativeCodexKeys:async()=>{}},'./connection-copy-v7':{connectionCopy:value=>value},'./i18n':{t:value=>value}});
+  ui.modules['./KeyboardConnectionNotice']={KeycapPicker:stub('KeycapPicker')};
+  ui.modules['./FirmwareManagement']={FirmwareManagement:stub('FirmwareManagement')};
   const Device=(await ui.load(new URL('../ui/src/Device.tsx',import.meta.url))).exports.Device,props={state:current,command:async body=>commands.push(body),serviceError:''},instance=ui.mount(Device,props);
   return{nodes,commands,current,props,instance};
 }

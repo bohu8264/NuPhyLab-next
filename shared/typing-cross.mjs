@@ -1,3 +1,4 @@
+import {DEFAULT_EFFECT_PALETTE, sampleEffectPalette} from './effect-palette.mjs';
 import {canvasCountForLayout} from './keyboard-models.mjs';
 // Approved typing prototype, expressed in physical key-pitch coordinates.
 // A wave belongs to one press. Later presses never restart or erase its tail.
@@ -42,17 +43,28 @@ export class TypingCross {
     if(this.waves.length>MAX_TYPING_CROSS_WAVES)this.waves.splice(0,this.waves.length-MAX_TYPING_CROSS_WAVES);
     return true;
   }
-  render(now,{color='#ffffff',speed=4}={}) {
+  render(now,{color='#ffffff',speed=4,brightness=100,colorMode,palette=DEFAULT_EFFECT_PALETTE}={}) {
     if(!Number.isFinite(now))throw new Error('触发时钟无效');
     if(typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color))throw new Error('触发颜色必须是有效的 RGB 颜色');
     if(!Number.isFinite(speed)||speed<1||speed>10)throw new Error('触发速度应在 1–10 之间');
     const rate=speed/4;
     this.waves=this.waves.filter(wave=>(now-wave.at)*rate<TYPING_CROSS_DURATION_MS);
-    const out=blank(this.keys),rgb=[1,3,5].map(at=>parseInt(color.slice(at,at+2),16));
+    const out=blank(this.keys),singleRGB=[1,3,5].map(at=>parseInt(color.slice(at,at+2),16));
     for(const key of this.keys) {
-      let unlit=1;
-      for(const wave of this.waves)unlit*=1-powerFor(key,wave.key,(now-wave.at)*rate,this.pitch);
-      const power=clamp(1-unlit);
+      let unlit=1, strongest=0, source=null;
+      for(const wave of this.waves) {
+        const strength=powerFor(key,wave.key,(now-wave.at)*rate,this.pitch);
+        unlit*=1-strength;
+        if(strength>strongest) {strongest=strength;source=wave.key;}
+      }
+      const power=clamp(1-unlit)*(brightness/100);
+      let rgb=singleRGB;
+      if (source && colorMode === 'colorful') {
+        const [x,y]=center(key), [sx,sy]=center(source);
+        const distance=Math.hypot(x-sx,(y-sy)/this.pitch);
+        const tint=sampleEffectPalette(palette,Math.min(1,distance/6));
+        rgb=[1,3,5].map(at=>parseInt(tint.slice(at,at+2),16));
+      }
       out[key.index]='#'+rgb.map(byte=>Math.round(byte*power).toString(16).padStart(2,'0')).join('');
     }
     return out;
@@ -61,9 +73,9 @@ export class TypingCross {
   get activeWaves(){return this.waves.length;}
 }
 
-export function typingCrossThumbnail(keys,color='#ffffff') {
+export function typingCrossThumbnail(keys,config={}) {
   const cross=new TypingCross(keys);
   const code=cross.byCode.has('Space')?'Space':keys[0]?.code;
   if(code)cross.fire(code,0);
-  return cross.render(175,{color,speed:4});
+  return cross.render(175,{...(typeof config==='string'?{color:config}:config),speed:4});
 }

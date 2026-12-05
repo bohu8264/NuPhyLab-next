@@ -1,3 +1,4 @@
+import {validAirPaintMotion,validAirPaintRange} from '../../shared/air-paint-motion.mjs';
 import {getCanvasCount,isKeyboardModel} from '../../shared/keyboard-models.mjs';
 import { DEFAULT_ANIMATION } from './types';
 import type { Scene } from './types';
@@ -21,9 +22,16 @@ export function parseDraftRecord(raw: string,modelId:string="air75-v3"): Scene {
     || !Number.isFinite(animation.speed) || animation.speed < 1 || animation.speed > 10 || typeof animation.loop !== 'boolean'
     || (animation.hueShift !== undefined && (!Number.isFinite(animation.hueShift) || animation.hueShift < -180 || animation.hueShift > 180))
     || (animation.colorOverride !== undefined && (typeof animation.colorOverride !== 'string' || !/^#[a-f0-9]{6}$/i.test(animation.colorOverride)))
+    || (animation.colorMode !== undefined && !['single','colorful'].includes(animation.colorMode))
+    || (animation.color !== undefined && (typeof animation.color!=='string' || !/^#[a-f0-9]{6}$/i.test(animation.color)))
+    || (animation.palette !== undefined && (!Array.isArray(animation.palette) || animation.palette.length<2 || animation.palette.length>8
+      || !animation.palette.every((color:unknown)=>typeof color==='string' && /^#[a-f0-9]{6}$/i.test(color))))
     || (animation.brightness !== undefined && (!Number.isFinite(animation.brightness) || animation.brightness < 0 || animation.brightness > 100))
+    || (animation.airPaint !== undefined && !validAirPaintMotion(animation.airPaint))
+    || (animation.frameBlend !== undefined && animation.frameBlend !== true)
     || (animation.frames !== undefined && (!Array.isArray(animation.frames) || animation.frames.length > 120
-      || animation.frames.some((frame: {colors?: unknown; duration?: number} | null) => !frame || !colorsValid(frame.colors,count)
-        || !Number.isFinite(frame.duration) || frame.duration! < 80 || frame.duration! > 10000)))) throw new Error('Invalid draft animation');
+      || animation.frames.some((frame: {colors?: unknown; duration?: number; airPaintRange?: unknown} | null) => !frame || !colorsValid(frame.colors,count)
+        || !Number.isFinite(frame.duration) || frame.duration! < 80 || (frame.airPaintRange !== undefined && (!animation.airPaint || !validAirPaintRange(frame.airPaintRange)))
+        || (animation.timing === 'recorded' ? !Number.isSafeInteger(frame.duration) || frame.duration! > Number.MAX_SAFE_INTEGER / 120 : frame.duration! > 10000))))) throw new Error('Invalid draft animation');
   return {...parsed, animation, trigger: parsed.trigger === undefined ? undefined : validateTrigger(parsed.trigger)};
 }

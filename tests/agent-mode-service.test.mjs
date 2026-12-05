@@ -27,7 +27,7 @@ async function fixture(t,control={}){
 }
 const mode=(s,enabled=true,source='codex')=>s.ok({op:'agentMode',source,enabled});
 
-test('the open editor displays the artwork over whole-keyboard AI lighting until its own editor is closed',async t=>{
+test('whole-keyboard AI status stays visible across opening and closing an artwork editor',async t=>{
   const s=await fixture(t);
   await s.ok({op:'settings',settings:{codexLightMode:'whole',codexWholeTaskId:'mode-a'}});
   await mode(s);
@@ -37,8 +37,9 @@ test('the open editor displays the artwork over whole-keyboard AI lighting until
   await s.ok({op:'preview',editorId:'new-editor',connectionSessionId,colors});
   await s.ok({op:'endEditorLighting',editorId:'older-editor'});
   const edit=await s.state();
-  assert.deepEqual(edit.previewColors,colors);
-  assert.equal(edit.codex.lighting.pausedReason,'editing');
+  assert.deepEqual(edit.previewColors,original.previewColors);
+  assert.equal(edit.codex.lighting.ownsOutput,true);
+  assert.equal(edit.codex.lighting.pausedReason,null);
   assert.equal(edit.playback.editorId,'new-editor');
   assert.equal(edit.settings.codexEnabled,true);
   await s.ok({op:'endEditorLighting',editorId:'new-editor'});
@@ -182,13 +183,74 @@ test('Restore explicitly exits the mode and does not reclaim the original lighti
   await wait(140);state=await s.state();assert.equal(state.playback.mode,'idle');assert.equal((await s.operations()).filter(op=>op.op==='paint').length,count);
 });
 
-test('game, trigger and key recording keep their safe temporary mode pause and truthful ownership',async t=>{
+test('all six task shortcuts open their own chats exactly once while Aurora keeps listening',async t=>{
+  const chats=Array.from({length:6},(_,i)=>({id:'thread-'+i,title:'Test '+i,status:'running'}));
+  const s=await fixture(t,{tasks:chats,keymap:keymap('air75-v3',{factory:true}),taskOpenDiagnostics:true});
+  await mode(s);
+  await s.ok({op:'triggerArm',colors:art,trigger:{effect:'aurora-bloom',speed:4}});
+  const keys=chats.map((_,i)=>'F'+(i+1));
+  const before=await s.state();
+  assert.deepEqual(before.codex.keys.bindings.map(k=>k.code),keys);
+  assert.deepEqual(before.codex.adaptation.ready,keys);
+  assert.equal(before.codex.keys.bindingScope,'tasks');
+  assert.equal(before.trigger.monitor,'global');
+  const expected=before.codex.slots.map(task=>task.id);
+  assert.equal(new Set(expected).size,6);
+  for (const [index,code] of keys.entries()) {
+    const press=await s.nativeKey({op:'codexKey',code});
+    assert.equal(press.result?.threadId,expected[index]);
+    const duplicate=await s.nativeKey({op:'codexKey',code});
+    assert.equal(duplicate.result?.ignored,true);
+    await s.nativeKey({op:'codexKey',code,phase:'up'});
+  }
+  for (const code of ['F7','F12']) assert.equal((await s.nativeKey({op:'codexKey',code})).ok,false);
+  assert.equal((await s.command({op:'codexSlot',index:9})).ok,false);
+  const after=await s.state();
+  assert.deepEqual(after.codex.keys.taskOpenTrace.map(row=>[row.targetId,row.osAccepted]),expected.map(id=>[id,true]));
+  assert.equal(after.trigger.monitor,'global');
+  await s.configure({trigger:1,triggerKeyCode:118});
+  await until(s.state,state=>state.trigger.activeWaves>0,'lighting observer did not process the F4 press');
+  assert.equal((await s.state()).codex.lighting.ownsOutput,true);
+  await s.ok({op:'triggerStop'});
+  assert.equal((await s.state()).codex.keys.bindingScope,'all');
+});
+
+test('starting Codex over a reactive work follows rebound task keys and releases the physical row in side mode',async t=>{
+  const s=await fixture(t,{keymap:keymap('air75-v3',{factory:true}),sideWholeZone:true,taskOpenDiagnostics:true});
+  await s.ok({op:'codexBind',group:'task',index:0,code:'F8'});
+  await s.ok({op:'triggerArm',colors:art,trigger:{effect:'aurora-bloom',speed:4}});
+  await mode(s);
+  let current=await s.state();
+  assert.equal(current.codex.keys.bindingScope,'tasks');
+  assert.equal(current.codex.keys.bindings[0].code,'F8');
+  assert.deepEqual(current.codex.adaptation.boardAdapted,['F4']);
+  assert.equal((await s.nativeKey({op:'codexKey',code:'F1'})).ok,false);
+  assert.equal((await s.nativeKey({op:'codexKey',code:'F8'})).result?.threadId,current.codex.slots[0].id);
+  await s.nativeKey({op:'codexKey',code:'F8',phase:'up'});
+
+  const mark=(await s.operations()).length,epoch=current.codex.keys.bindingEpoch;
+  await s.ok({op:'settings',settings:{codexLightZone:'side'}});
+  current=await s.state();
+  assert.equal(current.trigger.monitor,'global');assert.equal(current.codex.keys.bindingScope,'none');
+  assert.equal(current.codex.keys.enabled,false);assert.deepEqual(current.codex.adaptation.boardAdapted,[]);
+  const ops=(await s.operations()).slice(mark);
+  const restored=ops.findIndex(op=>op.op==='restoreFunctionKey');
+  assert.ok(restored>=0 && ops.slice(restored+1).some(op=>op.op==='triggerMonitor' && op.enabled));
+  assert.equal((await s.nativeKey({op:'codexKey',code:'F4',nativeKeyBindingEpoch:epoch})).ok,false);
+  await s.ok({op:'settings',settings:{codexLightZone:'backlight'}});
+  assert.equal((await s.state()).codex.keys.bindings[0].code,'F8');
+  assert.equal((await s.nativeKey({op:'codexKey',code:'F8'})).result?.threadId,current.codex.slots[0].id);
+  await s.ok({op:'triggerStop'});
+  assert.equal((await s.state()).codex.keys.bindings.length,12);
+});
+
+test('games pause shortcuts, reactive works retain Codex task keys, and recording pauses both lights and shortcuts',async t=>{
   const s=await fixture(t);await s.ok({op:'settings',settings:{sidebarFeatures:[...(await s.state()).settings.sidebarFeatures,'game']}});await mode(s);
   await s.ok({op:'gameStart',gameType:'snake',speed:4});let state=await s.state();
-  assert.equal(state.settings.codexEnabled,true);assert.equal(state.codex.keys.enabled,false);assert.equal(state.codex.lighting.ownsOutput,false);assert.equal(state.codex.lighting.pausedReason,'game');
+  assert.equal(state.settings.codexEnabled,true);assert.equal(state.codex.keys.enabled,false);assert.equal(state.codex.lighting.ownsOutput,true);assert.equal(state.codex.lighting.pausedReason,null);
   await s.ok({op:'gameStop'});state=await s.state();assert.equal(state.codex.lighting.ownsOutput,true);
   await s.ok({op:'triggerArm',colors:art,trigger:{code:'Space',count:1,intervalMs:200}});state=await s.state();
-  assert.equal(state.codex.keys.enabled,false);assert.equal(state.codex.lighting.ownsOutput,false);assert.equal(state.codex.lighting.pausedReason,'trigger');
+  assert.equal(state.codex.keys.enabled,true);assert.equal(state.codex.keys.bindingScope,'tasks');assert.equal(state.codex.lighting.ownsOutput,true);assert.equal(state.codex.lighting.pausedReason,null);
   await s.ok({op:'triggerStop'});state=await s.state();assert.equal(state.codex.lighting.ownsOutput,true);
   await s.ok({op:'codexCapture',session:'mode-recorder',active:true});state=await s.state();
   assert.equal(state.codex.keys.enabled,false);assert.equal(state.codex.lighting.ownsOutput,false);assert.equal(state.codex.lighting.pausedReason,'recording');

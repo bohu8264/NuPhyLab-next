@@ -82,6 +82,7 @@ test("trigger settings and each key's colors survive saving, and invalid setting
 
 test("painting, animation and games release the trigger and stale key events cannot relight it", async t => {
   const service = await fakeService(t);
+  await service.addFeature('game');
   await service.command({ op: "settings", settings: { brightness: 100 } });
   await arm(service);
   await service.command({ op: "gameStart", gameType: "whack" });

@@ -94,6 +94,7 @@ test('service setup persists intent, preserves custom bindings/scenes and restor
 });
 test('service waits for permission then resumes; replug and games restore and re-apply scoped mappings',async t=>{
   const service=await fakeService(t,{keymap:keymap(true)});
+  await service.addFeature('game');
   await service.command({op:'connect'});await service.command({op:'codexAdapt'});
   assert.equal((await service.state()).codex.adaptation.status,'permissions');
   await service.configure({permissions:{inputMonitoring:true,accessibility:true,canPostEvents:true}});

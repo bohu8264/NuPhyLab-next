@@ -26,6 +26,16 @@ enum VoiceL10n {static func text(_ value:String)->String{value}}
  func handle(_ body:[String:Any],reply:@escaping(Any?,String?)->Void){reply(nil,"Color Picker boundary fixture")}
 }
 struct AIRequestPrompt {}
+// Host-only tests exercise unrelated lifecycle behavior without opening a camera.
+@MainActor final class AirPaintController {
+    var emit: (([String: Any]) -> Void)?
+    var foreground: () -> Bool = { false }
+    var requestingPermission = false
+    func start(_ id:String) -> Bool { false }
+    func finish(_ id: String) {}
+    func stop(_ reason: String? = nil) {}
+}
+
 @MainActor final class LightingDesigner {
     func cancel() {}
     func handle(_ body:[String:Any],english:Bool,configuration:@escaping ()->AIConfiguration?,
@@ -107,7 +117,15 @@ enum SelectionCommandError: Error {
  func handle(_ body:[String:Any],reply:@escaping(Any?,String?)->Void){reply(nil,"Replay boundary fixture")}
 }
 @MainActor final class ColorPickerNotice {func show(color:NSColor,hex:String,english:Bool){};func hide(){}}
+final class VoiceHotkey {}
+typealias LabCommandShortcut = FixtureCommandShortcut
 @MainActor final class FixtureCommandShortcut {
+ init(){}
+ init(defaults:UserDefaults,monitor:VoiceHotkey,preference:String,defaultValue:VoiceShortcutValue?){}
+ var pressed:()->Void={}
+ func record(enabled:Bool,english:Bool,reply:@escaping(Any?,String?)->Void){reply(nil,nil)}
+ func status(english:Bool)->[String:Any]{[:]}
+ func clear(){}
  var isRecording=false;var value:VoiceShortcutValue?=VoiceShortcutValue()
  var conflict:(VoiceShortcutValue)->String?={_ in nil}
  var canTrigger:()->Bool={false};var recordingChanged:(Bool)->Void={_ in}
@@ -349,6 +367,9 @@ extension SelectionFeature {
 
 // Host-only lifecycle checks must not attach to the developer's input devices.
 final class LightingFunctionRow {
+    static let jisPositions = [Int: String]()
+    static let isoPositions = [Int: String]()
+    let isoEnabled = false
     static let calculatorPosition = 0x0c0192
     let isRunning = false
     let lastPressUptime: TimeInterval? = nil

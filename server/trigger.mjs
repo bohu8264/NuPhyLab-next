@@ -3,7 +3,7 @@ import { blank, getLayoutModel, layout } from "../shared/layout.mjs";
 import { DEFAULT_TRIGGER, createTypingEffect, validateTrigger } from "../shared/trigger.mjs";
 import { validateColors } from "./storage.mjs";
 
-// A trigger owns the lighting while armed: both waiting and finished frames are black.
+// A trigger owns the lighting while armed, including any idle targets.
 // The caller supplies a monotonic clock, keeping elapsed time independent of wall-clock changes.
 export class TriggerEffect {
   constructor() {
@@ -27,14 +27,14 @@ export class TriggerEffect {
     this.completed = 0;
     this.startedAt = 0;
     this.typingEffect = createTypingEffect(layout, nextConfig.effect);
-    return blank();
+    return this.typingEffect?.render(0, nextConfig) ?? blank();
   }
   fire(now,code = this.config.code) {
     if (!this.armed || (!this.typingEffect && this.flashing)) return false;
     if (!Number.isFinite(now)) throw new Error("触发时钟无效");
     if (this.typingEffect && !this.typingEffect.fire(code, now)) return false;
     this.startedAt = now;
-    this.flashing = true;
+    this.flashing = this.typingEffect ? this.typingEffect.activeWaves > 0 : true;
     this.completed = 0;
     return true;
   }

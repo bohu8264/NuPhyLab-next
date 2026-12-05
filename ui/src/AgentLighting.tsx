@@ -57,7 +57,7 @@ export function BacklightLighting({source,state,command,focusColors,serviceUnkno
       :t(`正在显示 ${name} 任务状态`)
     :!view.connected?copy('仅页面预览 · 连接 USB 后可开始显示','On-screen preview · Connect USB to start')
       :!view.capable?copy('当前键盘暂不支持状态灯，仅显示页面预览。','This keyboard does not currently support status lights. On-screen preview only.')
-      :view.enabled&&['game','trigger','recording','editing'].includes(view.pausedReason??'')?copy('当前操作期间暂时暂停，结束后恢复模式。','Paused for the current activity. The mode resumes when it ends.')
+      :view.enabled&&view.pausedReason==='recording'?copy('当前操作期间暂时暂停，结束后恢复模式。','Paused for the current activity. The mode resumes when it ends.')
       :view.enabled&&view.pausedReason==='handoff'?copy('键盘正在交给官方驱动；模式显示暂时暂停。','The official configurator is using the keyboard. Mode lighting is paused.')
       :view.enabled?copy('正在同步对话状态灯…','Synchronizing conversation status lights…')
       :copy('模式未开启 · 当前仅页面预览','Mode is off · On-screen preview only');
@@ -77,6 +77,7 @@ export function BacklightLighting({source,state,command,focusColors,serviceUnkno
       </div>
     </div><fieldset className="agent-light-inspector" disabled={!state||unavailable||serviceUnknown}>
       <h3>{t('状态显示')}</h3><select aria-label={t('状态显示')} value={whole?'whole':'keys'} onChange={e=>set({[`${source}LightMode`]:e.target.value})}><option value="keys">{t('分别显示多个任务')}</option><option value="whole">{t('单任务全键盘')}</option></select>
+      {!whole&&<p className="agent-note">{copy('播放作品时，任务键优先显示 AI 状态，其他键跟随作品。','While a work plays, task keys show AI status and the other keys follow the work.')}</p>}
       {whole&&<label className="agent-whole-picker">{t(claude?'跟随会话':'跟随任务')}<select value={selectedId} aria-label={t(claude?'跟随会话':'跟随任务')} onChange={e=>set({[`${source}WholeTaskId`]:e.target.value})}><option value="">{t(claude?'自动跟随控制会话':'自动跟随控制任务')}</option>{tasks.map(task=><option key={String(task.id)} value={String(task.id)}>{String(task.title??task.name??t('未命名任务'))}</option>)}{selectedId&&!tasks.some(task=>task.id===selectedId)&&<option value={selectedId}>{t('已选任务暂不可用')}</option>}</select></label>}
       {!view.ready&&<div className="agent-note" role="status"><p>{copy('尚未接入可读的任务来源；设置可以预先配置。','A readable task source is not connected. You can configure settings in advance.')}</p>{onSetup&&<Button kind="ghost" onClick={onSetup}>{copy('查看接入说明','View setup')}</Button>}</div>}
       {view.ready&&!tasks.length&&<p className="agent-note" role="status">{copy('当前没有可显示的任务，任务出现后才会有状态灯。','No tasks are available. Status lights appear when tasks are available.')}</p>}

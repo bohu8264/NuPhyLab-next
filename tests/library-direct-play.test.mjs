@@ -168,7 +168,7 @@ test('audio artwork opens the audio editor while preserving the paint draft, and
     assert.equal(page(f),'audio');
     assert.deepEqual(copy(f.draft()),draft);
     assert.deepEqual(f.commands,[
-      {op:'settings',settings:{audio:visual}},
+      {op:'settings',settings:{audio:{...visual,palette:null}}},
       ...(action==='onPlay'?[{op:'audioStart',connectionSessionId:'fixture-session'}]:[])
     ]);
     f.unmount();

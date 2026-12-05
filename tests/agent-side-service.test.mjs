@@ -194,10 +194,17 @@ for(const replacement of ['audio','game','trigger'])test(`failed prior AI cleanu
  if(replacement==='game')await s.ok({op:'settings',settings:{sidebarFeatures:[...(await s.state()).settings.sidebarFeatures,'game']}});
  if(replacement==='audio')await s.ok({op:'audioInventory',systemSupported:true,devices:[],microphonePermission:true});
  const mark=(await s.operations()).length;
+ await until(s.operations,ops=>ops.slice(mark).some(o=>o.op==='restore'),'previous owner did not retry before takeover');
  if(replacement==='audio')await s.ok({op:'audioStart'});
  else if(replacement==='game')await s.ok({op:'gameStart',gameType:'snake',speed:1});
  else await s.ok({op:'triggerArm',colors:Array(84).fill('#123456'),trigger:{count:3,intervalMs:200}});
- await new Promise(r=>setTimeout(r,240));const v=await s.state();assert.equal(v.playback.mode,replacement);assert.equal(v.device.armed,true);assert.equal(v.device.state[10],0);
- assert.ok(!(await s.operations()).slice(mark).some(o=>o.op==='restore'||o.op==='side'&&o.restore));
  await s.configure({failWholeRestore:false});
+ await new Promise(r=>setTimeout(r,240));const v=await s.state();assert.equal(v.playback.mode,replacement);assert.equal(v.device.armed,true);assert.equal(v.device.state[10],0);
+ const ops=(await s.operations()).slice(mark);
+ // An idle recovery can retry before the start request reaches the service.
+ // From the first write to either zone, only the replacement owns the lights.
+ const firstWrite=ops.findIndex(o=>o.op==='arm'||o.op==='paint'||(o.op==='side'&&!o.restore));
+ assert.ok(firstWrite>=0,'replacement must write to the device');
+ assert.ok(!ops.some(o=>o.event==='simulatedRestore'),'old whole-board restore succeeded');
+ assert.ok(!ops.slice(firstWrite).some(o=>o.op==='restore'||(o.op==='side'&&o.restore)));
 });

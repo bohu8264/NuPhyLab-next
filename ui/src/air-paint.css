@@ -1,0 +1,13 @@
+.air-paint {display:grid;gap:16px;min-width:0;border:1px solid var(--line,#e5e5e5);border-radius:14px;padding:18px 20px;}
+.air-paint-toolbar,.air-paint-options,.air-paint-actions,.air-paint-state,.air-paint-error {display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.air-paint-toolbar,.air-paint-state {justify-content:space-between;}
+.air-paint-options label {display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--secondary,#666);}
+.air-paint-options select {font:inherit;}
+.air-paint-color input {width:32px;height:26px;cursor:pointer;padding:1px;border:1px solid var(--line,#ddd);border-radius:6px;background:transparent;}
+.air-paint-surface {width:100%;max-width:890px;margin:4px auto;touch-action:pan-y;}
+.air-paint-surface .model-keyboard {width:100%;max-width:100%;min-width:0;}
+.air-paint-state span {font-size:14px;font-variant-numeric:tabular-nums;}
+.air-paint-state small {color:var(--secondary,#666);font-size:12px;}
+.air-paint-actions {justify-content:flex-end;}
+.air-paint-error {margin:0;font-size:13px;color:#994c41;}
+@media(max-width:780px){.air-paint {padding:12px;gap:12px;}.air-paint-options{gap:8px;}}

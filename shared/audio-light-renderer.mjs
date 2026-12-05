@@ -1,6 +1,7 @@
 import {canvasCountForLayout} from './keyboard-models.mjs';
 import heartKeys from './heart-keys.json' with {type:'json'};
 import {AUDIO_EFFECTS} from './audio-effects.mjs';
+import {sampleEffectPalette, validateEffectPalette} from './effect-palette.mjs';
 import {AudioBeatDetector} from './audio-beat.mjs';
 import {hsvToHex,scaleColor} from './color.mjs';
 const effectIds=new Set(AUDIO_EFFECTS.map(effect=>effect.id));
@@ -31,7 +32,7 @@ const clamp=value=>Math.max(0,Math.min(1,value));
 export const DEFAULT_AUDIO = {source:'system',deviceId:'',effect:'pulse',colorMode:'single',color:'#6f9e85',sensitivity:1.5,noiseFloor:-55};
 // Color is a separate layer: switching palettes must not change the beat
 // detector, brightness envelope, particle lifetime or unlit keys.
-function colorfulColor(effect,key,phase) {
+function colorfulColor(effect,key,phase,palette) {
   const {x,y}=key,flow=phase*28;
   let hue=x*24+y*9+flow;
   if(effect==='spectrum'||effect==='rain')hue=Math.min(7,Math.floor(x/2))*40+8;
@@ -44,7 +45,18 @@ function colorfulColor(effect,key,phase) {
   else if(effect==='spectral-loom')hue=260+110*Math.sin(x*.65+y*.83);
   else if(effect==='drum-marquee')hue=key.perimeter/44*240+15;
   else if(effect==='pitch-ribbon')hue=310-(x/16)*140+12*Math.sin(phase);
-  return hsvToHex({h:hue,s:0.9,v:1});
+  if (!palette) return hsvToHex({h:hue,s:0.9,v:1});
+  // Span the user's full palette on effects whose native hues cover only
+  // part of the color wheel. Reflect cyclic sweeps to avoid a jump at wrap.
+  let position;
+  if (effect === 'spectrum' || effect === 'rain') position=(hue-8)/280;
+  else if (effect === 'bass-iris') position=(hue-181)/(36*Math.PI)+.5;
+  else if (effect === 'spectral-loom') position=(hue-150)/220;
+  else if (effect === 'drum-marquee') position=(hue-15)/240;
+  else if (effect === 'pitch-ribbon') position=(322-hue)/164;
+  else if (effect === 'split') position=hue/279;
+  else position=.5-.5*Math.cos(hue*Math.PI/180);
+  return sampleEffectPalette(palette, position);
 }
 export function validateAudio(input={},previous=DEFAULT_AUDIO) {
   if(!input || typeof input!=='object' || Array.isArray(input)) throw new Error('声音律动设置无效');
@@ -53,6 +65,10 @@ export function validateAudio(input={},previous=DEFAULT_AUDIO) {
     if(key==='source' && ['system','microphone'].includes(value)) next[key]=value;
     else if(key==='effect' && effectIds.has(value)) next[key]=value;
     else if(key==='colorMode' && ['single','colorful'].includes(value)) next[key]=value;
+    else if(key==='palette') {
+      if(value===null) delete next.palette;
+      else next.palette=validateEffectPalette(value);
+    }
     else if(key==='deviceId' && typeof value==='string' && value.length<=256) next[key]=value;
     else if(key==='color' && typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value)) next[key]=value.toLowerCase();
     else if(key==='sensitivity' && Number.isFinite(value) && value>=0.25 && value<=4) next[key]=value;
@@ -182,7 +198,7 @@ export class AudioLightRenderer {
         const center=4.65-centroid*3.6+Math.sin(x*.53-this.phase*2)*(.35+.5*mids);
         amount=ridge(y,center,.8+.4*bass)*Math.max(this.drive*.65,bass,mids,treble);
       }
-      const color=config.colorMode==='colorful'?colorfulColor(config.effect,key,this.phase):config.color;
+      const color=config.colorMode==='colorful'?colorfulColor(config.effect,key,this.phase,config.palette):config.color;
       frame[key.index]=scaleColor(color,amount<0.005?0:amount);
     }
     return frame;

@@ -1,5 +1,9 @@
-import { layout, blank, hsv } from "./layout.mjs";
+import { replayAirPaint } from './air-paint.mjs';
+import { layout, hsv } from "./layout.mjs";
 import { hexToHsv, hsvToHex, scaleColor } from "./color.mjs";
+import { DEFAULT_EFFECT_PALETTE, recolorEffectFrame, sampleEffectPalette } from "./effect-palette.mjs";
+
+import {artworkSourceColors} from "./effect-source-colors.mjs";
 
 export {scaleColor} from "./color.mjs";
 
@@ -29,17 +33,42 @@ function colorArtwork(colors, color) {
 }
 
 /** Apply saved artwork appearance to a still image, leaving source frames intact. */
-export function applyArtworkAppearance(colors, animation = {}) {
+export function applyArtworkAppearance(colors, animation = {}, keyboardLayout = layout, sourceColors = colors) {
   const brightness = animation.brightness === undefined ? 100 : animation.brightness;
   if (!Number.isFinite(brightness) || brightness < 0 || brightness > 100)
     throw new RangeError("作品亮度应在 0–100 之间");
-  const color = artworkColor(animation);
-  const shifted = color === undefined ? applyHueShift(colors, animation.hueShift) : colorArtwork(colors, color);
+  let shifted;
+  if (animation.colorMode) {
+    const families = animation.colorMode === "colorful"
+      ? artworkSourceColors(sourceColors, animation.effect === "frames" ? animation.frames : undefined)
+      : undefined;
+    shifted = recolorEffectFrame(colors, animation, keyboardLayout, families);
+  } else {
+    const color = artworkColor(animation);
+    shifted = color === undefined ? applyHueShift(colors, animation.hueShift) : colorArtwork(colors, color);
+  }
   // Avoid a HEX round-trip for legacy/100% output, preserving letter case too.
   return brightness === 100 ? shifted : shifted.map(color => scaleColor(color, brightness / 100));
 }
 
 export function renderAnimation(colors, animation, elapsed, keyboardLayout = layout) {
+  if (animation.colorMode) {
+    if (animation.effect === "wave") {
+      const output = Array(colors.length).fill("#000000");
+      const t = elapsed / 1000 * (animation.speed ?? 4);
+      for (const key of keyboardLayout) {
+        const cycle = key.x / 18 - t * 0.035 + key.y * 0.055;
+        const phase = cycle - Math.floor(cycle);
+        const amount = (1 - Math.cos(phase * 2 * Math.PI)) / 2;
+        output[key.index] = animation.colorMode === "single"
+          ? scaleColor(animation.color ?? "#ffffff", 0.12 + 0.88 * amount)
+          : sampleEffectPalette(animation.palette ?? DEFAULT_EFFECT_PALETTE, amount);
+      }
+      return applyArtworkAppearance(output, {brightness: animation.brightness}, keyboardLayout);
+    }
+    const rendered = renderUnshiftedAnimation(colors, animation, elapsed, keyboardLayout);
+    return applyArtworkAppearance(rendered, animation, keyboardLayout, colors);
+  }
   const color = artworkColor(animation);
   if (color === undefined) {
     const output = renderUnshiftedAnimation(colors, animation, elapsed, keyboardLayout);
@@ -50,6 +79,17 @@ export function renderAnimation(colors, animation, elapsed, keyboardLayout = lay
   const source = colorArtwork(colors, color);
   const output = renderUnshiftedAnimation(source, animation, elapsed, keyboardLayout, color);
   return applyArtworkAppearance(output, {...animation, colorOverride: undefined, hueShift: 0});
+}
+
+function blendColors(left, right, amount) {
+  if (left === right) return left;
+  const a = parseInt(left.slice(1),16), b = parseInt(right.slice(1),16);
+  let rgb = 0;
+  for (const shift of [16,8,0]) {
+    const from = (a >> shift) & 255, to = (b >> shift) & 255;
+    rgb |= Math.round(from + (to - from) * amount) << shift;
+  }
+  return '#' + rgb.toString(16).padStart(6,'0');
 }
 
 function renderUnshiftedAnimation(colors, animation, elapsed, keyboardLayout = layout, color) {
@@ -67,8 +107,26 @@ function renderUnshiftedAnimation(colors, animation, elapsed, keyboardLayout = l
     let at = animation.loop
       ? position % duration
       : Math.min(position, duration);
-    for (const f of frames) {
-      if (at < f.duration) return color === undefined ? [...f.colors] : colorArtwork(f.colors, color);
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      if (at < f.duration) {
+        if (f.airPaintRange && animation.airPaint) {
+          const [start, span] = f.airPaintRange;
+          return replayAirPaint(keyboardLayout, colors.length, animation.airPaint, start + at / f.duration * span, color);
+        }
+        if (animation.frameBlend && i + 1 < frames.length && at > 0) {
+          // Very long holds (especially a pen lift) must stay dark until near the next drawing.
+          const span = f.duration > 320 && f.colors.every(c => c === "#000000") ? 80 : f.duration;
+          const mix = Math.max(0, 1 - (f.duration - at) / span);
+          if (mix > 0) {
+            const next = frames[i + 1].colors;
+            const source = color === undefined ? f.colors : colorArtwork(f.colors,color);
+            const target = color === undefined ? next : colorArtwork(next,color);
+            return source.map((value, key) => blendColors(value, target[key], mix));
+          }
+        }
+        return color === undefined ? [...f.colors] : colorArtwork(f.colors,color);
+      }
       at -= f.duration;
     }
     return color === undefined ? [...frames.at(-1).colors] : colorArtwork(frames.at(-1).colors, color);
@@ -78,7 +136,7 @@ function renderUnshiftedAnimation(colors, animation, elapsed, keyboardLayout = l
     return colors.map((c) => scaleColor(c, power));
   }
   if (effect === "wave") {
-    const output = blank();
+    const output = Array(colors.length).fill("#000000");
     for (const k of keyboardLayout) {
       const phase = (((k.x / 18 - t * speed * 0.035 + k.y * 0.055) % 1) + 1) % 1;
       if (color === undefined) output[k.index] = hsv(phase);
@@ -88,7 +146,7 @@ function renderUnshiftedAnimation(colors, animation, elapsed, keyboardLayout = l
     return output;
   }
   if (effect === "move") {
-    const output = blank(),
+    const output = Array(colors.length).fill("#000000"),
       vertical = ["up", "down"].includes(animation.direction),
       extent = vertical ? 6 : 17;
     const step = Math.floor(t * speed),

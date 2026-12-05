@@ -1,7 +1,9 @@
+import {KeycapPreferences} from './keycap-preferences.mjs';
 import {AGENT_COHORT_COLORS,agentLightZone,enabledAgentBindings} from '../shared/agent-cohort.mjs';
 import {AmbientLighting,DEFAULT_AMBIENT_LIGHTING,validateAmbientLighting} from '../shared/ambient-lighting.mjs';
+import {sideIdleFrame} from './agent-side-idle.mjs';
 import {MusicRoutes} from './music-routes.mjs';
-import {getKeyboardProfile,getCanvasCount} from '../shared/keyboard-models.mjs';
+import {getKeyboardProfile,getCanvasCount,isAir75V3} from '../shared/keyboard-models.mjs';
 import {CodexAccessibilityBridge} from './codex-accessibility-bridge.mjs';
 import {createNativeKeyVerifier} from './native-key-auth.mjs';
 import {takeNativeHoldEnvironment} from './native-hold-env.mjs';
@@ -36,7 +38,7 @@ import { validateGameType } from "../shared/games.mjs";
 import { GameSession } from "./games.mjs";
 import {DeckKeyLights} from "./deck-key-lights.mjs";
 import { TriggerEffect } from "./trigger.mjs";
-import { TRIGGER_KEYS, isTypingTrigger, resolveTypingKeyCode, typingKeysForTrigger, validateTrigger } from "../shared/trigger.mjs";
+import { TRIGGER_KEYS, isTypingTrigger, resolveTypingKeyCode, typingEffectHasLight, typingKeysForTrigger, validateTrigger } from "../shared/trigger.mjs";
 import {
   renderAnimation,
   animationDuration,
@@ -51,6 +53,12 @@ const musicRoutes=new MusicRoutes(dataDir,path.resolve(dataDir)===path.join(os.h
 const port = Number(process.env.AIR_STUDIO_PORT || process.env.AIR_STUDIO_PREFERRED_PORT || 0),
   token = process.env.AIR_STUDIO_TOKEN ?? randomBytes(32).toString("hex");
 const store = await new Store(dataDir).load();
+const keycapPreferences = await new KeycapPreferences(dataDir).load();
+let airPaintLease = null;
+let airPaintInterruptedAt = 0;
+let lastSceneInput = null;
+let sideIdle = null; // Masked firmware colors, scoped to one USB connection and lighting profile.
+const airPaintTimeoutMs = 1800;
 const hostLanguage = process.env.AIR_STUDIO_SYSTEM_LANGUAGE;
 const systemInterfaceLanguage = ["en", "zh-CN"].includes(hostLanguage) ? hostLanguage :
   (new Intl.DateTimeFormat().resolvedOptions().locale.startsWith("zh") ? "zh-CN" : "en");
@@ -80,6 +88,9 @@ const connectionRecovery = new ConnectionRecovery();
 const connectionWake = new AirConnectionWake();
 const deckLights = new DeckKeyLights();
 hardware.on('disconnected', () => {
+  airPaintLease = null;
+  lastSceneInput = null;
+  sideIdle = null;
   deckLights.clear();
   connectionWake.absent();
   resetAggregateObservation();
@@ -87,6 +98,9 @@ hardware.on('disconnected', () => {
   connectionRecovery.disconnected();
 });
 hardware.on('disconnect', () => {
+  airPaintLease = null;
+  lastSceneInput = null;
+  sideIdle = null;
   deckLights.clear();
   resetAggregateObservation();
   cancelConnectionWake('helperLost');
@@ -175,7 +189,7 @@ const resolveCodexSlots = (snap = codex.snapshot()) => taskSlots.resolve(snap.ta
 // While USB displays task lights, the UI and physical keys use the same
 // acknowledged frame. A poll must not move a task before its RGB reaches USB.
 const codexOwnsLights = () => agentOwnsLights('codex');
-const slots = () => codexOwnsLights() && publishedCodexSlots !== null ? publishedCodexSlots : resolveCodexSlots();
+const slots = (snap) => codexOwnsLights() && publishedCodexSlots !== null ? publishedCodexSlots : resolveCodexSlots(snap);
 const capturedKeyContext = Symbol('capturedKeyContext');
 const taskOpenContext = Symbol('taskOpenContext');
 const capturedKeyGestures = new Map();
@@ -282,7 +296,14 @@ const agentSource = () => (store.data.settings.agentSource === "claude" ? "claud
 const agentEnabled = () => store.data.settings.sidebarFeatures.includes("codex") &&
   (agentSource() === "claude" ? store.data.settings.claudeEnabled === true : store.data.settings.codexEnabled === true);
 const sideSelected = (source=agentSource()) => agentLightZone(store.data.settings,source,hardware.state.modelId)==='side';
-const activeAgentBindings = () => enabledAgentBindings(store.data.settings,agentSource(),agentBindings(),hardware.state.modelId);
+function activeAgentBindings() {
+  const source = agentSource();
+  const bindings = enabledAgentBindings(store.data.settings,source,agentBindings(),hardware.state.modelId);
+  // The lighting observer and a Codex task key can respond to the same press.
+  // Commands stay paused during a trigger. Side mode already releases task keys.
+  return hardware.state.connected && playback.mode === 'trigger' && source === 'codex'
+    ? bindings.filter(binding => binding.index < 6) : bindings;
+}
 let aggregateConnection = null, aggregateStartedAt = Infinity;
 function startupRecoveryBlocked() {
   const key=recoveryScopeKey({session:hardware.state.connectionSessionId,epoch:hardware.transportEpoch,profile:hardware.state.lightingProfile??0});
@@ -299,7 +320,7 @@ function startupRecoveryBlocked() {
   return true;
 }
 const currentAggregateConnection = () => hardware.state.connected && !explicitDisconnect && !driverHandoff && !applicationUpdating && !stopping &&
-  hardware.state.modelId==='air75-v3' && !startupRecoveryBlocked() && !hardware.state.lightingRecoveryPending && !hardware.state.sideRecoveryPending && !hardware.state.readOnly && hardware.state.capabilities?.sideWholeZone===true && agentEnabled() && sideSelected()
+  isAir75V3(hardware.state.modelId) && !startupRecoveryBlocked() && !hardware.state.lightingRecoveryPending && !hardware.state.sideRecoveryPending && !hardware.state.readOnly && hardware.state.capabilities?.sideWholeZone===true && agentEnabled() && sideSelected()
   ? JSON.stringify([agentSource(),hardware.state.connectionSessionId,hardware.transportEpoch,hardware.state.lightingProfile??0]) : null;
 function syncAggregateObservation() {
   const connection=currentAggregateConnection();
@@ -323,21 +344,19 @@ function sidePauseReason(source=agentSource()) {
   if(!agentEnabled()||!sideSelected(source))return 'off';
   if(stopping||driverHandoff||applicationUpdating)return 'handoff';
   if(explicitDisconnect||!hardware.state.connected)return 'disconnected';
-  if(hardware.state.modelId!=='air75-v3'||hardware.state.readOnly||hardware.state.capabilities?.sideWholeZone!==true)return 'unsupported';
+  if(!isAir75V3(hardware.state.modelId)||hardware.state.readOnly||hardware.state.capabilities?.sideWholeZone!==true)return 'unsupported';
   if(connectionWake.active || wakeReleasePending || wakeHandoffInProgress)return 'connectionWake';
   if(startupRecoveryBlocked())return 'recovery';
-  if(['game','trigger','audio'].includes(playback.mode))return playback.mode;
   if(integrationsSuspended)return 'paused';
   return null;
 }
-function sideSnapshot(source) {
-  const aggregate=(source==='claude'?claude:codex).snapshot().aggregate??{status:'unknown',complete:false,fresh:false,count:0};
+function sideSnapshot(source, aggregate = {status:'unknown',complete:false,fresh:false,count:0}) {
   const pausedReason=sidePauseReason(source), receipt=agentSideReceipt;
   const ownsOutput=pausedReason===null && currentAggregate(aggregate) && Boolean(receipt?.signature) && (!['completed','idle'].includes(aggregate.status)||aggregate.complete) && receipt?.source===source && receipt.session===hardware.state.connectionSessionId
     && receipt.epoch===hardware.transportEpoch && receipt.profile===(hardware.state.lightingProfile??0) && receipt.color===AGENT_COHORT_COLORS[aggregate.status]
     && receipt.brightness===Math.round(store.data.settings[`${source}Brightness`]??100) && aggregate.fresh;
   return {aggregate,ownsOutput,pausedReason:pausedReason??(ownsOutput?null:aggregate.status==='idle'?'idle':'waitingOutput'),
-    color:ownsOutput?receipt.color:null,transport:'usb',bleReady:false};
+    color:ownsOutput?receipt.color:null,idleKeysSampled:playback.mode==='idle' && sideIdle?.sampled===true && sideIdle.scope===currentAggregateConnection(),transport:'usb',bleReady:false};
 }
 async function releaseAgentSide() {
   const receipt=agentSideReceipt;
@@ -345,6 +364,57 @@ async function releaseAgentSide() {
   if(hardware.state.connected&&receipt.session===hardware.state.connectionSessionId&&receipt.epoch===hardware.transportEpoch&&receipt.profile===(hardware.state.lightingProfile??0))
     await updateSide({restore:true});
   agentSideReceipt=null;
+}
+// A firmware effect and the custom palette share the main LED bank. Keep a
+// sample of the original visible frame only while this connection is idle.
+// Starting a work transfers the existing recoverable lease to its player.
+async function syncSideIdleKeys() {
+  if (!agentEnabled() || !sideSelected()) {
+    if (!sideIdle?.frame) sideIdle = null;
+    return;
+  }
+  if (playback.mode !== 'idle' || airPaintLease || sidePauseReason() !== null ||
+      hardware.state.capabilities?.perKey !== true || !hardware.state.protocolReady) return;
+  const scope = currentAggregateConnection();
+  if (!scope || hardware.state.armed || (sideIdle?.scope === scope && performance.now() < sideIdle.checkAfter)) return;
+  const native = hardware.state.state;
+  const still = native?.[0] === 21 || native?.[0] === 0 || native?.[1] === 0;
+  let captured, frame;
+  try {
+    captured = await hardware.request('readColors');
+    frame = sideIdleFrame(captured,layout,hardware.state.keyLedCount, !still);
+  } catch {
+    // A failed optional main read must not suppress the independent status LEDs.
+    sideIdle = {scope,frame:null,sampled:false,checkAfter:performance.now()+3000};
+    return;
+  }
+  if (!frame) {
+    // An already dark F row in a static palette needs no main lighting lease.
+    previewColors = captured.colors.slice(0,hardware.state.keyLedCount);
+    sideIdle = {scope,frame:null,sampled:true,checkAfter:still ? Infinity : performance.now()+1000};
+    return;
+  }
+  const profile = hardware.state.lightingProfile ?? 0;
+  const session = hardware.state.connectionSessionId, epoch = hardware.transportEpoch;
+  await hardware.status();
+  if (scope !== currentAggregateConnection() || hardware.state.armed) return;
+  try {
+    await hardware.arm();
+    await hardware.status();
+    if (scope !== currentAggregateConnection() || !hardware.state.armed) throw new Error('键盘连接已改变。');
+    invalidateLightingCache();
+    await commitMainFrame(frame,100,null,null,null,false,true);
+    sideIdle = {scope,frame,sampled:true,session,epoch,profile,checkAfter:Infinity};
+  } catch (error) {
+    sideIdle = null;
+    if (hardware.state.connected && session === hardware.state.connectionSessionId && epoch === hardware.transportEpoch &&
+        profile === (hardware.state.lightingProfile ?? 0) && (hardware.state.armed || hardware.state.recoveryPending || hardware.state.needsRestore)) {
+      queueDisabledAgentOutput({whole:true});
+      await hardware.restore({expectedProfile:profile});
+      invalidateLightingCache();
+    }
+    throw error;
+  }
 }
 async function syncAgentSide() {
   // A new task may already be visible when the last startup frame finishes.
@@ -362,13 +432,18 @@ async function syncAgentSide() {
     else await hardware.restore({expectedProfile:hardware.state.lightingProfile??0});
     await hardware.status();resetAggregateObservation();
   }
+  await syncSideIdleKeys();
   // Retire the prior quota owner even when no task color is available yet.
   if(agentEnabled() && sideSelected() && lastQuotaColor!==null && hardware.state.connected) {
     await updateSide({restore:true});lastQuotaColor=null;quotaChanged=-Infinity;
   }
   const source=agentSource(), aggregate=(source==='claude'?claude:codex).snapshot().aggregate;
   const color=currentAggregate(aggregate)&&aggregate?.fresh&&(!['completed','idle'].includes(aggregate.status)||aggregate.complete)?AGENT_COHORT_COLORS[aggregate.status]:null;
-  if(sidePauseReason()!==null||!color){await releaseAgentSide();return;}
+  if(sidePauseReason()!==null||!color){
+    await releaseAgentSide();
+    if (sidePauseReason()===null && gameSideMuted) await restoreGameSide();
+    return;
+  }
   const brightness=Math.round(store.data.settings[`${source}Brightness`]??100);
   const signature=JSON.stringify([source,hardware.state.connectionSessionId,hardware.transportEpoch,hardware.state.lightingProfile??0,color,brightness]);
   if(agentSideReceipt?.signature===signature)return;
@@ -385,9 +460,7 @@ function agentLightingPauseReason(source = agentSource()) {
   if (explicitDisconnect || !hardware.state.connected) return 'disconnected';
   if (hardware.state.readOnly === true || hardware.state.capabilities?.perKey === false) return 'unsupported';
   if (keyCapture.active) return 'recording';
-  if (['game', 'trigger'].includes(playback.mode)) return playback.mode;
-  if (playback.editorId && ['static','animation','paused'].includes(playback.mode)) return 'editing';
-  if (integrationsSuspended || !hardware.state.armed || !['agent', 'static', 'animation', 'paused', 'audio'].includes(playback.mode)) return 'waitingOutput';
+  if (integrationsSuspended || !hardware.state.armed || !['agent', 'static', 'animation', 'paused', 'audio', 'trigger', 'game'].includes(playback.mode)) return 'waitingOutput';
   return null;
 }
 const agentLightingSource = () => agentLightingPauseReason() === null ? agentSource() : null;
@@ -398,16 +471,16 @@ function agentOwnsLights(source) {
     receipt.connectionSessionId === hardware.state.connectionSessionId && receipt.transportEpoch === hardware.transportEpoch &&
     receipt.bindingEpoch === keyBindingEpoch && receipt.mode === (store.data.settings[`${source}LightMode`] === 'whole' ? 'whole' : 'keys');
 }
-function agentLightingSnapshot(source, lights, wholeTask) {
+function agentLightingSnapshot(source, lights, wholeTask, aggregate) {
   const ownsOutput = agentOwnsLights(source), receipt = ownsOutput ? {...agentOutputReceipt} : null;
   return {...lights.snapshot(), sleeping:ownsOutput ? false : lightPower.sleeping, backgroundSleeping:lightPower.sleeping,
     ownsOutput, outputOwner:receipt, pausedReason:agentLightingPauseReason(source) ?? (ownsOutput ? null : 'waitingOutput'),
-    mode:store.data.settings[`${source}LightMode`], zone:agentLightZone(store.data.settings,source,hardware.state.modelId), side:sideSnapshot(source),wholeTaskId:wholeTask?.id ?? null};
+    mode:store.data.settings[`${source}LightMode`], zone:agentLightZone(store.data.settings,source,hardware.state.modelId), side:sideSnapshot(source, aggregate ?? undefined),wholeTaskId:wholeTask?.id ?? null};
 }
 const agentBindings = () =>
   agentSource() === "claude" ? claudeBindings(store.data.settings) : codexBindings(store.data.settings);
 const claudeTasks = () => claude.snapshot().tasks ?? [];
-const claudeSlots = () => agentOwnsLights('claude') && publishedClaudeSlots !== null ? publishedClaudeSlots : resolveClaudeSlots(claudeTasks(), store.data.settings);
+const claudeSlots = (tasks) => agentOwnsLights('claude') && publishedClaudeSlots !== null ? publishedClaudeSlots : resolveClaudeSlots(tasks ?? claudeTasks(), store.data.settings);
 const claudeSelected = () => claudeTasks().find((task) => task.id === claudeLights.selectedId) ?? null;
 let codexKeyHost = null, codexKeyEvent = null, codexKeyEventId = 0;
 let nativeHostPermissions = null, driverHandoff = false, applicationUpdating = false, reconnectPlayback = null;
@@ -448,22 +521,29 @@ const keyCapture = new KeyCapture();
 let keyRecoveryInProgress = false;
 const functionKeys = Array.from({length:12},(_,i)=>`F${i+1}`);
 const bluetoothOnly = () => !hardware.state.connected && bluetoothInput.value.connected;
-const codexPlaying = () => hardware.state.connected && ['game','trigger'].includes(playback.mode);
-function codexKeysState() {
+function nativeKeyConfig() {
   const bindings=activeAgentBindings();
-  const bindingScope=sideSelected()?(store.data.settings[`${agentSource()}CommandKeysEnabled`]!==false?'commands':'none')
-    :(store.data.settings[`${agentSource()}CommandKeysEnabled`]!==false?'all':'tasks');
-  const config={source:agentSource(),bindings,bindingScope,capturing:keyCapture.active,enabled:bindings.length>0&&agentEnabled() && !driverHandoff && !keyCapture.active && !codexPlaying()
+  const source = agentSource();
+  const bindingScope = !bindings.length ? 'none' : bindings.length === 12 ? 'all' : bindings[0].index < 6 ? 'tasks' : 'commands';
+  const paused = hardware.state.connected && (playback.mode === 'game' || (playback.mode === 'trigger' && source === 'claude'));
+  const config={source,bindings,bindingScope,capturing:keyCapture.active,enabled:bindings.length>0&&agentEnabled() && !driverHandoff && !keyCapture.active && !paused
     && (!store.data.settings.codexKeyAdaptation || (hardware.state.connected && !explicitDisconnect) || bluetoothOnly())};
   const signature=JSON.stringify(config);
   if(signature!==codexKeySignature){codexKeySignature=signature;codexKeyRevision++;}
-  return {...config,bindingEpoch:keyBindingEpoch,physicalCodes:agentSource()==='codex'?codexBindings(store.data.settings).filter((_,index)=>index>=6&&describeAction(store.data.settings.codexCommandIds[index-6])?.requiresPhysicalPress).map(key=>key.code):[],dictationCodes:codexBindings(store.data.settings).filter((_,index)=>index>=6&&store.data.settings.codexCommandIds[index-6]==='dictation').map(key=>key.code),commandBridge:codexCommandBridge.snapshot(),revision:codexKeyRevision,setupRevision:codexSetupRevision,
+  const commands = codexBindings(store.data.settings);
+  return {...config,bindingEpoch:keyBindingEpoch,revision:codexKeyRevision,setupRevision:codexSetupRevision,
+    physicalCodes:agentSource()==='codex'?commands.filter((_,index)=>index>=6&&describeAction(store.data.settings.codexCommandIds[index-6])?.requiresPhysicalPress).map(key=>key.code):[],
+    dictationCodes:commands.filter((_,index)=>index>=6&&store.data.settings.codexCommandIds[index-6]==='dictation').map(key=>key.code)};
+}
+function codexKeysState() {
+  return {...nativeKeyConfig(), commandBridge:codexCommandBridge.snapshot(),
     host:codexKeyHost && Date.now()-codexKeyHost.updatedAt<15000 ? codexKeyHost : null, lastEvent:codexKeyEvent,
     held:codexGestures.held,dictation:codexGestures.dictation,gestureTrace:[...keyGestureTrace],taskOpenTrace:[...taskOpenTrace]};
 }
-function syncKeyAdaptation(force=false) {
-  if(keyRecoveryInProgress) return Promise.resolve(keyAdaptation.snapshot());
-  return keyAdaptation.sync({enabled:!driverHandoff && (bluetoothOnly() || hardware.state.capabilities?.functionKeyAdaptation !== false) && (keyCapture.active || store.data.settings.codexKeyAdaptation || store.data.settings.codexKeycapFallback),
+async function syncKeyAdaptation(force=false) {
+  if(keyRecoveryInProgress) return keyAdaptation.snapshot();
+  const previousBoardKeys = keyAdaptation.snapshot().boardAdapted ?? [];
+  const adaptation = await keyAdaptation.sync({enabled:!driverHandoff && (bluetoothOnly() || hardware.state.capabilities?.functionKeyAdaptation !== false) && (keyCapture.active || store.data.settings.codexKeyAdaptation || store.data.settings.codexKeycapFallback),
     keycapFallback:store.data.settings.codexKeycapFallback,
     active:keyCapture.active || (codexKeysState().enabled && codexKeysState().host?.suspended!==true),
     connected:hardware.state.connected && !explicitDisconnect,
@@ -471,6 +551,12 @@ function syncKeyAdaptation(force=false) {
     bluetoothIdentity:bluetoothInput.signature,
     hostPermissions:nativeHostPermissions,
     bindings:keyCapture.active ? functionKeys : activeAgentBindings().map(key=>key.code)},force);
+  if (triggerMonitor === 'global' && trigger.armed && previousBoardKeys.join(',') !== (adaptation.boardAdapted ?? []).join(',')) {
+    // The Air75 F4 can now emit standard F4 or its factory Spotlight chord.
+    // Refresh the observer's hardware map without restarting the artwork.
+    await startTriggerMonitor(trigger.config);
+  }
+  return adaptation;
 }
 async function refreshBluetooth(force=false) {
   const previous=bluetoothInput.signature;
@@ -508,18 +594,58 @@ async function identifiedKeyboard() {
   publishedCodexSlots = null; lastQuotaColor = null;
   invalidateLightingCache();
 }
-function state() {
+// AppKit polls even with the window closed. Its controls need metadata;
+// the frame data for a Control Deck work is resolved only when it is played.
+function hostState() {
+  const {settings} = store.data;
+  const deck = settings.sidebarFeatures.includes('control-deck');
+  const {connected, armed, readOnly, capabilities, connectionSessionId, lightingProfile, modelId, model} = hardware.state;
+  const tasks = deck ? codex.snapshot() : null;
+  return {
+    settings: {
+      language: interfaceSettings(settings).language,
+      sidebarFeatures: settings.sidebarFeatures,
+      brightness: settings.brightness,
+      ambientLighting: {enabled: ambientSettings().enabled},
+    },
+    device: {connected, armed, readOnly, capabilities, connectionSessionId, lightingProfile, modelId, model},
+    native: nativePermissions(),
+    audio: {capture: audio.snapshot(settings.audio).capture},
+    playback: {mode: playback.mode},
+    codex: {
+      keys: nativeKeyConfig(), adaptation: {status: keyAdaptation.snapshot().status},
+      taskSource: tasks?.taskSource,
+      tasks: tasks?.tasks?.map(({id, status}) => ({id, status})),
+    },
+    scenes: deck && modelId === getLayoutModel()
+      ? store.scenesForModel(modelId).filter(scene => !scene.trigger).map(({id, name}) => ({id, name}))
+      : [],
+  };
+}
+function syncKeycapLayout() {
+  const device = hardware.state;
+  const keycaps = keycapPreferences.describe(device);
+  if (keycaps && device.modelId === getLayoutModel())
+    setLayoutModel(device.modelId, keycaps.region, device.lightingProfile);
+  return keycaps;
+}
+function state(knownScenesRevision) {
+  const keycaps = syncKeycapLayout();
+  const works = store.sceneViewForModel(getLayoutModel());
   const codexState=codex.snapshot();
   const wholeTask=resolveWholeTask(codexState.tasks ?? [],store.data.settings,codexLights.selectedId);
   const claudeState=claude.snapshot();
   const claudeWhole=resolveClaudeWholeTask(claudeState.tasks ?? [],store.data.settings,claudeLights.selectedId);
+  const codexLighting = agentLightingSnapshot('codex', codexLights, wholeTask, codexState.aggregate);
+  const claudeLighting = agentLightingSnapshot('claude', claudeLights, claudeWhole, claudeState.aggregate);
   return {
     layout,
     device: {
       ...hardware.state,
+      keycaps,
       outputColorProfile: hardware.outputColorProfileStatus(),
       layoutModelId: getLayoutModel(),
-      sideColor: sideSnapshot(agentSource()).color ?? (agentEnabled()&&sideSelected()?null:lastQuotaColor),
+      sideColor: (agentSource() === 'claude' ? claudeLighting : codexLighting).side.color ?? (agentEnabled()&&sideSelected()?null:lastQuotaColor),
       storagePath: dataDir,
       storageWarning: store.warning,
       unmappedIndices: getKeyboardProfile(getLayoutModel()).unmappedIndices,
@@ -538,12 +664,13 @@ function state() {
     lightPower: {...lightPower.snapshot(store.data.settings), systemIdleAvailable},
     colors,
     previewColors,
-    scenes: store.scenesForModel(getLayoutModel()),
+    scenesRevision: works.revision,
+    scenes: knownScenesRevision === works.revision ? undefined : works.scenes,
     settings: interfaceSettings(store.data.settings),
-    claude: { ...claudeState, slots: claudeSlots(),
-      lighting: agentLightingSnapshot('claude', claudeLights, claudeWhole),
+    claude: { ...claudeState, slots: claudeSlots(claudeState.tasks ?? []),
+      lighting: claudeLighting,
       taskAction: store.data.settings.claudeTaskAction ?? "focusApp", active: agentSource()==="claude" },
-    codex: { ...codexState, active: agentSource()==="codex", slots: slots(), lighting: agentLightingSnapshot('codex', codexLights, wholeTask), keys:codexKeysState(), adaptation:keyAdaptation.snapshot() },
+    codex: { ...codexState, active: agentSource()==="codex", slots: slots(codexState), lighting: codexLighting, keys:codexKeysState(), adaptation:keyAdaptation.snapshot() },
     game: { ...game.snapshot(), recordWarning: recordWarnings.get(game.type) ?? null },
     trigger: { ...trigger.snapshot(), monitor: triggerMonitor, warning: triggerWarning },
     firmware: firmware.snapshot(hardware.state),
@@ -557,18 +684,94 @@ function deckLightScope() {
       !['static','animation','paused'].includes(playback.mode)) return null;
   return JSON.stringify([device.connectionSessionId,hardware.transportEpoch,device.lightingProfile??0,getLayoutModel()]);
 }
+// Air Painting temporarily owns only the per-key output. The original player, its
+// clock, trigger monitor and audio capture keep running and supplying the return frame.
+function airPaintScope() {
+  const d = hardware.state;
+  if (!d.connected || d.transport !== 'USB' || d.readOnly || d.capabilities?.perKey === false ||
+      d.protocolReady === false || explicitDisconnect || driverHandoff || applicationUpdating ||
+      stopping || firmware.snapshot(d).compatible === false || !store.data.settings.sidebarFeatures.includes('studio')) return null;
+  return JSON.stringify([d.connectionSessionId, hardware.transportEpoch, d.lightingProfile ?? 0, getLayoutModel()]);
+}
+async function endAirPaint() {
+  const lease = airPaintLease;
+  airPaintLease = null;
+  if (!lease || lease.scope !== airPaintScope() || !hardware.state.armed) return;
+  lastFrame = "";
+  if (playback.mode === 'idle' && sideIdle?.frame && sideIdle.scope === currentAggregateConnection()) {
+    await commitMainFrame(sideIdle.frame,100,null,null,null,false,true);
+  } else if (lease.returnToFirmware) {
+    await hardware.restore({expectedProfile: lease.profile});
+    invalidateLightingCache();
+    colors = lease.previousColors;
+    previewColors = lease.previousPreview;
+  } else {
+    await output(lease.underlay);
+  }
+}
+async function airPaintLive(req) {
+  const {action, id, connectionSessionId, modelId} = req;
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(id)) throw new Error('无效的光绘会话。');
+  if (airPaintLease && (airPaintLease.scope !== airPaintScope() || performance.now() >= airPaintLease.expires))
+    await endAirPaint();
+  if (action === 'end') {
+    if (airPaintLease?.id === id && airPaintLease.session === connectionSessionId) await endAirPaint();
+    return {active:false};
+  }
+  if (!airPaintScope() || connectionSessionId !== hardware.state.connectionSessionId || modelId !== getLayoutModel())
+    return {active:false};
+  if (action === 'begin') {
+    if (!Number.isSafeInteger(req.requestedAt) || req.requestedAt <= airPaintInterruptedAt ||
+        Math.abs(Date.now() - req.requestedAt) > airPaintTimeoutMs) return {active:false};
+    if (airPaintLease) return {active:airPaintLease.id === id};
+    cancelConnectionWake('userAction');
+    await releaseCancelledWake();
+    const scope = airPaintScope();
+    if (!scope || connectionSessionId !== hardware.state.connectionSessionId || modelId !== getLayoutModel()) return {active:false};
+    const lease = {id, scope, session:connectionSessionId, profile:hardware.state.lightingProfile ?? 0,
+      returnToFirmware:!hardware.state.armed, underlay:[...(lastSceneInput ?? artworkFrameAt())],
+      previousColors:colors, previousPreview:previewColors, opened:req.requestedAt, expires:performance.now()+airPaintTimeoutMs};
+    // arm() handles board recovery. Do not restart the underlying player's timers or capture.
+    if (lease.returnToFirmware) { await hardware.arm(); invalidateLightingCache(); }
+    if (scope !== airPaintScope()) return {active:false};
+    airPaintLease = lease;
+    lastFrame = "";
+    try {await commitAirPaint(blank());}
+    catch(error) {await endAirPaint();throw error;}
+  } else {
+    if (!airPaintLease || airPaintLease.id !== id) return {active:false};
+    if (action !== 'frame') throw new Error('无效的光绘操作。');
+    if (req.colors !== undefined) await commitAirPaint(validateColors(req.colors));
+  }
+  if (airPaintLease?.id !== id || airPaintLease.scope !== airPaintScope()) return {active:false};
+  airPaintLease.expires = performance.now()+airPaintTimeoutMs;
+  return {active:true};
+}
+function commitAirPaint(frame) {
+  airPaintLease.frame = frame;
+  return commitLightingLayers(frame,false);
+}
 async function output(input) {
+  lastSceneInput = input;
+  if (airPaintLease && airPaintLease.scope === airPaintScope()) {
+    airPaintLease.underlay = [...input];
+    if (airPaintLease.frame && agentLightingSource()) await commitLightingLayers(airPaintLease.frame,false);
+    return;
+  }
   const wakeFrame = connectionWake.frame(hardware.state, hardware.transportEpoch);
   // Settings may redraw a static/paused work immediately after cancelling the
   // wake. Return its side zone before that redraw consumes the release ticket.
   if (!wakeFrame && wakeReleasePending) await handoffConnectionWakeSide();
   let out = wakeFrame ?? [...input];
-  let nextCodexSlots = null, nextClaudeSlots = null;
   // Timers apply to the ordinary artwork/background. An enabled AI overlay is
   // rendered afterwards and remains visible until the mode is turned off.
   if (!wakeFrame && (lightPower.sleeping || playback.mode === 'agent')) out = blank();
+  if (deckLights.needsFrame()) out=deckLights.render(out,layout,wakeFrame ? null : deckLightScope());
+  return commitLightingLayers(out,Boolean(wakeFrame));
+}
+async function commitLightingLayers(out,wakeFrame) {
+  let nextCodexSlots = null, nextClaudeSlots = null;
   const source = wakeFrame ? null : agentLightingSource();
-  if (deckLights.needsFrame()) out=deckLights.render(out,layout,!wakeFrame && !source ? deckLightScope():null);
   if (source) {
     if (store.data.settings[`${source}LightMode`] === 'whole') await muteGameSide();
     if (source === "claude") {
@@ -584,8 +787,11 @@ async function output(input) {
   }
   // A transient full-white welcome does not rewrite the user's saved dimmer.
   const brightness = wakeFrame ? 100 : ambientLighting.brightness(store.data.settings.brightness,ambientSettings(),hardware.state);
+  return commitMainFrame(out, brightness, source, nextCodexSlots, nextClaudeSlots, Boolean(wakeFrame));
+}
+async function commitMainFrame(out, brightness, source, nextCodexSlots, nextClaudeSlots, wakeFrame, sampledPalette = false) {
   const logicalColors = out.map(c => scaleColor(c, brightness / 100));
-  const wireColors = hardware.outputColors(out, {brightness});
+  const wireColors = hardware.outputColors(out, {brightness, sampledPalette});
   const signature = wireColors.join("");
   if (signature === lastFrame) {
     // Distinct preview colours may quantize to the same device bytes.
@@ -596,7 +802,7 @@ async function output(input) {
     if (!wakeFrame) wakeReleasePending = null;
     return;
   }
-  const painted=await hardware.paint(out, {brightness});
+  const painted=await hardware.paint(out, {brightness, sampledPalette});
   const reusedDeviceFrame=painted?.reusedCommittedFrame === true || painted?.skipped === true;
   colors = logicalColors;
   previewColors = brightness === 0 ? blank() : [...out];
@@ -662,9 +868,8 @@ async function beginConnectionWake(context) {
     // arm() preserves/validates the original keyboard settings and recovery.
     // Avoid activate(): this introduction must not change ordinary timers.
     await hardware.arm({connectionWake:true});
-    // The native wake transaction has already silenced both side zones.
-    // Keep that ownership until the next ordinary mode restores or keeps it.
-    gameSideMuted = true;
+    // Only keyboards with side control acquire that zone during the wake animation.
+    gameSideMuted = hardware.state.modelId !== 'air75-v3-iso';
     if (!connectionWake.matches(ticket, hardware.state, hardware.transportEpoch))
       throw Object.assign(new Error('键盘连接已改变，启动灯效已停止。'), {code:'SESSION_CHANGED'});
     // Finish the initial verified blackout before starting the animation clock;
@@ -742,6 +947,11 @@ async function withWakeHandoffRecovery(ticket, action) {
   }
   finally {wakeHandoffInProgress=prior;}
 }
+// Preview submissions already contain final pixels and use defaultAnimation.
+// A direct static play still owns its source pixels and saved appearance.
+function artworkFrameAt(elapsed = playback.elapsed ?? 0) {
+  return renderAnimation(baseColors, animation, elapsed);
+}
 async function releaseCancelledWake() {
   const ticket = wakeReleasePending;
   wakeReleasePending = null;
@@ -752,7 +962,7 @@ async function releaseCancelledWake() {
     await settleConnectedOutput(ticket.context);
     await handoffConnectionWakeSide();
     if (['static','paused'].includes(playback.mode) && hardware.state.armed)
-      await output(playback.mode === 'paused' ? renderAnimation(baseColors, animation, playback.elapsed ?? 0) : baseColors);
+      await output(artworkFrameAt());
     else if (!hasOrdinaryLighting() && hardware.state.armed) {
       await hardware.restore();
       invalidateLightingCache();
@@ -784,7 +994,7 @@ async function tickConnectionWake() {
       await settleConnectedOutput(context);
       await handoffConnectionWakeSide();
       if (['static','paused'].includes(playback.mode) && hardware.state.armed)
-        await output(playback.mode === 'paused' ? renderAnimation(baseColors, animation, playback.elapsed ?? 0) : baseColors);
+        await output(artworkFrameAt());
       // An idle/native keyboard belongs to its original firmware lighting,
       // whereas an existing Lab scene or AI mode resumes through its own path.
       if (!hasOrdinaryLighting() && hardware.state.armed) {
@@ -811,7 +1021,7 @@ async function resumeReconnectPlayback() {
   await activate();
   started=performance.now()-saved.elapsed;
   playback={...playback,mode:saved.mode,playing:saved.playing,elapsed:saved.elapsed,lastError:null,editorId:undefined};
-  await output(saved.mode==='static'?baseColors:renderAnimation(baseColors,animation,saved.elapsed));
+  await output(artworkFrameAt(saved.elapsed));
   reconnectPlayback=null;
   return true;
 }
@@ -825,12 +1035,28 @@ async function reconcileHardwareError() {
   if (!hardware.state.connected || !hardware.state.armed)
     invalidateLightingCache();
 }
+// A failed welcome can leave an idle board but no verified restoration receipt.
+// Only a new user request may recover it. Otherwise key presses can paint once
+// while the guarded frame loop is still waiting for that previous recovery.
+async function recoverForArtwork() {
+  if (!hardware.state.connected || hardware.state.readOnly || !startupRecoveryBlocked()) return;
+  const scope = {session:hardware.state.connectionSessionId, epoch:hardware.transportEpoch,
+    profile:hardware.state.lightingProfile ?? 0};
+  const previous = hardware.restorationVersion(scope);
+  await hardware.restore({expectedProfile:scope.profile});
+  invalidateLightingCache();
+  if (!hardware.state.connected || hardware.state.connectionSessionId !== scope.session ||
+      hardware.transportEpoch !== scope.epoch || (hardware.state.lightingProfile ?? 0) !== scope.profile ||
+      hardware.restorationVersion(scope) <= previous || startupRecoveryBlocked())
+    throw new Error("键盘灯效恢复尚未通过校验");
+}
 async function activate() {
   if (hardware.state.readOnly === true)
     throw new Error(hardware.state.errorCode === 'UNSUPPORTED_FIRMWARE' ? '请检查 NuPhy Lab 更新后重试。' : '正在重新连接键盘，请稍候。');
   if (hardware.state.capabilities?.perKey === false)
     throw new Error('请前往 NuPhyIO 更新键盘固件后重试。');
   integrationsSuspended = false;
+  sideIdle = null;
   if (!hardware.state.armed) invalidateLightingCache();
   await hardware.arm();
   if (lightSleepStarted !== null) { started += performance.now() - lightSleepStarted; lightSleepStarted = null; }
@@ -850,7 +1076,7 @@ async function updateSide(args,agent=false) {
   return result;
 }
 async function muteGameSide() {
-  if (gameSideMuted) return;
+  if (hardware.state.modelId === 'air75-v3-iso' || gameSideMuted || (agentEnabled() && sideSelected())) return;
   await updateSide({ color: "#000000", brightness: 0 });
   gameSideMuted = true;
   lastQuotaColor = null;
@@ -862,7 +1088,8 @@ async function restoreGameSide() {
   lastQuotaColor = null;
   quotaChanged = -Infinity;
 }
-function queueDisabledAgentOutput({whole = playback.mode==='agent'} = {}) {
+function queueDisabledAgentOutput({whole = playback.mode==='agent' || Boolean(sideIdle?.frame &&
+    sideIdle.session===hardware.state.connectionSessionId && sideIdle.epoch===hardware.transportEpoch && sideIdle.profile===(hardware.state.lightingProfile??0))} = {}) {
   const scope={session:hardware.state.connectionSessionId,epoch:hardware.transportEpoch,profile:hardware.state.lightingProfile??0};
   const key=JSON.stringify(scope), pending=agentOffOutputPending.get(key);
   if (pending) pending.whole ||= whole;
@@ -880,9 +1107,11 @@ async function finishDisabledAgentOutput() {
   if (agentEnabled() && !sideSelected()) {
     agentOffOutputPending.delete(key);return;
   }
-  // These newer outputs own both the main canvas and the muted side zone.
-  // The old AI return must not restore either zone underneath them.
+  // A running player has acquired the main canvas. Clear the retired AI
+  // overlay on its current frame without restoring an older device snapshot.
   if(hardware.state.armed && ['game','trigger','audio'].includes(playback.mode)) {
+    if (!agentEnabled()) await muteGameSide();
+    await redrawCurrentPlayer();
     agentOffOutputPending.delete(key);return;
   }
   let error;
@@ -895,7 +1124,7 @@ async function finishDisabledAgentOutput() {
     // Retain that ownership until a later restore is actually confirmed.
     try {
       if (hardware.state.armed || hardware.state.recoveryPending || hardware.state.needsRestore) await hardware.restore({expectedProfile:ticket.profile});
-      invalidateLightingCache();colors=blank();
+      sideIdle=null;invalidateLightingCache();colors=blank();
     } catch(failure) { error=failure; }
   } else if (hardware.state.armed && ['static','animation','paused'].includes(playback.mode)) {
     ticket.whole=false; // A newly started work owns the main zone now.
@@ -905,13 +1134,27 @@ async function finishDisabledAgentOutput() {
     if (['static','paused'].includes(playback.mode)) {
       try {
         lastFrame='';
-        await output(playback.mode==='paused'?renderAnimation(baseColors,animation,playback.elapsed??0):baseColors);
+        await output(artworkFrameAt());
       } catch(failure) { error=failure; }
     }
   }
   if (error) throw error; // Keep the cleanup intent for the next connected tick.
   if (agentOffOutputPending.get(key)===ticket) agentOffOutputPending.delete(key);
   if (agentEnabled() && sideSelected()) {integrationsSuspended=false;resetAggregateObservation();}
+}
+async function startTriggerMonitor(config) {
+  const typing = isTypingTrigger(config);
+  const keys = typing ? {mode:'typing',keyCodes:typingKeysForTrigger(config).filter(key=>layout.some(position=>position.code===key.code)).map(key=>key.keyCode)}
+    : {keyCode:TRIGGER_KEYS.find(key=>key.code===config.code).keyCode};
+  try {
+    await hardware.request('triggerMonitor',{enabled:true,...keys});
+    triggerMonitor = 'global';
+    triggerWarning = null;
+  } catch (error) {
+    triggerMonitor = 'window';
+    triggerWarning = error.code === 'INPUT_MONITORING_REQUIRED' ? 'macOS 未允许全局按键监听，当前仅在此窗口内触发。' : error.message;
+    if (error.code !== 'INPUT_MONITORING_REQUIRED') throw error;
+  }
 }
 async function disableTrigger() {
   const wasGlobal = triggerMonitor === "global";
@@ -936,12 +1179,15 @@ async function fireTrigger(code, at = performance.now()) {
   }
   if (trigger.fire(at,code)) {
     if (!typing) lightPower.wake();
-    playback.playing = true;
-    await output(trigger.render(performance.now()));
+    const frame = trigger.render(performance.now());
+    playback.playing = trigger.flashing;
+    await output(frame);
   }
   return trigger.snapshot();
 }
 async function stop({restore = true, resumeAgent = true, expectedProfile, recoverCurrentProfile = false} = {}) {
+  airPaintLease = null;
+  sideIdle = null;
   cancelConnectionWake('stopped');
   delete playback.editorId;
   audio.stop();
@@ -970,19 +1216,13 @@ async function stop({restore = true, resumeAgent = true, expectedProfile, recove
 }
 async function startAgentLighting() {
   if(sideSelected()) {
-    // Side status never arms/clears the main RGB canvas or takes task keys.
+    // The side indicator and the optional idle F-row mask have separate lifetimes.
     if(playback.mode==='agent') queueDisabledAgentOutput({whole:true});
     await finishDisabledAgentOutput();
     integrationsSuspended=false;
     await syncAgentSide();return;
   }
-  // Task status has exclusive ownership: cancel capture, game and trigger
-  // dispatch before sending the first status frame. Keep saved artwork intact.
-  audio.stop();
-  await disableTrigger();
-  game.status = 'idle';
-  suspendedScene = null;
-  pendingSceneRestore = false;
+  // This standalone canvas is used only after the previous player has ended.
   playback = {...playback, mode:'agent', playing:false, elapsed:0};
   integrationsSuspended = false;
   publishedCodexSlots = null;
@@ -991,18 +1231,27 @@ async function startAgentLighting() {
   await muteGameSide();
   await output(blank());
 }
-async function reconcileAgentLighting({resumeSuspended = false, replaceSpecialOutput = false} = {}) {
+async function redrawCurrentPlayer() {
+  switch (playback.mode) {
+    case 'trigger': return output(trigger.render(performance.now()));
+    case 'game': return output(game.render());
+    case 'audio': return output(audio.render(store.data.settings.audio));
+    case 'animation': return output(artworkFrameAt(performance.now()-started));
+    case 'static':
+    case 'paused': return output(artworkFrameAt());
+  }
+}
+async function reconcileAgentLighting({resumeSuspended = false} = {}) {
   if (!agentEnabled() || explicitDisconnect || driverHandoff || applicationUpdating ||
-      (!resumeSuspended && integrationsSuspended) || (!replaceSpecialOutput && ['game', 'trigger'].includes(playback.mode))) return false;
+      (!resumeSuspended && integrationsSuspended)) return false;
   if(sideSelected()){await startAgentLighting();return true;}
-  if (['static', 'animation', 'paused', 'audio'].includes(playback.mode)) {
+  if (['static', 'animation', 'paused', 'audio','trigger','game'].includes(playback.mode)) {
     // Enabling the mode overlays the current work; it must not reset its
     // clock, frames, pause position or native audio-capture session.
     integrationsSuspended = false;
     if (hardware.state.connected && hardware.state.capabilities?.perKey !== false) {
       if (!hardware.state.armed) await activate();
-      if (['static', 'paused'].includes(playback.mode))
-        await output(playback.mode === 'paused' ? renderAnimation(baseColors, animation, playback.elapsed ?? 0) : baseColors);
+      await redrawCurrentPlayer();
     }
     return true;
   }
@@ -1019,7 +1268,7 @@ async function setAgentMode(source, enabled, {repairEmptyCustom = false} = {}) {
   const changed=Object.entries(settings).some(([key,value])=>store.data.settings[key]!==value);
   if (changed) await command({op:'settings',settings});
   else {
-    if (enabled) await reconcileAgentLighting({resumeSuspended:true,replaceSpecialOutput:true});
+    if (enabled) await reconcileAgentLighting({resumeSuspended:true});
     else if (playback.mode === 'agent') await stop({resumeAgent:false});
     await syncKeyAdaptation();
     syncAggregateObservation();await syncAgentSide();
@@ -1047,7 +1296,7 @@ async function restorePendingScene() {
     await activate();
     if (playback.mode === 'agent') await muteGameSide();
     started = performance.now() - (playback.elapsed ?? 0);
-    await output(renderAnimation(baseColors, animation, playback.elapsed ?? 0));
+    await output(artworkFrameAt());
     pendingSceneRestore = false;
   } finally {
     integrationsSuspended = suspended;
@@ -1073,6 +1322,8 @@ async function tick() {
   if (busy || stopping || applicationUpdating) return;
   busy = true;
   try {
+    if (airPaintLease && (performance.now() >= airPaintLease.expires || airPaintLease.scope !== airPaintScope()))
+      await endAirPaint();
     if (audio.expired()) {
       const error=audio.error ?? "captureStopped";
       try {await stop();} finally {audio.stop(error);}
@@ -1180,7 +1431,7 @@ async function tick() {
         lightSleepStarted = null;
         if (!["game", "trigger", "audio", "agent"].includes(playback.mode)) await restoreGameSide();
         lastFrame = "";
-        if (["static", "paused"].includes(playback.mode)) await output(playback.mode === "paused" ? renderAnimation(baseColors, animation, playback.elapsed ?? 0) : baseColors);
+        if (["static", "paused"].includes(playback.mode)) await output(artworkFrameAt());
       }
     }
     if (playback.mode === "trigger" && trigger.armed) {
@@ -1189,6 +1440,7 @@ async function tick() {
       await output(trigger.render(performance.now()));
       playback.playing = trigger.flashing;
     } else if (playback.mode === "audio" && audio.session) {
+      await muteGameSide();
       await output(audio.render(store.data.settings.audio));
     } else if (playback.playing) {
       if (!hardware.state.armed) await activate();
@@ -1214,8 +1466,7 @@ async function tick() {
       }
       await output(frame);
     } else if (hardware.state.armed && (agentLightingSource() || (ambientSettings().enabled || deckLights.needsFrame()) && ['static','paused'].includes(playback.mode)))
-      await output(playback.mode === 'paused' ? renderAnimation(baseColors, animation, playback.elapsed ?? 0)
-        : playback.mode === 'static' ? baseColors : blank());
+      await output(playback.mode==='game' ? game.render() : ['paused', 'static'].includes(playback.mode) ? artworkFrameAt() : blank());
     else if (ambientSettings().enabled && hardware.state.armed && playback.mode === 'game')
       await output(game.render()); // A paused game fades without advancing its state.
     if (performance.now() - lastStatusCheck > 4000) {
@@ -1223,7 +1474,7 @@ async function tick() {
       await hardware.status();
     }
     if (
-      store.data.settings.quotaSideEnabled && !(agentEnabled()&&sideSelected()) &&
+      hardware.state.modelId !== 'air75-v3-iso' && store.data.settings.quotaSideEnabled && !(agentEnabled()&&sideSelected()) &&
       !["game", "trigger", "audio", "agent"].includes(playback.mode) &&
       !(agentLightingSource() && store.data.settings[`${agentSource()}LightMode`] === 'whole') &&
       !integrationsSuspended &&
@@ -1353,16 +1604,35 @@ async function command(req) {
     : ['gameStart','gameRestart','gameSelect'].includes(req.op) ? 'game' : null;
   if (feature && !store.data.settings.sidebarFeatures.includes(feature))
     throw new Error('请先在功能中心添加此功能。 / Add this tool in Feature Center first.');
+  if (req.op === 'play' && req.deckSceneId !== undefined) {
+    const model = hardware.state.modelId;
+    const scene = store.data.settings.sidebarFeatures.includes('control-deck') && hardware.state.connected &&
+      req.connectionSessionId && model === getLayoutModel() &&
+      store.scenesForModel(model).find(item => item.id === req.deckSceneId && !item.trigger);
+    if (!scene) throw new Error('作品已不可用，请重新选择。 / This work is no longer available.');
+    req = {...req, colors: scene.colors, animation: scene.animation};
+  }
   if(applicationUpdating && req.op !== 'prepareAppUpdate') throw new Error('正在安装更新，请稍候。');
-  if (['disconnect','stop','restore','pause','play','preview','nativeLighting','gameStart','gameRestart','gameSelect','gamePause','gameStop',
-    'triggerArm','triggerStop','audioStart','audioStop','agentMode','confirmFunctionKeyRecovery','codexAdaptDriver','prepareFirmwareUpdate','prepareAppUpdate'].includes(req.op))
-    cancelConnectionWake('userAction');
-  if(['disconnect','stop','restore','play','preview','nativeLighting','gameStart','triggerStart','audioStart','prepareFirmwareUpdate','prepareAppUpdate'].includes(req.op)) reconnectPlayback=null;
+  const replacesOutput = ['disconnect','stop','restore','pause','play','preview','nativeLighting','gameStart','gameRestart','gameSelect','gamePause','gameStop',
+    'triggerArm','triggerStop','audioStart','audioStop','agentMode','confirmFunctionKeyRecovery','codexAdaptDriver','prepareFirmwareUpdate','prepareAppUpdate'].includes(req.op);
+  if (airPaintLease && (replacesOutput || req.op === 'connect' || req.op === 'codexAdapt' ||
+      (req.op === 'settings' && (req.settings?.sidebarFeatures || 'codexEnabled' in (req.settings ?? {}) || 'claudeEnabled' in (req.settings ?? {})))))
+    await endAirPaint();
+  if (replacesOutput) cancelConnectionWake('userAction');
+  if(['disconnect','stop','restore','play','preview','nativeLighting','gameStart','triggerArm','audioStart','prepareFirmwareUpdate','prepareAppUpdate'].includes(req.op)) reconnectPlayback=null;
   if(bluetoothOnly() && ['audioStart','preview','play','triggerArm','gameStart','lightWake','codexWake','checkFirmware','prepareFirmwareUpdate'].includes(req.op))
     throw new Error('蓝牙模式保留 Codex 快捷键；灯光播放与固件设置请使用 USB 有线连接。');
   if (["preview", "play", "gameInput", "gameStart", "gamePause", "triggerKey", "codexAction", "codexSelect", "codexSlot",
     "claudeAction", "claudeSelect", "claudeSlot"].includes(req.op)) lightPower.activity();
   switch (req.op) {
+    case "airPaintLive": return airPaintLive(req);
+    case "interruptAirPaint":
+      // A delayed lifecycle event from an old window must not close a newer drawing.
+      if (Number.isSafeInteger(req.before)) {
+        airPaintInterruptedAt = Math.max(airPaintInterruptedAt, Math.min(Date.now(),req.before));
+        if (airPaintLease && airPaintLease.opened <= airPaintInterruptedAt) await endAirPaint();
+      }
+      return {};
     case "nativeLighting": {
       if (!hardware.state.connected) throw new Error("请先连接键盘");
       if (!hardware.state.capabilities?.mainWholeZone) throw new Error("当前键盘未开放原生灯效控制。");
@@ -1389,6 +1659,7 @@ async function command(req) {
     case "audioPacket": return {accepted:audio.ingest(req)};
     case "audioStart": {
       if(!hardware.state.connected) throw new Error("声音律动需要 USB 有线连接");
+      await recoverForArtwork();
       audio.start(store.data.settings.audio);
       try {
         await disableTrigger();
@@ -1412,6 +1683,10 @@ async function command(req) {
       lightPower.wake();
       codexLights.wake();
       return lightPower.snapshot(store.data.settings);
+    case "setKeycapRegion": {
+      await keycapPreferences.choose(hardware.state,req.connectionSessionId,req.region);
+      return syncKeycapLayout();
+    }
     case "checkFirmware":
       if (!hardware.state.connected && !hardware.state.firmwareDetectionAvailable) throw new Error("请先连接键盘，再检查固件。");
       void firmware.refresh(true);
@@ -1612,29 +1887,35 @@ async function command(req) {
         playback.mode = "paused";
       }
       return playback;
-    case "preview":
+    case "preview": {
+      const nextColors = validateColors(req.colors);
+      await recoverForArtwork();
       audio.stop();
-      baseColors = validateColors(req.colors);
       await disableTrigger();
-      animation = { ...defaultAnimation };
       await restoreGameSide();
       game.status = "idle";
       suspendedScene = null;
       pendingSceneRestore = false;
       await activate();
-      playback = { ...playback, mode: "static", playing: false, editorId };
+      baseColors = nextColors;
+      animation = { ...defaultAnimation };
+      playback = { ...playback, mode: "static", playing: false, elapsed:0, editorId };
       await output(baseColors);
       return playback;
-    case "play":
+    }
+    case "play": {
+      const nextColors = validateColors(req.colors);
+      const nextAnimation = validateAnimation(req.animation);
+      await recoverForArtwork();
       audio.stop();
-      baseColors = validateColors(req.colors);
-      animation = validateAnimation(req.animation);
       await disableTrigger();
       await restoreGameSide();
       suspendedScene = null;
       pendingSceneRestore = false;
       await activate();
       game.status = "idle";
+      baseColors = nextColors;
+      animation = nextAnimation;
       started = performance.now();
       playback = {
         ...playback,
@@ -1643,8 +1924,9 @@ async function command(req) {
         playing: true,
         elapsed: 0,
       };
-      await output(renderAnimation(baseColors, animation, 0));
+      await output(artworkFrameAt(0));
       return playback;
+    }
     case "saveScene":
       if(req.scene?.modelId !== undefined && req.scene.modelId !== getLayoutModel()) throw new Error("作品型号与当前键盘不一致，请先切换到对应键盘。");
       return { savedScene: await store.saveScene({ ...req.scene, modelId: getLayoutModel() }) };
@@ -1654,6 +1936,10 @@ async function command(req) {
     case "importScenes":
       return store.importScenes(req.scenes);
     case "settings": {
+      if (hardware.state.connected && hardware.state.modelId === 'air75-v3-iso' &&
+          (['codexLightZone','claudeLightZone'].some(key=>req.settings?.[key] === 'side' && store.data.settings[key] !== 'side') ||
+           req.settings?.quotaSideEnabled === true && !store.data.settings.quotaSideEnabled))
+        throw new Error('Air75 V3 ISO 当前固件仅支持键面背光。 / This Air75 V3 ISO firmware supports key backlighting only.');
       if (req.settings && Object.hasOwn(req.settings,"sidebarFeatures") && Object.keys(req.settings).length!==1) throw new Error("请单独保存侧栏设置");
       if (req.settings && Object.hasOwn(req.settings,"sidebarFeatures")) {
         validateSettings(req.settings,store.data.settings);
@@ -1760,11 +2046,11 @@ async function command(req) {
       // Starting task lighting is a new lighting session even when a previous
       // scene still owns the device. Do not inherit that scene's elapsed timer.
       // Colour/binding edits and repeated polls must not restart the timer.
-      const keepsOrdinaryOutput=startsAgentLighting && ['static','animation','paused','audio'].includes(playback.mode);
+      const keepsOrdinaryOutput=startsAgentLighting && ['static','animation','paused','audio','trigger','game'].includes(playback.mode);
       if (settings.lightDurationMs !== old.lightDurationMs || settings.lightIdleMs !== old.lightIdleMs || (startsAgentLighting && !keepsOrdinaryOutput)) lightPower.wake();
       if (
         old.quotaSideEnabled &&
-        !settings.quotaSideEnabled &&
+        !settings.quotaSideEnabled && !(agentEnabled() && sideSelected()) &&
         !["game", "trigger", "audio", "agent"].includes(playback.mode) &&
         hardware.state.connected
       ) {
@@ -1781,12 +2067,12 @@ async function command(req) {
       )
         integrationsSuspended = false;
       lastFrame = "";
-      if (startsAgentLighting) await reconcileAgentLighting({resumeSuspended:true,replaceSpecialOutput:true});
+      if (startsAgentLighting) await reconcileAgentLighting({resumeSuspended:true});
       else if (!agentEnabled() && playback.mode === 'agent') await stop();
       else if (agentEnabled() && playback.mode === 'agent' && !integrationsSuspended && hardware.state.connected && !hardware.state.armed)
         await startAgentLighting();
       if (hardware.state.armed && ["static", "paused", "agent"].includes(playback.mode))
-        await output(playback.mode === "paused" ? renderAnimation(baseColors, animation, playback.elapsed ?? 0) : baseColors);
+        await output(artworkFrameAt());
       else if (hardware.state.armed && playback.mode === "game")
         await output(game.render());
       await syncKeyAdaptation();
@@ -1799,11 +2085,11 @@ async function command(req) {
       const pattern = validateColors(req.colors);
       const config = validateTrigger(req.trigger);
       const typing = isTypingTrigger(config);
-      if ((config.effect === 'cross' && config.color === '#000000') ||
-          (typing && config.brightness === 0) ||
+      if ((typing && !typingEffectHasLight(config)) ||
           (!typing && !layout.some(key => pattern[key.index] !== "#000000")))
         throw new Error("请先绘制图案，或选择默认爱心");
       if (!hardware.state.connected) throw new Error("请先连接键盘");
+      await recoverForArtwork();
       audio.stop();
       await disableTrigger();
       game.status = "idle";
@@ -1812,22 +2098,11 @@ async function command(req) {
       try {
         await activate();
         await muteGameSide();
-        trigger.start(pattern, config);
+        const initialFrame = trigger.start(pattern, config);
         playback = { ...playback, mode: "trigger", playing: false, editorId };
-        await output(blank());
-        try {
-          await hardware.request("triggerMonitor", {
-            enabled: true,
-            ...(typing
-              ? {mode:'typing',keyCodes:typingKeysForTrigger(config).filter(key=>layout.some(position=>position.code===key.code)).map(key=>key.keyCode)}
-              : {keyCode: TRIGGER_KEYS.find((key) => key.code === config.code).keyCode}),
-          });
-          triggerMonitor = "global";
-        } catch (error) {
-          if (error.code !== "INPUT_MONITORING_REQUIRED") throw error;
-          triggerMonitor = "window";
-          triggerWarning = "macOS 未允许全局按键监听，当前仅在此窗口内触发。";
-        }
+        await output(initialFrame);
+        await syncKeyAdaptation();
+        await startTriggerMonitor(config);
       } catch (error) {
         await stop().catch(() => {});
         throw error;
@@ -1845,7 +2120,7 @@ async function command(req) {
             hardware.state.capabilities?.perKey !== true) throw new Error('当前键盘暂时无法播放灯效。');
       }
       if (isTypingTrigger(trigger.config)) {
-        const code = resolveTypingKeyCode(req.code ?? 'Space', layout);
+        const code = resolveTypingKeyCode(req.code ?? trigger.typingEffect?.suggestedKey ?? 'Space', layout);
         if (!code) throw new Error('请选择支持的触发按键');
         return fireTrigger(code);
       }
@@ -1879,6 +2154,7 @@ async function command(req) {
         (req.speed ?? 4) > 10
       )
         throw new Error("游戏速度应为 1–10");
+      await recoverForArtwork();
       if (["trigger","audio"].includes(playback.mode)) await stop();
       if (playback.mode !== "game")
         suspendedScene = {
@@ -1927,13 +2203,12 @@ async function command(req) {
         playback.elapsed = previous.elapsed;
         started = performance.now() - previous.elapsed;
         lastFrame = "";
-        integrationsSuspended = previous.integrationsSuspended;
-        if (playback.mode === "idle") await stop();
+        if (['idle','agent'].includes(playback.mode)) await stop();
         else {
+          integrationsSuspended = agentEnabled() ? false : previous.integrationsSuspended;
           pendingSceneRestore = true;
           await restorePendingScene();
         }
-        integrationsSuspended = previous.integrationsSuspended;
         if (!integrationsSuspended) quotaChanged = -Infinity;
       } else await stop();
       return playback;
@@ -2050,7 +2325,7 @@ async function command(req) {
       const expected = committed.colors.slice(0, count).map((color,index) => actual.customColorScale === 200
         ? '#'+[1,3,5].map((start,channel)=>{
             let value=Math.floor(parseInt(color.slice(start,start+2),16)*200/255);
-            if(getLayoutModel()==="air75-v3"&&index===83&&channel>0)value=Math.floor(value*150/255);
+            if(isAir75V3(getLayoutModel())&&index===count-1&&channel>0)value=Math.floor(value*150/255);
             return value.toString(16).padStart(2,'0');
           }).join('') : color);
       const mismatches = expected.flatMap((color,index) => color.toLowerCase() === actual.colors?.[index]?.toLowerCase() ? [] : [index]);
@@ -2280,9 +2555,13 @@ const server = http.createServer(async (req, res) => {
     try {
       if(url.pathname.startsWith('/api/music/')){const result=await musicRoutes.handle(req,url);return json(res,result.status,result.body);}
       if (req.method === "GET" && url.pathname === "/api/state")
-        return json(res, 200, state());
-      if (req.method === "GET" && url.pathname === "/api/layout")
+        return json(res, 200, state(url.searchParams.get('scenesRevision')));
+      if (req.method === "GET" && url.pathname === "/api/host-state")
+        return json(res, 200, hostState());
+      if (req.method === "GET" && url.pathname === "/api/layout") {
+        syncKeycapLayout();
         return json(res, 200, layout);
+      }
       if (req.method === "POST" && url.pathname === "/api/command") {
         let body = "";
         for await (const chunk of req) {

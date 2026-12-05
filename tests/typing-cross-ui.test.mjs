@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createVMEnvironment,plain,walkAll,textOf} from './helpers/source-ui-vm.mjs';
-import {airLayout,blank} from '../shared/layout.mjs';
+import {airLayout,blank,getLayoutForModel} from '../shared/layout.mjs';
 import * as appearance from '../shared/render-animation.mjs';
 import * as triggers from '../shared/trigger.mjs';
 import * as typing from '../shared/typing-cross.mjs';
@@ -10,6 +10,34 @@ import * as aurora from '../shared/aurora-bloom.mjs';
 const animation={effect:'static',direction:'right',speed:4,loop:true,frames:[],brightness:50};
 const cross={code:'Space',count:3,intervalMs:600,effect:'cross',color:'#ffffff',speed:4};
 const scene=()=>({name:'My editable cross',colors:blank(),animation:{...animation},trigger:{...cross}});
+
+test('ISO lighting uses one physical origin per press and keeps ordinary DOM input available',async()=>{
+  const f=await fixture(), {window,timers}=f.env;
+  window.webkit={messageHandlers:{typingLightPreview:{postMessage:async()=>true}}};
+  window.performance.timeOrigin=10000;
+  const layout=getLayoutForModel('air75-v3-iso');
+  f.state.playback.mode='trigger';
+  f.state.trigger={...f.state.trigger,armed:true,monitor:'window',config:{...cross}};
+  const hook=f.env.mount(()=>{f.triggerModule.useTriggerKeys(f.state,f.props.command,layout);return null;});
+  const dom=(code,timeStamp)=>window.dispatchEvent({type:'keydown',code,timeStamp});
+  const hid=(code,aliasKeyCode,time)=>window.dispatchEvent({type:'nuphylab:typing-light-key',
+    detail:{code,aliasKeyCode,timeMs:10000+time}});
+  const flush=()=>{for(const [id,fire] of timers){timers.delete(id);fire();}};
+  const codes=()=>f.commands.map(command=>command.code);
+  window.dispatchEvent({type:'nuphylab:typing-light-factory-search',detail:{active:false,iso:true}});
+  dom('Backquote',100);hid('IntlBackslash',50,101);
+  hid('Backquote',10,300);dom('IntlBackslash',301);
+  dom('IntlBackslash',600);hid('IntlBackslash',50,601); // WebKit already exposes the physical position
+  hid('Backquote',50,800);dom('Backquote',801); // Windows layer uses the straight map
+  flush();
+  assert.deepEqual(codes(),['IntlBackslash','Backquote','IntlBackslash','Backquote']);
+  dom('Backquote',1000);flush(); // ordinary second keyboard, no matching HID
+  assert.equal(codes().at(-1),'Backquote');
+  window.dispatchEvent({type:'nuphylab:typing-light-factory-search',detail:{active:false,iso:false}});
+  dom('IntlBackslash',1300);hid('Backquote',10,1300);
+  assert.deepEqual(codes().slice(4),['Backquote','IntlBackslash']);
+  hook.unmount();f.unmount();
+});
 
 async function fixture(draft=scene()){
   let now=1000,nextFrame=1,draftWrites=0,prevented=0;

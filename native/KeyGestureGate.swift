@@ -1,4 +1,33 @@
 import Foundation
+import Darwin
+
+enum NativeKeyEventClock {
+    private static let timebase: mach_timebase_info_data_t = {
+        var scale = mach_timebase_info_data_t()
+        mach_timebase_info(&scale)
+        return scale
+    }()
+
+    // Quartz can deliver a hardware timestamp in Mach ticks after a posted
+    // event used nanoseconds. Compare both against uptime at receipt before
+    // the gesture gate orders events from the tap, AppKit and Carbon.
+    static func nanoseconds(_ stamp: UInt64, now: UInt64 = DispatchTime.now().uptimeNanoseconds) -> UInt64 {
+        normalize(stamp, now: now, numerator: timebase.numer, denominator: timebase.denom)
+    }
+
+    static func normalize(_ stamp: UInt64, now: UInt64, numerator: UInt32, denominator: UInt32) -> UInt64 {
+        guard stamp > 0, numerator > 0, denominator > 0, numerator != denominator else { return stamp }
+        let product = stamp.multipliedFullWidth(by: UInt64(numerator))
+        let divisor = UInt64(denominator)
+        guard product.high < divisor else { return stamp }
+        let scaled = divisor.dividingFullWidth(product).quotient
+        func distance(_ value: UInt64) -> UInt64 { value >= now ? value - now : now - value }
+        // Only reinterpret a sample whose converted value is close to receipt.
+        // Preserve the original stamp for old events and unknown clock domains.
+        let scaledDistance = distance(scaled)
+        return scaledDistance <= 15_000_000_000 && scaledDistance < distance(stamp) ? scaled : stamp
+    }
+}
 
 enum NativeKeyEventSource: String, Hashable { case eventTap, carbon, local }
 enum NativeFunctionKeyOwnership {

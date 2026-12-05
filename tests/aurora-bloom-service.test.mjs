@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {fakeService, until} from './helpers/fake-service.mjs';
 import {getKeyboardProfile} from '../shared/keyboard-models.mjs';
 import {typingKeysForTrigger} from '../shared/trigger.mjs';
+import {AURORA_BLOOM_DURATION_MS} from '../shared/aurora-bloom.mjs';
 
 const aurora = {effect: 'aurora-bloom', speed: 4};
 const black = '#000000';
@@ -43,7 +44,10 @@ test('Aurora starts at each mapped key, including the native keypad, then return
     litAt(state, 'KeyA') && litAt(state, 'Numpad5'), 'native keypad and left-side origins did not overlap');
   assert.ok(profile.unmappedIndices.every(index => overlap.colors[index] === black));
   const finished = await until(service.state, state => isDark(state) && state.trigger.activeWaves === 0, 'Aurora did not fade');
-  assert.ok(performance.now() - secondPress >= 1700, 'another press truncated the Aurora tail');
+  assert.ok(performance.now() - secondPress >= AURORA_BLOOM_DURATION_MS - 50, 'another press truncated the second bloom');
+  const writes = (await service.operations()).filter(op => op.op === 'paint');
+  assert.ok(writes.some(frame => frame.colors.some(color => color !== black)));
+  assert.ok(writes.at(-1).colors.every(color => color === black), 'the last frame sent to the keyboard must be black');
   assert.equal(finished.trigger.armed, true);
   assert.equal(finished.playback.playing, false);
   await command(service, {op: 'triggerStop'});

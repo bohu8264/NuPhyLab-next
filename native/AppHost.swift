@@ -659,6 +659,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     lazy var controlDeck=ControlDeck(directory:dataDirectory.appendingPathComponent("control-deck"))
     private var deckDevice:[String:Any]=[:], deckEntries:[[String:Any]]=[], deckBrightness:Int?, deckTaskCount:Int?
     let lightingDesigner = LightingDesigner()
+    private let airPaint = AirPaintController()
+    private var airPaintSending = false
+    private var pendingAirPaintEvent: [String: Any]?
     lazy var desktopTools = DesktopTools(directory:dataDirectory.appendingPathComponent("desktop-shelves"))
     lazy var assist = AssistTools(directory:dataDirectory.appendingPathComponent("smart-clipboard"))
     lazy var myCommands = MySelectionCommands(directory:dataDirectory)
@@ -763,6 +766,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"colorPicker")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"keyBuddy")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"lightingDesign")
+        config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"airPaint")
+        airPaint.foreground = { [weak self] in
+            guard let self else { return false }
+            return NSApp.isActive && self.window?.isVisible == true && self.window?.isMiniaturized == false
+                && self.assistInterruptions.isEmpty && !self.terminating && !self.applicationQuitPending && !self.preparingUpdate
+        }
+        airPaint.emit = { [weak self] event in self?.sendAirPaintEvent(event) }
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"typingLightPreview")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"desktopTools")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"assistTools")
@@ -1524,6 +1534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
     private var assistInterruptions = Set<String>()
     @objc private func screenSessionInterrupted(_ note: Notification) {
+        interruptAirPainting()
         stopPreviewFunctionRow()
         assistInterruptions.insert(note.name.rawValue); assist.setSessionAvailable(false); keyBuddy.setSessionAvailable(false); controlDeck.setSession(false); desktopTools.setSessionAvailable(false)
         myCommands.interrupt(); screenReplay.interrupt()
@@ -1539,7 +1550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func suspendReplay() { screenReplay.interrupt() }
     @objc private func replayDisplaysChanged() { screenReplay.displaysChanged() }
     @objc private func saveReplay() { screenReplay.save() }
-    @objc func willSleep(){ stopPreviewFunctionRow();assist.setSessionAvailable(false); keyBuddy.setSessionAvailable(false); controlDeck.setSession(false); desktopTools.setSessionAvailable(false); myCommands.interrupt(); screenReplay.interrupt();colorPicker.interrupt();voiceControl.cancel();voiceInput.cancel();voiceInput.suspend(); dragConvert.suspend();pocket.suspend(); stopMusic(suspend:true); selectionLab.cancel(); keySessionSuspended=true;setHotkeysEnabled(false);audioCapture.stop();pendingAudio=nil }
+    @objc func willSleep(){ interruptAirPainting();stopPreviewFunctionRow();assist.setSessionAvailable(false); keyBuddy.setSessionAvailable(false); controlDeck.setSession(false); desktopTools.setSessionAvailable(false); myCommands.interrupt(); screenReplay.interrupt();colorPicker.interrupt();voiceControl.cancel();voiceInput.cancel();voiceInput.suspend(); dragConvert.suspend();pocket.suspend(); stopMusic(suspend:true); selectionLab.cancel(); keySessionSuspended=true;setHotkeysEnabled(false);audioCapture.stop();pendingAudio=nil }
     @objc func didWake(){ voiceInput.resume(); keySessionSuspended=false;refreshPreviewFunctionRow();assist.setSessionAvailable(assistInterruptions.isEmpty);keyBuddy.setSessionAvailable(assistInterruptions.isEmpty);controlDeck.setSession(assistInterruptions.isEmpty);desktopTools.setSessionAvailable(assistInterruptions.isEmpty);if !terminating && !preparingUpdate && !updateInstallCommitted && !updateAbortRecoveryRequested {dragConvert.resume();pocket.resume();post(["op":"resumeConnection"]);refreshHotkeys()} }
     func post(_ data:[String:Any]){guard let base=baseURL else{return};var request=URLRequest(url:base.appendingPathComponent("api/command"));request.httpMethod="POST";request.setValue(apiToken,forHTTPHeaderField:"X-Air-Token");request.setValue("application/json",forHTTPHeaderField:"Content-Type");request.httpBody=try? JSONSerialization.data(withJSONObject:data);URLSession.shared.dataTask(with:request).resume()}
     func activateSlot(_ index:Int,phase:String="down",gesture:NativeKeyGesture?=nil,
@@ -1553,9 +1564,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                           hardwareVerified:Bool=false){
         guard hotkeysEnabled,!terminating,keyConfiguration.indices.contains(index) else{return}
         let binding=keyConfiguration[index],id=UInt32(index+1)
+        let stamp=timestampNS.map { NativeKeyEventClock.nanoseconds($0) }
+        let time=stamp != timestampNS ? stamp.map { Double($0)/1_000_000_000 } : eventTime
         if down {
             if let gesture=keyGestureGate.press(keyCode:binding.keyCode,code:binding.code,source:source,
-                eventTime:eventTime,timestampNS:timestampNS,repeated:repeated,owner:owner) {
+                eventTime:time,timestampNS:stamp,repeated:repeated,owner:owner) {
                 // Trust can be established only by the fresh raw down, never
                 // by a duplicate, a Carbon notification or an API field.
                 if let epoch=keyBindingEpoch {
@@ -1565,11 +1578,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                         beginPhysicalHold(gesture,epoch:epoch)
                     }
                 }
-                heldHotkeys.insert(id);activateSlot(index,gesture:gesture,source:source,eventTime:eventTime)
+                heldHotkeys.insert(id);activateSlot(index,gesture:gesture,source:source,eventTime:time)
             }
-        } else if let gesture=keyGestureGate.release(keyCode:binding.keyCode,eventTime:eventTime,timestampNS:timestampNS) {
+        } else if let gesture=keyGestureGate.release(keyCode:binding.keyCode,eventTime:time,timestampNS:stamp) {
             if physicalHoldGesture?.id == gesture.id {cancelPhysicalHold()}
-            heldHotkeys.remove(id);activateSlot(index,phase:"up",gesture:gesture,source:source,eventTime:eventTime)
+            heldHotkeys.remove(id);activateSlot(index,phase:"up",gesture:gesture,source:source,eventTime:time)
         }
     }
     private func physicalHoldNowMs()->Int {Int(ProcessInfo.processInfo.systemUptime*1000)}
@@ -1737,7 +1750,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         previewFunctionRow.start(factorySearch:true) { [weak self] keyCode in
             guard let self, self.previewFunctionRowAvailable, !IsSecureEventInputEnabled() else { return }
             let position = keyCode == LightingFunctionRow.calculatorPosition ? "LaunchCalculator" :
-                UInt32(exactly: keyCode).flatMap { functionKeyCodes[$0] }
+                LightingFunctionRow.jisPositions[keyCode] ?? LightingFunctionRow.isoPositions[keyCode] ?? UInt32(exactly: keyCode).flatMap { functionKeyCodes[$0] }
             guard let code = position else { return }
             let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand]
             let flags = CGEventSource.flagsState(.combinedSessionState)
@@ -1762,8 +1775,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let active = previewFunctionRow.factorySearchEnabled
         web?.callAsyncJavaScript("""
             window.nuphyFactorySearchLightActive = active;
-            window.dispatchEvent(new CustomEvent('nuphylab:typing-light-factory-search', {detail: {active}}));
-            """, arguments: ["active":active], in:nil, in:.page, completionHandler:nil)
+            window.nuphyISOLightActive = iso;
+            window.dispatchEvent(new CustomEvent('nuphylab:typing-light-factory-search', {detail: {active, iso}}));
+            """, arguments: ["active":active, "iso":previewFunctionRow.isoEnabled], in:nil, in:.page, completionHandler:nil)
     }
 
     private func clearPreviewMap() {
@@ -1816,7 +1830,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         previewMapRequest?.resume()
     }
 
+    private func sendAirPaintEvent(_ event: [String: Any]) {
+        guard let web else { return }
+        guard let origin=baseURL,let url=web.url,url.scheme==origin.scheme,url.host==origin.host,url.port==origin.port else {return}
+        // Keep at most one in-flight sample and the freshest pending update.
+        if airPaintSending { pendingAirPaintEvent = event; return }
+        airPaintSending = true
+        web.callAsyncJavaScript("window.dispatchEvent(new CustomEvent('nuphylab:air-paint',{detail:sample}))",
+                                arguments: ["sample": event], in: nil, in: .page) { [weak self] _ in
+            guard let self else { return }
+            self.airPaintSending = false
+            if let next = self.pendingAirPaintEvent {
+                self.pendingAirPaintEvent = nil
+                self.sendAirPaintEvent(next)
+            }
+        }
+    }
+    private func interruptAirPainting() {
+        airPaint.stop("interrupted")
+        // Also release pointer-only drawings when AppKit hides, locks or reloads the window.
+        post(["op":"interruptAirPaint","before":Int64(Date().timeIntervalSince1970 * 1000)])
+        web?.evaluateJavaScript("window.dispatchEvent(new Event('nuphylab:air-paint-interrupt'))",completionHandler:nil)
+    }
     private func invalidatePreviewDocument() {
+        interruptAirPainting()
+        pendingAirPaintEvent = nil
         wantsPreviewFunctionRow = false
         stopPreviewFunctionRow()
     }
@@ -1827,8 +1865,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         typingSounds.setPaused("music",active:false)
         web?.evaluateJavaScript("window.dispatchEvent(new Event('nuphylab:music-release'))",completionHandler:nil)
     }
-    func windowWillClose(_ notification:Notification){if (notification.object as? NSWindow) === window {stopPreviewFunctionRow();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.cancelShortcutRecording()};stopMusic(suspend:true)}
-    func windowDidMiniaturize(_ notification:Notification){if (notification.object as? NSWindow) === window {stopPreviewFunctionRow();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.cancelShortcutRecording()};stopMusic(suspend:true)}
+    func windowWillClose(_ notification:Notification){if (notification.object as? NSWindow) === window {interruptAirPainting();stopPreviewFunctionRow();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.cancelShortcutRecording()};stopMusic(suspend:true)}
+    func windowDidMiniaturize(_ notification:Notification){if (notification.object as? NSWindow) === window {interruptAirPainting(); stopPreviewFunctionRow();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.cancelShortcutRecording()};stopMusic(suspend:true)}
     func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!){
         if webView === web {invalidatePreviewDocument();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.invalidatePage()}
     }
@@ -1867,7 +1905,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         guard let values=valid(saved) ?? valid(fallback) else{return false}
         featureAvailabilityReady=true
         let previous=addedFeatures;addedFeatures=Set(values)
-        if previous.contains("studio") && !addedFeatures.contains("studio") { lightingDesigner.cancel() }
+        if previous.contains("studio") && !addedFeatures.contains("studio") { interruptAirPainting(); lightingDesigner.cancel() }
         selectionLab.setFeatureAdded(addedFeatures.contains("selection-question"))
         controlDeck.setAdded(addedFeatures.contains("control-deck"))
         keyBuddy.setAdded(addedFeatures.contains("key-buddy"))
@@ -1917,6 +1955,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         guard message.frameInfo.isMainFrame,let url=message.frameInfo.request.url,
               ((url.host==baseURL?.host && url.port==baseURL?.port) || (["musicFile","musicControl"].contains(message.name) && url.host==musicDocumentOrigin?.host && url.port==musicDocumentOrigin?.port)),
               let body=message.body as? [String:Any] else{replyHandler(nil,"Invalid origin");return}
+        if message.name == "airPaint" {
+            guard message.webView === web, url.scheme == baseURL?.scheme, url.host == baseURL?.host,
+                  url.port == baseURL?.port, let op = body["op"] as? String else {
+                replyHandler(nil, "Invalid source"); return
+            }
+            if op == "privacy" {
+                if let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
+                    NSWorkspace.shared.open(settings)
+                }
+                replyHandler(true, nil); return
+            }
+            guard let id = body["id"] as? String, UUID(uuidString: id) != nil else {
+                replyHandler(nil, "Invalid session"); return
+            }
+            if op == "stop" { airPaint.finish(id); replyHandler(true, nil); return }
+            guard op == "start", !updateInstallCommitted,
+                  syncFeatureAvailability(fallback: featureAvailabilityReady ? Array(addedFeatures) : nil),
+                  addedFeatures.contains("studio") else { replyHandler(false, nil); return }
+            replyHandler(airPaint.start(id), nil); return
+        }
         if message.name == "typingLightPreview" {
             guard message.webView === web, let active = body["active"] as? NSNumber,
                   CFGetTypeID(active) == CFBooleanGetTypeID() else {
@@ -2182,6 +2240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         reportNativePermissions(force:true);refreshHotkeys();resumeAfterOfficialDriverIfNeeded()
     }
     func applicationDidResignActive(_ notification:Notification){
+        if !airPaint.requestingPermission { interruptAirPainting() }
         stopPreviewFunctionRow()
         // The first-use system consent sheet can temporarily take focus.
         if !voiceControl.authorizing {
@@ -2467,7 +2526,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         guard !terminating,hotkeyPollTimer != nil,hotkeyStateTask == nil,let base=baseURL else{return}
         reportNativePermissions()
         let generation=hotkeyPollGeneration
-        var request=URLRequest(url:base.appendingPathComponent("api/state"),cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:3)
+        var request=URLRequest(url:base.appendingPathComponent("api/host-state"),cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:3)
         request.setValue(apiToken,forHTTPHeaderField:"X-Air-Token")
         hotkeyStateTask=URLSession.shared.dataTask(with:request){[weak self] data,response,_ in
             let state=data.flatMap{(try? JSONSerialization.jsonObject(with:$0)) as? [String:Any]}
@@ -2494,7 +2553,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                     if self.controlDeck.added {
                         self.deckDevice=state?["device"] as? [String:Any] ?? [:]
                         self.deckBrightness=settings?["brightness"] as? Int
-                        self.deckEntries=(state?["scenes"] as? [[String:Any]] ?? []).filter { $0["modelId"] as? String == self.deckDevice["modelId"] as? String && ($0["trigger"] == nil || $0["trigger"] is NSNull) }
+                        self.deckEntries=state?["scenes"] as? [[String:Any]] ?? []
                         let source=codex?["taskSource"] as? [String:Any]
                         let currentTasks=source?["available"] as? Bool==true && source?["stale"] as? Bool != true ? codex?["tasks"] as? [[String:Any]]:nil
                         self.deckTaskCount=currentTasks?.filter { $0["status"] as? String=="running" }.count
@@ -2876,6 +2935,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         return .terminateLater
     }
     func setExitPresentation(_ active: Bool) {
+        if active { interruptAirPainting() }
         if !active {unlockMusicTransition()}
         web.evaluateJavaScript("window.__AIR_EXITING__ = \(active ? "true" : "false"); window.dispatchEvent(new Event('nuphylab:shutdown'));", completionHandler:nil)
     }
@@ -3038,8 +3098,8 @@ extension AppDelegate {
                 guard let value=deckBrightness else { throw DeckFault.unavailable }
                 try await deckCommand(["op":"settings","settings":["brightness":max(0,min(100,value+(action=="keyboardUp" ? 10:-10)))]])
             case "lighting":
-                guard let entry=deckEntries.first(where:{$0["id"] as? String==arg}),let colors=entry["colors"],let animation=entry["animation"] else { throw DeckFault.unavailable }
-                try await deckCommand(["op":"play","colors":colors,"animation":animation])
+                guard deckEntries.contains(where:{$0["id"] as? String==arg}),let session=deckDevice["connectionSessionId"] as? String else { throw DeckFault.unavailable }
+                try await deckCommand(["op":"play","deckSceneId":arg,"connectionSessionId":session])
             default: throw DeckFault.unavailable
             }
             return nil

@@ -1,4 +1,5 @@
 // Layout measured by ShallowRed/nuphy-leds (MIT); see THIRD_PARTY_NOTICES.md.
+import {withKeycapLegends} from './keycap-legends.mjs';
 import { createPresets, heartColors } from "./presets.mjs";
 import raw from "./air75-v3-ansi.json" with { type: "json" };
 import kickRaw from "./kick75-ansi.json" with { type: "json" };
@@ -102,17 +103,21 @@ export const kickLayout = kickRaw.rows.flatMap((row) => row.map((key) => ({
 let layoutModel = "air75-v3";
 export let layout = airLayout;
 export function getLayoutModel() { return layoutModel; }
-export function setLayoutModel(modelId) {
+let activeRegion = null, activeProfile = 0;
+export function setLayoutModel(modelId, region = null, profile = 0) {
   const normalized = ["air75v3", "air75-v3-ansi"].includes(modelId) ? "air75-v3" : modelId;
   if (!isKeyboardModel(normalized))
     throw new Error(`Unsupported keyboard model: ${modelId}`);
   layoutModel = normalized;
+  activeRegion = normalized === "air75-v3-iso" ? region : null;
+  activeProfile = profile;
   layout = getLayoutForModel(normalized);
   return layout;
 }
 export function getLayoutForModel(modelId='air75-v3') {
   getKeyboardProfile(modelId);
-  return modelId === 'air75-v3' ? airLayout : modelId === 'kick75' ? kickLayout : additional[modelId].layout;
+  const keys = modelId === 'air75-v3' ? airLayout : modelId === 'kick75' ? kickLayout : additional[modelId].layout;
+  return modelId === layoutModel && activeRegion ? withKeycapLegends(keys, activeRegion, activeProfile) : keys;
 }
 export const blank = (modelId=layoutModel) => Array(getKeyboardProfile(modelId).canvasCount).fill('#000000');
 export function hsv(h, s = 0.55, v = 0.85) {

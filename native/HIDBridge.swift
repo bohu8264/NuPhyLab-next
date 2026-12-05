@@ -340,6 +340,7 @@ func parseColors(_ value: Any?, count: Int) throws -> [UInt8] {
 // Device profiles keep the USB identity, protocol schema and restoration
 // namespace together. A Kick is never treated as an Air with fewer LEDs.
 enum USBKeyboardModel: String, CaseIterable {
+    case air75ISO = "air75-v3-iso", air75JIS = "air75-v3-jis"
     case air75 = "air75-v3", kick75 = "kick75"
     case node75LP = "node75-lp"
     case node75HP = "node75-hp"
@@ -348,10 +349,12 @@ enum USBKeyboardModel: String, CaseIterable {
     case air65 = "air65-v3"
     case air100 = "air100-v3"
 
-    static let productIDs = [0x1028, 0x1026, 0x1027, 0x1030, 0x1031, 0x102b, 0x102d, 0x1037, 0x1036]
+    static let productIDs = [0x1028, 0x102a, 0x1029, 0x1026, 0x1027, 0x1030, 0x1031, 0x102b, 0x102d, 0x1037, 0x1036]
     static func identify(vendor: Int, product: Int) -> USBKeyboardModel? {
         guard vendor == 0x19f5 else { return nil }
         switch product { case 0x1028: return .air75; case 0x1026,0x1027: return .kick75;
+        case 0x102a: return .air75ISO
+        case 0x1029: return .air75JIS
         case 0x1030: return .node75LP
         case 0x1031: return .node75HP
         case 0x102b: return .air65
@@ -361,6 +364,8 @@ enum USBKeyboardModel: String, CaseIterable {
         default: return nil }
     }
     var name: String { switch self { case .air75: return "Air75 V3 ANSI"; case .kick75: return "Kick75 ANSI";
+        case .air75ISO: return "Air75 V3 ISO"
+        case .air75JIS: return "Air75 V3 JIS"
         case .node75LP: return "NODE75 LP ANSI"
         case .node75HP: return "NODE75 HP ANSI"
         case .air65: return "Air65 V3 ANSI"
@@ -368,11 +373,11 @@ enum USBKeyboardModel: String, CaseIterable {
         case .node100LP: return "NODE100 LP ANSI"
         case .node100HP: return "NODE100 HP ANSI"
     } }
-    var keyCount: Int { switch self { case .air75: return 84; case .kick75: return 80; case .node75LP: return 84; case .node75HP: return 82; case .air65: return 68; case .air100: return 99; case .node100LP: return 103; case .node100HP: return 109 } }
-    var sideCount: Int { switch self { case .air75: return 20; case .kick75: return 5; case .node75LP: return 5; case .node75HP: return 5; case .air65: return 20; case .air100: return 20; case .node100LP: return 5; case .node100HP: return 5 } }
-    var rows: UInt8 { switch self { case .air75: return 6; case .kick75: return 6; case .node75LP: return 6; case .node75HP: return 6; case .air65: return 5; case .air100: return 6; case .node100LP: return 6; case .node100HP: return 6 } }
-    var columns: UInt8 { switch self { case .air75: return 16; case .kick75: return 15; case .node75LP: return 16; case .node75HP: return 16; case .air65: return 15; case .air100: return 18; case .node100LP: return 19; case .node100HP: return 19 } }
-    var extraKeys: Int { switch self { case .air75: return 2; case .kick75: return 2; case .node75LP: return 5; case .node75HP: return 5; case .air65: return 2; case .air100: return 2; case .node100LP: return 5; case .node100HP: return 5 } }
+    var keyCount: Int { switch self { case .air75ISO: return 85; case .air75JIS: return 88; case .air75: return 84; case .kick75: return 80; case .node75LP: return 84; case .node75HP: return 82; case .air65: return 68; case .air100: return 99; case .node100LP: return 103; case .node100HP: return 109 } }
+    var sideCount: Int { switch self { case .air75, .air75ISO, .air75JIS: return 20; case .kick75: return 5; case .node75LP: return 5; case .node75HP: return 5; case .air65: return 20; case .air100: return 20; case .node100LP: return 5; case .node100HP: return 5 } }
+    var rows: UInt8 { switch self { case .air75, .air75ISO, .air75JIS: return 6; case .kick75: return 6; case .node75LP: return 6; case .node75HP: return 6; case .air65: return 5; case .air100: return 6; case .node100LP: return 6; case .node100HP: return 6 } }
+    var columns: UInt8 { switch self { case .air75, .air75ISO, .air75JIS: return 16; case .kick75: return 15; case .node75LP: return 16; case .node75HP: return 16; case .air65: return 15; case .air100: return 18; case .node100LP: return 19; case .node100HP: return 19 } }
+    var extraKeys: Int { switch self { case .air75, .air75ISO, .air75JIS: return 2; case .kick75: return 2; case .node75LP: return 5; case .node75HP: return 5; case .air65: return 2; case .air100: return 2; case .node100LP: return 5; case .node100HP: return 5 } }
     // D2 returns matrix-scan order; D8 addresses the physical palette.
     // Exact tables come from each qualified firmware's initialized matrix map.
     var rgbWriteIndices:[Int] { switch self {
@@ -386,10 +391,20 @@ enum USBKeyboardModel: String, CaseIterable {
     var totalCount: Int { keyCount + sideCount }
     var matrixKeyCount: Int { Int(rows) * Int(columns) }
     var keymapKeyCount: Int { matrixKeyCount + extraKeys }
-    var globalPalette: Bool { self != .air75 }
+    // The ISO firmware exposes the side buffer, but does not implement side control.
+    var supportsSideControl: Bool { self != .air75ISO }
+    var isAir75Family: Bool { self == .air75 || self == .air75ISO || self == .air75JIS }
+    var globalPalette: Bool { !isAir75Family }
+    func usesAirLinkPalette(_ firmware: [UInt8]) -> Bool {
+        guard isAir75Family else { return false }
+        if S4.isAirLinkFirmware(firmware) { return true }
+        return self == .air75ISO && firmware.count == 8 && Array(firmware.prefix(6)) == [2,0,2,170,8,0]
+    }
     var protocolName: String { self == .air75 ? "air75-s4" : rawValue + "-s4" }
     var sideModeLimit: UInt8 { sideCount == 5 ? 3 : 4 }
     var qualifiedFirmware: String { switch self { case .air75: return "1.0.23.6"; case .kick75: return "4.0.18.6";
+        case .air75ISO: return "2.0.2.8"
+        case .air75JIS: return "2.0.0.7"
         case .node75LP: return "1.0.10.6"
         case .node75HP: return "1.0.10.6"
         case .air65: return "1.0.5.6"
@@ -397,10 +412,10 @@ enum USBKeyboardModel: String, CaseIterable {
         case .node100LP: return "1.0.7.6"
         case .node100HP: return "1.0.7.6"
     } }
-    var minimumFirmware: String { self == .air75 ? "1.0.16.6" : qualifiedFirmware }
+    var minimumFirmware: String { self == .air75 ? "1.0.16.6" : isAir75Family ? "2.0.0.7" : qualifiedFirmware }
     func hasQualifiedFirmware(_ firmware:[UInt8]) -> Bool {
         guard firmware.count == 8,firmware[3] == 0xaa,firmware[5] == 0 else { return false }
-        return S4.firmwareVersion(firmware) == qualifiedFirmware || (self == .air75 && S4.isAirLinkFirmware(firmware))
+        return S4.firmwareVersion(firmware) == qualifiedFirmware || usesAirLinkPalette(firmware)
     }
     func supportsFunctionKeyAdaptation(_ firmware:[UInt8]) -> Bool {
         self != .air65 && S4.supportsPerKey(firmware,model:self)
@@ -430,11 +445,11 @@ enum S4 {
     static func isAirLinkFirmware(_ firmware:[UInt8]) -> Bool {
         firmware.count == 8 && Array(firmware.prefix(6)) == [0,0,2,170,7,0]
     }
-    static func hasAirPresetAliases(_ firmware:[UInt8]) -> Bool {
-        Array(firmware.prefix(6)) == [23,0,1,170,6,0] || isAirLinkFirmware(firmware)
+    static func hasAirPresetAliases(_ firmware:[UInt8], model: USBKeyboardModel) -> Bool {
+        (model == .air75 && Array(firmware.prefix(6)) == [23,0,1,170,6,0]) || model.usesAirLinkPalette(firmware)
     }
     static func stateLength(_ firmware: [UInt8], model: USBKeyboardModel = .air75) -> Int? {
-        if model == .air75 && isAirLinkFirmware(firmware) {return 22}
+        if model.usesAirLinkPalette(firmware) {return 22}
         if model != .air75 && model != .kick75 { return model.hasQualifiedFirmware(firmware) ? 17 : nil }
         if model == .kick75 {
             guard firmware.count == 8, firmware[3] == 0xaa, firmware[2] == 4, firmware[1] == 0, [UInt8(15),18].contains(firmware[0]), firmware[4] == 6, firmware[5] == 0 else { return nil }
@@ -452,11 +467,11 @@ enum S4 {
         return isAirLinkFirmware(firmware) || (stateLength(firmware, model: model) != nil && (firmware[1] > 0 || firmware[0] >= 16))
     }
     static func renderedCustomByte(_ value: UInt8, index: Int, firmware: [UInt8], model: USBKeyboardModel = .air75) -> UInt8 {
-        guard model == .air75, stateLength(firmware, model: model) == 22 else { return value }
+        guard model.isAir75Family, stateLength(firmware, model: model) == 22 else { return value }
         // 1.0.23.6's palette renderer (0x9bb0) uses HSV value capped at 200
         // (0xce80). The unlabelled final LED additionally scales green/blue.
         let scaled = Int(value) * 200 / 255
-        return UInt8(index >= 250 ? scaled * 150 / 255 : scaled)
+        return UInt8(index > (model.keyCount - 1) * 3 ? scaled * 150 / 255 : scaled)
     }
     static func renderedCustomColors(_ colors: [UInt8], firmware: [UInt8], model: USBKeyboardModel = .air75) -> [UInt8] {
         colors.enumerated().map { renderedCustomByte($0.element, index: $0.offset, firmware: firmware, model: model) }
@@ -469,6 +484,30 @@ enum S4 {
             }
             return UInt8(input)
         }
+    }
+    // D2 exposes rendered bytes, including at full brightness. Use both readbacks
+    // to disambiguate raw palette entries that round to the same full-bright byte.
+    static func airLinkPalette(full: [UInt8], original: [UInt8], state: [UInt8], firmware: [UInt8], brightnessLast: Bool, model: USBKeyboardModel = .air75) throws -> [UInt8] {
+        guard full.count == model.keyCount * 3, original.count == full.count, state.count == 22 else {
+            throw failure("INVALID_BACKUP", "Invalid AIRLINK original or full-bright palette.")
+        }
+        let low = try paletteFromRendered(full, firmware: firmware, model: model)
+        guard full != original else { return low }
+        let high = try paletteFromRendered(full, firmware: firmware, high: true, model: model)
+        let rgbValue = Int(state[6..<9].max()!) * 200 / 255
+        let likely = brightnessLast ? [Int(state[1]) * 2, rgbValue] : [rgbValue, Int(state[1]) * 2]
+        for value in likely + Array(0...200) {
+            var raw = [UInt8]()
+            for i in full.indices {
+                guard let candidate = (low[i]...high[i]).first(where: {
+                    let channel = Int($0) * value / 255
+                    return (i > (model.keyCount - 1) * 3 ? channel * 150 / 255 : channel) == Int(original[i])
+                }) else { break }
+                raw.append(candidate)
+            }
+            if raw.count == full.count { return raw }
+        }
+        throw failure("CUSTOM_BACKUP_LOSSY", "未能核对原灯效的全部键灯。请重试，原始配色已保留。")
     }
     static func validGeometry(_ value: [UInt8]) -> Bool {
         value.count == 8 && value[0] <= 1 && Array(value[1...4]) == [8,4,6,16] &&
@@ -501,10 +540,10 @@ enum S4 {
         // are never changed by this software, so never replay them from a
         // stale journal, even when they are valid setter values. Firmware or
         // another configurator may change these fields while USB is absent.
-        var payload = Array(target.prefix(17))
+        var payload = Array(target.prefix(model.supportsSideControl ? 17 : 9))
         // 1.0.23.6 also mirrors the keyboard-owned preset shape at byte 5.
         // Retain its live value when committing the complete main/side prefix.
-        if model == .air75, hasAirPresetAliases(firmware) { payload[5] = current[5] }
+        if hasAirPresetAliases(firmware, model:model) { payload[5] = current[5] }
         return [StateWriteSegment(address: 0, payload: payload)]
     }
     // 1.0.23.6 stores the main colour as byte HSV, with V scaled to 200.
@@ -539,16 +578,16 @@ enum S4 {
         return result.map(UInt8.init)
     }
     static func stableAirLinkMainColor(_ state:[UInt8],firmware:[UInt8],model:USBKeyboardModel) -> Bool {
-        guard model == .air75,isAirLinkFirmware(firmware),state.count == 22 else {return true}
+        guard model.usesAirLinkPalette(firmware),state.count == 22 else {return true}
         let color=Array(state[6..<9])
         return mainColorReadback(color)==color
     }
     static func requireRestorableMainColor(_ state:[UInt8],firmware:[UInt8],model:USBKeyboardModel,original:Bool=false) throws {
-        if original && model == .air75 && isAirLinkFirmware(firmware) && state.first == 21 {
-            throw failure("AIRLINK_ORIGINAL_MODE_UNVERIFIED", "请先在 NuPhyIO 选择一种原厂背光灯效；当前自定义灯效的亮度尚不能可靠恢复。侧灯仍可使用。")
+        if original && model.usesAirLinkPalette(firmware) && state.first == 21 {
+            throw failure("AIRLINK_ORIGINAL_MODE_UNVERIFIED", "这份旧恢复记录缺少自定义背光的亮度校验，已保留原记录。")
         }
         guard stableAirLinkMainColor(state,firmware:firmware,model:model) else {
-            throw failure("AIRLINK_COLOR_RESTORE_UNVERIFIED", "当前固件的这组主灯颜色尚不能可靠恢复。可使用侧灯模式，或在 NuPhyIO 将主灯颜色设为白色后再启用背光。")
+            throw failure("AIRLINK_COLOR_RESTORE_UNVERIFIED", "原主灯颜色无法精确还原，已暂停背光写入。")
         }
     }
     static func exactMainColorInput(_ target: [UInt8]) throws -> [UInt8] {
@@ -575,11 +614,11 @@ enum S4 {
         // The six additional qualified S4 firmwares allocate 17 bytes for D5
         // but never fill offsets 5/13; both D6 tables skip those entries.
         // They are heap residue, not configuration. Other bytes stay exact.
-        let qualifiedAdditional = model != .air75 && model != .kick75 && model.hasQualifiedFirmware(firmware)
+        let qualifiedAdditional = !model.isAir75Family && model != .kick75 && model.hasQualifiedFirmware(firmware)
         let unusedPaletteSlots = (model == .air75 && Array(firmware.prefix(6)) == [0x10, 0, 1, 0xaa, 6, 0]) || qualifiedAdditional
         // 1.0.23.6 D5 now mirrors shape at offset 5, but still never populates
         // offset 13. Its D6 dispatch table skips 13 (official binary 0x44424).
-        let unusedSidePalette = model == .air75 && hasAirPresetAliases(firmware)
+        let unusedSidePalette = hasAirPresetAliases(firmware, model:model)
         return expected.indices.allSatisfy {
             (unusedPaletteSlots && ($0 == 5 || $0 == 13)) || (unusedSidePalette && $0 == 13) || expected[$0] == observed[$0]
         }
@@ -589,14 +628,15 @@ enum S4 {
         var ownedTarget = expected
         // The full comparator stays available for exact snapshot comparisons;
         // writes/restoration verify the fields this application actually owns.
+        if !model.supportsSideControl { ownedTarget.replaceSubrange(9..<17, with: observed[9..<17]) }
         if length == 22 { ownedTarget.replaceSubrange(17..<22, with: observed[17..<22]) }
-        if model == .air75, hasAirPresetAliases(firmware) { ownedTarget[5] = observed[5] }
+        if hasAirPresetAliases(firmware, model:model) { ownedTarget[5] = observed[5] }
         return statesMatch(ownedTarget, observed, firmware: firmware, model: model)
     }
     static func presetFieldsDiffer(_ saved: [UInt8], _ current: [UInt8], firmware: [UInt8], model: USBKeyboardModel = .air75) -> Bool {
         guard stateLength(firmware, model: model) == 22, saved.count == 22, current.count == 22 else { return false }
         return saved.suffix(5) != current.suffix(5) ||
-            (model == .air75 && hasAirPresetAliases(firmware) && saved[5] != current[5])
+            (hasAirPresetAliases(firmware, model:model) && saved[5] != current[5])
     }
     static func checksum(_ bytes: [UInt8]) -> UInt8 {
         bytes.dropFirst(4).reduce(UInt8(0)) { $0 &+ $1 }
@@ -719,6 +759,11 @@ struct LightingBackup: Codable, Equatable {
     // Legacy journals own both zones. New side-only leases never restore main
     // settings or palettes, including rollback, reconnect and shutdown.
     var sideOnly: Bool? = nil
+    // Older combined leases include the side zone even on boards now limited to key lights.
+    var mainOnly: Bool? = nil
+    // Schema 3 records whether restoring the AIRLINK original requires a final
+    // brightness-only D6. Nil means the physical palette has never been written.
+    var brightnessLast: Bool? = nil
 }
 
 // Mac and Win have separate lighting configurations. Retain the inactive
@@ -734,7 +779,11 @@ struct LightingJournals {
     var hasLegacy: Bool { FileManager.default.fileExists(atPath: legacyURL.path) }
     func decode(_ data: Data) throws -> LightingBackup {
         let record = try JSONDecoder().decode(LightingBackup.self, from: data)
-        guard ((record.schema == 1 && record.sideOnly != true) || (record.schema == 2 && record.sideOnly == true && record.customColors == nil)), record.vendorID == 0x19f5, record.productID == productID,
+        let airLink = record.schema == 3 && model.usesAirLinkPalette(record.firmware) &&
+            record.sideOnly != true && (record.customColors == nil) == (record.brightnessLast == nil)
+        let legacy = record.brightnessLast == nil && ((record.schema == 1 && record.sideOnly != true) ||
+            (record.schema == 2 && record.sideOnly == true && record.customColors == nil))
+        guard (airLink || legacy), record.vendorID == 0x19f5, record.productID == productID,
               S4.readableState(record.state, firmware: record.firmware, model: model), record.renderedColors.count == model.totalCount * 3,
               record.customColors == nil || record.customColors?.count == model.keyCount * 3,
               (record.lightingProfile ?? 0) <= 1 else {
@@ -801,13 +850,12 @@ struct LightingJournals {
         }
         return destination.resolvingSymlinksInPath()
     }
-    func saveCustomColors(_ colors: [UInt8], record: LightingBackup, serial: String) throws -> LightingBackup {
+    func saveCustomColors(_ colors: [UInt8], record: LightingBackup, serial: String, brightnessLast: Bool? = nil) throws -> LightingBackup {
         guard colors.count == model.keyCount * 3 else { throw failure("INVALID_BACKUP", "Invalid custom palette size.") }
         let source = url(record.lightingProfile ?? 0)
         let original = try read(source, serial: serial)
-        guard original.createdAt == record.createdAt, original.firmware == record.firmware,
-              original.state == record.state else { throw failure("INVALID_BACKUP", "The recovery record changed before palette capture.") }
-        var updated = original; updated.customColors = colors
+        guard original == record, original.customColors == nil, (record.schema == 3) == (brightnessLast != nil) else { throw failure("INVALID_BACKUP", "The recovery record changed before palette capture.") }
+        var updated = original; updated.customColors = colors; updated.brightnessLast = brightnessLast
         let temporary = source.appendingPathExtension(UUID().uuidString + ".tmp")
         defer { try? FileManager.default.removeItem(at: temporary) }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1114,7 +1162,7 @@ final class Air75Device {
         return LightingJournals(legacyURL: base, model: model, productID: productID)
     }
     var keyLedCount: Int { model.keyCount }
-    var customColorScale: Int { model == .air75 && S4.stateLength(firmware, model: model) == 22 ? 200 : 255 }
+    var customColorScale: Int { model.isAir75Family && S4.stateLength(firmware, model: model) == 22 ? 200 : 255 }
     var backupURL: URL { journals.url(lightingProfile) }
     var functionKeyBackupURL: URL { historicalAirFunctionKey ?? journals.legacyURL.deletingLastPathComponent().appendingPathComponent("function-key-backup.json") }
     // Keep all keyboard originals in the same physical-device directory.
@@ -1130,6 +1178,8 @@ final class Air75Device {
     private var key: UInt8 = 0
     private var lightingProfile: UInt8 = 0
     private var serial = ""
+    private var hidCountryCode = 0
+    private var keycapDeviceId: String?
     private var journalIdentity = "unidentified"
     private var backup: LightingBackup?
     private var mutationAttempted = false
@@ -1141,6 +1191,7 @@ final class Air75Device {
     private var lastPaint: [UInt8]?
     private var lastRGBWriteAt: TimeInterval?
     private var protocolReady = false
+    private var lastIdentityReadAt: TimeInterval?
     private var identified = false
     private var compatibilityError: BridgeError?
     private var keyRecoveryError: BridgeError?
@@ -1207,7 +1258,7 @@ final class Air75Device {
 
     init(backupURL: URL, testModel: USBKeyboardModel = .air75, testLocation: (() -> Int)? = nil, testSerial: (() -> String)? = nil, testUptime: (() -> TimeInterval)? = nil, testExchange: (([UInt8]) throws -> [UInt8])? = nil) {
         baseBackupURL = backupURL
-        model = testModel; productID = [USBKeyboardModel.air75:0x1028,.kick75:0x1026,.node75LP:0x1030,.node75HP:0x1031,.node100LP:0x1037,.node100HP:0x1036,.air65:0x102b,.air100:0x102d][testModel]!
+        model = testModel; productID = [USBKeyboardModel.air75:0x1028,.air75ISO:0x102a,.air75JIS:0x1029,.kick75:0x1026,.node75LP:0x1030,.node75HP:0x1031,.node100LP:0x1037,.node100HP:0x1036,.air65:0x102b,.air100:0x102d][testModel]!
         self.testExchange = testExchange; self.testLocation = testLocation; self.testSerial = testSerial; self.testUptime = testUptime
     }
     deinit { closeTransport(); inputBuffer.deallocate() }
@@ -1228,7 +1279,25 @@ final class Air75Device {
     private func requireConnected() throws {
         guard connected else { throw failure("NOT_CONNECTED", "Connect Air75 V3 or Kick75 by USB first.") }
     }
+    // Some devices set the HID country only on the typing interface. Enumerate
+    // descriptors for this physical USB location without opening an input device.
+    private func readKeycapCountry(_ selected: IOHIDDevice, product: Int, location: Int) -> Int {
+        let vendorCountry = propertyInt(selected, kIOHIDCountryCodeKey) ?? 0
+        guard location != 0 else { return vendorCountry }
+        let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+        let match: [String:Any] = [kIOHIDVendorIDKey:0x19f5,kIOHIDProductIDKey:product,
+                                   kIOHIDLocationIDKey:location,kIOHIDTransportKey:"USB",
+                                   kIOHIDPrimaryUsagePageKey:1,kIOHIDPrimaryUsageKey:6]
+        IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
+        let keyboards = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> ?? []
+        let codes = Set(([vendorCountry] + keyboards.compactMap { propertyInt($0,kIOHIDCountryCodeKey) }).filter { $0 > 0 })
+        return codes.count == 1 ? codes.first! : 0
+    }
     private func adoptConnectionIdentity(_ nextModel:USBKeyboardModel,_ nextProduct:Int,_ nextSerial:String,_ nextLocation:Int) {
+        if Air75JournalScope.trusted(nextSerial) {
+            let identity = "NuPhy-keycaps-v1|19f5|\(nextProduct)|\(nextSerial)"
+            keycapDeviceId = SHA256.hash(data: Data(identity.utf8)).map { String(format:"%02x",$0) }.joined()
+        } else { keycapDeviceId = nil }
         let nextIdentity = nextSerial.isEmpty ? "location-\(nextLocation)" : nextSerial.utf8.map { String(format:"%02x",$0) }.joined()
         scopeCheckedOnHandle = false
         historicalAirFunctionKey = nil
@@ -1291,7 +1360,9 @@ final class Air75Device {
         let nextProduct = propertyInt(selected,kIOHIDProductIDKey) ?? 0
         let nextModel = USBKeyboardModel.identify(vendor: 0x19f5, product: nextProduct)!
         let nextSerial = IOHIDDeviceGetProperty(selected, kIOHIDSerialNumberKey as CFString) as? String ?? ""
-        adoptConnectionIdentity(nextModel,nextProduct,nextSerial,propertyInt(selected,kIOHIDLocationIDKey) ?? 0)
+        let location = propertyInt(selected,kIOHIDLocationIDKey) ?? 0
+        adoptConnectionIdentity(nextModel,nextProduct,nextSerial,location)
+        hidCountryCode = nextModel == .air75ISO ? readKeycapCountry(selected,product:nextProduct,location:location) : 0
         device=selected;removed=false
         let context = Unmanaged.passUnretained(self).toOpaque()
         IOHIDDeviceRegisterInputReportCallback(selected, inputBuffer, 64, { context, result, _, _, reportID, report, count in
@@ -1399,6 +1470,7 @@ final class Air75Device {
         lightingProfile = geometry[0]
     }
     private func verifyLightingProfileForWrite() throws {
+        try refreshVerifiedIdentity()
         try refreshLightingProfile()
         if let saved = backup, Array(saved.firmware.prefix(6)) != Array(firmware.prefix(6)) {
             armed = false
@@ -1443,6 +1515,17 @@ final class Air75Device {
         if Array(firmware.prefix(6)) != Array(newFirmware.prefix(6)) { protocolReady = false }
         key = newKey; firmware = newFirmware
         identified = true
+        lastIdentityReadAt = transactionUptime
+    }
+    private func refreshVerifiedIdentity(force: Bool = false) throws {
+        if protocolReady && (force || transactionUptime - (lastIdentityReadAt ?? 0) >= 4) {
+            try readIdentity()
+            if !protocolReady {
+                armed = false
+                compatibilityError = failure("SESSION_CHANGED", "键盘固件已更换，正在重新检测灯光。")
+            }
+        }
+        guard protocolReady else { throw compatibilityError ?? failure("UNSUPPORTED_PROTOCOL", "正在重新连接键盘，请稍候。") }
     }
     private func identify() throws {
         try readIdentity()
@@ -1526,7 +1609,7 @@ final class Air75Device {
         return result
     }
     private var capabilities: [String: Any] {
-        ["perKey": protocolReady && S4.supportsPerKey(firmware, model: model), "sideWholeZone": protocolReady,
+        ["perKey": protocolReady && S4.supportsPerKey(firmware, model: model), "sideWholeZone": protocolReady && model.supportsSideControl,
          "sidePixels": false, "mainWholeZone": protocolReady, "stockEffects": protocolReady && model == .kick75, "perKeyFirmwareRequired": model.minimumFirmware, "functionKeyAdaptation": protocolReady && model.supportsFunctionKeyAdaptation(firmware), "protocol": model.protocolName, "stateBytes": S4.stateLength(firmware, model: model) ?? 0,
          "readProbeVerified": protocolReady, "connectionWake": supportsConnectionWake,"boardSleepLease":supportsBoardSleepLease]
     }
@@ -1679,6 +1762,8 @@ final class Air75Device {
         if connected && identified {
             result["model"] = model.name; result["modelId"] = model.rawValue
             result["vendorId"] = 0x19f5; result["productId"] = productID
+            result["keycapDeviceId"] = keycapDeviceId as Any? ?? NSNull()
+            result["hidCountryCode"] = hidCountryCode
             result["keyLedCount"] = model.keyCount; result["sideLedCount"] = model.sideCount
             result["state"] = state
             result["lightingProfile"] = lightingProfile
@@ -1692,7 +1777,12 @@ final class Air75Device {
     func status() throws -> [String: Any] {
         var state:[UInt8]?
         if connected && protocolReady {
-            do {state = try readState();try selectRecoveryProfile()}
+            do {
+                // D5 can still decode with the old layout after an in-place update.
+                try refreshVerifiedIdentity(force: !S4.supportsPerKey(firmware, model: model))
+                state = try readState()
+                try selectRecoveryProfile()
+            }
             catch {
                 protocolReady = false;armed = false
                 compatibilityError=(error as? BridgeError) ?? failure("PROTOCOL_PROBE_FAILED",error.localizedDescription)
@@ -2170,6 +2260,7 @@ final class Air75Device {
     }
     private func ensureBackup(requirePerKey: Bool = true, sideOnly: Bool = false, expectedProfile: UInt8? = nil) throws {
         _ = try requireConnected()
+        if protocolReady { try refreshVerifiedIdentity() }
         if requirePerKey, model.globalPalette, !deferredProfiles.isEmpty {
             // Kick's D8 palette is global, while D5/D6 state is per profile.
             // Do not create a second profile's baseline from a leased palette.
@@ -2181,7 +2272,7 @@ final class Air75Device {
             _ = try restoreSide()
         }
         if mutationAttempted, let retained=backup {
-            if !sideOnly {try S4.requireRestorableMainColor(retained.state,firmware:firmware,model:model,original:true)}
+            if !sideOnly && retained.schema != 3 {try S4.requireRestorableMainColor(retained.state,firmware:firmware,model:model,original:true)}
             return
         }
         guard !recoveryPending else {
@@ -2190,20 +2281,30 @@ final class Air75Device {
         guard protocolReady, !requirePerKey || S4.supportsPerKey(firmware, model: model) else { throw failure("PER_KEY_UNSUPPORTED", "此固件尚不支持逐键灯效；Kick75 请通过 NuPhyIO 更新到 4.0.18.6，原生灯效仍可使用。") }
         let state = try readState()
         try requireExpectedLightingProfile(expectedProfile)
-        if !sideOnly {try S4.requireRestorableMainColor(state,firmware:firmware,model:model,original:true)}
+        let verifyAirLinkOriginal = !sideOnly && state[0] != 0 && model.usesAirLinkPalette(firmware) &&
+            (state[0] == 21 || !S4.stableAirLinkMainColor(state, firmware: firmware, model: model))
+        if !sideOnly && !verifyAirLinkOriginal { try S4.requireRestorableMainColor(state,firmware:firmware,model:model,original:true) }
         let capturedProfile = lightingProfile
         guard state[9] <= 4 else { throw failure("UNSUPPORTED_SIDE_MODE", "The current side mode is outside the five stock modes; no configuration was changed.") }
         if !sideOnly && model == .air75 && state.count == 17 && state[0] == 21 && state[1] != 100 {
             throw failure("CUSTOM_BACKUP_LOSSY", "Another custom renderer is active below 100% brightness. Its original RAM values cannot be recovered exactly; select a stock effect first.")
         }
         let colors = sideOnly ? [UInt8](repeating: 0, count: model.totalCount * 3) : try readRGB()
+        if verifyAirLinkOriginal {
+            let ownedStateStable = S4.ownedStateMatches(state, try readState(), firmware: firmware, model: model)
+            let pixelsStable = state[0] == 21 ? (try readRGB()).prefix(model.keyCount * 3) == colors.prefix(model.keyCount * 3) : true
+            if !ownedStateStable || !pixelsStable {
+                throw failure("ORIGINAL_LIGHTING_CHANGED", "键盘的原灯效仍在变化，请暂停其他灯效后重试。")
+            }
+        }
         try refreshLightingProfile()
         try requireExpectedLightingProfile(expectedProfile)
         guard capturedProfile == lightingProfile else {
             throw failure("LIGHTING_PROFILE_CHANGED", "键盘档位已改变，请重新播放灯效。")
         }
-        let record = LightingBackup(schema: sideOnly ? 2 : 1, createdAt: ISO8601DateFormatter().string(from: Date()), productID: productID, serial: serial,
-                                    firmware: firmware, state: state, renderedColors: colors, lightingProfile: lightingProfile, sideOnly: sideOnly ? true : nil)
+        let record = LightingBackup(schema: verifyAirLinkOriginal ? 3 : (sideOnly ? 2 : 1), createdAt: ISO8601DateFormatter().string(from: Date()), productID: productID, serial: serial,
+                                    firmware: firmware, state: state, renderedColors: colors, lightingProfile: lightingProfile, sideOnly: sideOnly ? true : nil,
+                                    mainOnly: !model.supportsSideControl && !sideOnly ? true : nil)
         do {
             try FileManager.default.createDirectory(at: backupURL.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
@@ -2226,10 +2327,10 @@ final class Air75Device {
         catch { throw failure("BACKUP_SAVE_FAILED", "No lighting was changed because the backup could not be saved: \(error.localizedDescription)") }
     }
     private func writeStateVerified(_ state: [UInt8]) throws {
-        // New AIRLINK D5 can expose either raw RGB cache or HSV reconstruction.
-        // Only invariant colors have identical meaning in both paths. Preserve
-        // exact verification, and refuse unsupported originals before takeover.
-        try S4.requireRestorableMainColor(state,firmware:firmware,model:model)
+        // For the saved schema-3 color, try raw RGB first. Use a different
+        // encoding only after a confirmed HSV-only readback on this keyboard.
+        let verifiedOriginalColor = backup?.schema == 3 && backup?.state[6..<9] == state[6..<9]
+        if !verifiedOriginalColor { try S4.requireRestorableMainColor(state,firmware:firmware,model:model) }
         try verifyLightingProfileForWrite()
         let expectedProfile = lightingProfile
         let current = try readState()
@@ -2253,14 +2354,103 @@ final class Air75Device {
             if S4.ownedStateMatches(state, lastRead, firmware: firmware, model: model) { return }
             if attempt < 4 { pump(0.12) }
         }
+        if verifiedOriginalColor {
+            let rgb = Array(state[6..<9])
+            var quantized = state
+            quantized.replaceSubrange(6..<9, with: S4.mainColorReadback(rgb))
+            if quantized != state, S4.ownedStateMatches(quantized, lastRead, firmware: firmware, model: model) {
+                let encoded = try S4.exactMainColorInput(rgb)
+                try writeOriginalSegment(address: 6, payload: encoded, profile: expectedProfile)
+                lastRead = try readState()
+                try requireOwnedLightingProfile(expectedProfile)
+                if S4.ownedStateMatches(state, lastRead, firmware: firmware, model: model) { return }
+            }
+        }
         diagnostic("D6 verify expected=\(state) actual=\(lastRead)")
         throw failure(S4.stateMismatchCode(expected: state, observed: lastRead), "D5 mismatch: expected \(state), observed \(lastRead).")
+    }
+    private func writeOriginalSegment(address: Int, payload: [UInt8], profile: UInt8) throws {
+        try verifyLightingProfileForWrite()
+        try requireOwnedLightingProfile(profile)
+        guard try request(0xd6, length: payload.count, address: address, payload: payload) == payload else {
+            throw failure("STATE_ACK_MISMATCH", "The keyboard did not acknowledge the original lighting setting.")
+        }
+        pump(0.12)
+    }
+    private func originalLightingMatches(_ saved: LightingBackup) throws -> Bool {
+        let state = try readState()
+        try requireOwnedLightingProfile(saved.lightingProfile ?? 0)
+        guard S4.ownedStateMatches(saved.state, state, firmware: firmware, model: model) else { return false }
+        guard saved.state[0] == 21 else { return true }
+        let rgb = try readRGB()
+        try refreshLightingProfile()
+        try requireOwnedLightingProfile(saved.lightingProfile ?? 0)
+        return rgb.prefix(model.keyCount * 3) == saved.renderedColors.prefix(model.keyCount * 3)
+    }
+    // Changing D6 mode loads the existing table without replacing it. Prove
+    // reversibility with that table still on the device, before permitting D8.
+    @discardableResult
+    private func restoreAirLinkSettings(_ saved: LightingBackup) throws -> Bool {
+        if saved.brightnessLast == nil, try originalLightingMatches(saved) { return false }
+        let profile = saved.lightingProfile ?? 0
+        try writeStateVerified(saved.state)
+        if saved.brightnessLast != true, try originalLightingMatches(saved) { return false }
+        if saved.state[0] == 21 && saved.brightnessLast != false {
+            try writeOriginalSegment(address: 1, payload: [saved.state[1]], profile: profile)
+            if try originalLightingMatches(saved) { return true }
+        }
+        if saved.state[0] == 21, let captured = saved.customColors, try matchAirLinkDimmedPixels(saved, captured: captured) {
+            return saved.brightnessLast == true
+        }
+        throw failure("RESTORE_COLOR_MISMATCH", "键盘返回的灯光与原设置不一致，原始恢复记录已保留。")
+    }
+    // A dimmed pixel can distinguish two D8 values which D2 rounds to the
+    // same full-bright byte. Correct only those pixels, within that interval.
+    private func matchAirLinkDimmedPixels(_ saved: LightingBackup, captured: [UInt8]) throws -> Bool {
+        let full = S4.renderedCustomColors(captured, firmware: firmware, model: model)
+        let low = try S4.paletteFromRendered(full, firmware: firmware, model: model)
+        let high = try S4.paletteFromRendered(full, firmware: firmware, high: true, model: model)
+        let maxSteps = captured.indices.map { Int(high[$0]) - Int(low[$0]) }.max() ?? 0
+        var palette = captured
+        for _ in 0..<maxSteps {
+            let state = try readState()
+            try requireOwnedLightingProfile(saved.lightingProfile ?? 0)
+            guard S4.ownedStateMatches(saved.state, state, firmware: firmware, model: model) else { return false }
+            let actual = try readRGB()
+            var next = palette
+            for i in palette.indices where actual[i] != saved.renderedColors[i] {
+                if actual[i] < saved.renderedColors[i], palette[i] < high[i] { next[i] += 1 }
+                else if actual[i] > saved.renderedColors[i], palette[i] > low[i] { next[i] -= 1 }
+                else { return false }
+            }
+            if palette == next { return true }
+            try writeRGB(next, previous: palette)
+            palette = next
+            pump(1.15)
+        }
+        return try originalLightingMatches(saved)
+    }
+    private func capturePaletteForSession(_ working: [UInt8]) throws {
+        try writeStateVerified(working)
+        guard let saved = backup, saved.customColors == nil, working.count == 22 || model.globalPalette else { return }
+        let full = Array(try readRGB().prefix(model.keyCount * 3))
+        let colors: [UInt8]
+        var brightnessLast: Bool?
+        if saved.schema == 3 {
+            brightnessLast = try restoreAirLinkSettings(saved)
+            if saved.state[0] == 21 {
+                colors = try S4.airLinkPalette(full: full, original: Array(saved.renderedColors.prefix(model.keyCount * 3)), state: saved.state, firmware: firmware, brightnessLast: brightnessLast == true, model: model)
+            } else { colors = try S4.paletteFromRendered(full, firmware: firmware, model: model) }
+        } else { colors = try S4.paletteFromRendered(full, firmware: firmware, model: model) }
+        try verifyLightingProfileForWrite()
+        backup = try journals.saveCustomColors(colors, record: saved, serial: serial, brightnessLast: brightnessLast)
+        if saved.schema == 3 { try writeStateVerified(working) }
     }
     private func sideStateMatches(_ expected: [UInt8], _ observed: [UInt8]) -> Bool {
         guard expected.count == observed.count, observed.count >= 17 else { return false }
         var target = observed
         target.replaceSubrange(9..<17, with: expected[9..<17])
-        return S4.ownedStateMatches(target, observed, firmware: firmware, model: model)
+        return S4.statesMatch(target, observed, firmware: firmware, model: model)
     }
     private func requireExpectedLightingProfile(_ expected: UInt8?) throws {
         if let expected = expected, expected != lightingProfile {
@@ -2347,14 +2537,7 @@ final class Air75Device {
         if next.count == 22 { next.replaceSubrange(6..<9, with: [255,255,255]) }
         mutationAttempted = true
         do {
-            try writeStateVerified(next)
-            if next.count == 22 || model.globalPalette, let saved = backup, saved.customColors == nil {
-                // Capture the board's loaded custom palette before the first
-                // D8 can change it. The state-only journal already protects
-                // crashes during this temporary switch to custom mode.
-                let custom = try S4.paletteFromRendered(Array(try readRGB().prefix(model.keyCount * 3)), firmware: firmware, model: model)
-                backup = try journals.saveCustomColors(custom, record: saved, serial: serial)
-            }
+            try capturePaletteForSession(next)
             armed = true; firstPaintVerified = false; lastPaint = nil
             return ["armed": true, "state": next, "backupPath": backupURL.path, "verified": true]
         } catch { throw rollbackError(error) }
@@ -2405,7 +2588,7 @@ final class Air75Device {
         guard let original = backup, try loadBackup() == original else {
             throw failure("INVALID_BACKUP", "The original connection-wake backup is not durably verified.")
         }
-        try S4.requireRestorableMainColor(original.state,firmware:firmware,model:model,original:true)
+        if original.schema != 3 { try S4.requireRestorableMainColor(original.state,firmware:firmware,model:model,original:true) }
         let quietPreparation = retainedOriginal && original.customColors != nil
         var presetArchive: URL?
         if S4.presetFieldsDiffer(original.state, current, firmware: firmware, model: model) {
@@ -2414,8 +2597,10 @@ final class Air75Device {
         var ready = current
         ready[0] = 21; ready[1] = 100; ready[4] = 1
         ready.replaceSubrange(6..<9, with: [255,255,255])
-        ready[9] = 2; ready[10] = 0; ready[12] = 0; ready[13] = 0
-        ready.replaceSubrange(14..<17, with: [0,0,0])
+        if model.supportsSideControl {
+            ready[9] = 2; ready[10] = 0; ready[12] = 0; ready[13] = 0
+            ready.replaceSubrange(14..<17, with: [0,0,0])
+        }
         let black = [UInt8](repeating: 0, count: model.keyCount * 3)
         armed = false; firstPaintVerified = false; lastPaint = nil
         mutationAttempted = true
@@ -2435,11 +2620,7 @@ final class Air75Device {
                 // A fresh/state-only original must capture its persistent
                 // palette before D8. This necessarily exposes that main table;
                 // mute side lights in the same D6 and minimize the native gap.
-                try writeStateVerified(ready)
-                if original.customColors == nil {
-                    let custom = try S4.paletteFromRendered(Array(try readRGB().prefix(model.keyCount * 3)), firmware: firmware, model: model)
-                    backup = try journals.saveCustomColors(custom, record: original, serial: serial)
-                }
+                try capturePaletteForSession(ready)
             }
             try writeRGB(black)
             if quietPreparation { try writeStateVerified(ready) }
@@ -2489,7 +2670,7 @@ final class Air75Device {
             return ["armed":true,"verified":true,"state":observed,"backupPath":backupURL.path,
                     "needsRestore":true,"recoveryPending":true,"unsafeWritesNeeded":true,
                     "transition":retainedOriginal ? "retainedOriginal" : "capturedOriginal",
-                    "darkBeforeCapture":quietPreparation,"quietPreparation":quietPreparation,"sideMuted":true,
+                    "darkBeforeCapture":quietPreparation,"quietPreparation":quietPreparation,"sideMuted":model.supportsSideControl,
                     // sideMuted describes the verified stock-zone setting.
                     // Firmware-owned side indications may override its pixels;
                     // they do not invalidate a verified black main-key frame.
@@ -2500,6 +2681,9 @@ final class Air75Device {
     }
     private func writeRGB(_ colors: [UInt8], previous: [UInt8]? = nil) throws {
         try verifyLightingProfileForWrite()
+        if let saved = backup, saved.schema == 3 && saved.customColors == nil {
+            throw failure("RECOVERY_REQUIRED", "The original lighting palette has not been verified.")
+        }
         guard colors.count == model.keyCount * 3 else { throw failure("INVALID_COLORS", "Expected RGB data for \(model.keyCount) keys.") }
         // D8 carries independent index/R/G/B records. Keep the proven 13-record
         // packet size, but do not resend 84 LEDs when only task keys change.
@@ -2579,6 +2763,7 @@ final class Air75Device {
         } catch { throw rollbackError(error) }
     }
     func setSide(color: [UInt8], brightness: Int, expectedProfile: UInt8? = nil) throws -> [String: Any] {
+        guard model.supportsSideControl else { throw failure("SIDE_LIGHT_UNSUPPORTED", "Air75 V3 ISO 当前固件仅支持键面背光，无法控制侧灯。") }
         guard color.count == 3, (0...100).contains(brightness) else { throw failure("INVALID_SIDE", "side brightness must be an integer from 0 to 100.") }
         let before = try readState()
         try requireExpectedLightingProfile(expectedProfile)
@@ -2608,6 +2793,9 @@ final class Air75Device {
         _ = try requireConnected()
         if expectedProfile != nil { try refreshLightingProfile();try requireExpectedLightingProfile(expectedProfile) }
         guard let saved = backup else { return ["changed": false, "reason": "noBackup", "sideIndependent": false] }
+        guard saved.mainOnly != true else {
+            return ["changed": false, "restored": false, "verified": true, "reason": "sideUnowned", "sideIndependent": false]
+        }
         try verifyLightingProfileForWrite()
         var state = try readState()
         state.replaceSubrange(9..<17, with: saved.state[9..<17])
@@ -2672,7 +2860,7 @@ final class Air75Device {
             return result.merging(["verification": "ownedSideState", "recoveryPending": recoveryPending, "lightingProfile":lightingProfile,
                                    "deferredProfiles": deferredProfiles, "sleepRestoration": sleepResult]) { _, new in new }
         }
-        try S4.requireRestorableMainColor(saved.state,firmware:firmware,model:model,original:true)
+        if saved.schema != 3 { try S4.requireRestorableMainColor(saved.state,firmware:firmware,model:model,original:true) }
         let initialState = try readState()
         var presetArchive: URL?
         if S4.presetFieldsDiffer(saved.state, initialState, firmware: firmware, model: model) {
@@ -2683,10 +2871,13 @@ final class Air75Device {
             diagnostic("Preset fields preserved firmware=\(S4.firmwareVersion(firmware)) saved=\(Array(saved.state.suffix(5))) current=\(Array(initialState.suffix(5))) archive=\(presetArchive!.path)")
         }
         mutationAttempted = true
+        if !model.supportsSideControl && saved.mainOnly != true && !sideStateMatches(saved.state, initialState) {
+            try writeSideStateVerified(saved.state, expectedProfile: saved.lightingProfile ?? 0)
+        }
         if model == .air75 && saved.state.count == 17 && saved.state[0] == 21 {
             guard saved.state[1] == 100 else { throw failure("CUSTOM_BACKUP_LOSSY", "Cannot exactly restore a dimmed custom framebuffer.") }
         }
-        let custom = saved.customColors ?? (saved.state[0] == 21 ? Array(saved.renderedColors.prefix(model.keyCount * 3)) : nil)
+        let custom = saved.customColors ?? (saved.schema == 1 && saved.state[0] == 21 ? Array(saved.renderedColors.prefix(model.keyCount * 3)) : nil)
         if let colors = custom {
             var current = try readState()
             var fullPalette = current
@@ -2699,7 +2890,7 @@ final class Air75Device {
             try writeRGB(colors)
             // The inspected new firmware debounces palette persistence for
             // one second. Leave that idle window before completing recovery.
-            if model == .air75 && saved.customColors != nil { pump(1.15) }
+            if model.isAir75Family && saved.customColors != nil { pump(1.15) }
             guard Array(try readRGB().prefix(model.keyCount * 3)) == S4.renderedCustomColors(colors, firmware: firmware, model: model) else {
                 throw failure("RESTORE_COLOR_MISMATCH", "The original custom palette did not verify. Backup retained.")
             }
@@ -2710,6 +2901,8 @@ final class Air75Device {
             // A rejected arm may have left the board switched off throughout.
             // No write is needed to restore an already unchanged state.
             target = saved.state
+        } else if saved.schema == 3 && !restoresOff {
+            try restoreAirLinkSettings(saved)
         } else { try writeStateVerified(target) }
         if restoresOff {
             let rendered = try readRGB()
@@ -2720,7 +2913,7 @@ final class Air75Device {
         if saved.state[0] == 21 {
             pump(0.04)
             var actual = try readRGB()
-            if let captured = saved.customColors, saved.state.count == 22,
+            if saved.schema == 1, let captured = saved.customColors, saved.state.count == 22,
                Array(actual.prefix(model.keyCount * 3)) != Array(saved.renderedColors.prefix(model.keyCount * 3)) {
                 // D2 is quantized. Try the other end of each identical-output
                 // interval only where the original dimmed output needs it.
@@ -4415,6 +4608,7 @@ final class TriggerHooks {
     private var typingCodes = Set<Int>()
     private let physicalRow = LightingFunctionRow()
     private let rowPresses = LightingRowPresses()
+    private let isoPresses = LightingRowPresses(tolerance: 0.009)
     // Match two differently represented events only at their actual press times.
     private let searchAliases = LightingRowPresses(tolerance: 0.004)
     // Single-key triggers use the same positions as shared/trigger-keys.json.
@@ -4458,7 +4652,9 @@ final class TriggerHooks {
         // additional ANSI keypad positions are used by Aurora on full-size boards.
         let keypad: Set<Int> = [0x41, 0x43, 0x45, 0x47, 0x4B, 0x4C, 0x4E,
                                 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5B, 0x5C]
-        return allowedCodes.union(modifierDeviceMasks.keys).union([57,105,107,113,LightingFunctionRow.calculatorPosition]).union(keypad)
+        let regional: Set<Int> = [0x0a,0x5d,0x5e] // ISO section, JIS yen and ro
+        return allowedCodes.union(modifierDeviceMasks.keys).union([57,105,107,113,LightingFunctionRow.calculatorPosition])
+            .union(keypad).union(regional).union(LightingFunctionRow.jisPositions.keys)
     }
     static func requestedTypingCodes(_ command: [String:Any]) throws -> Set<Int> {
         let allowed = Self.allowedTypingCodes
@@ -4480,7 +4676,7 @@ final class TriggerHooks {
     }
     static func shouldTriggerTyping(type: CGEventType, code: Int, flags: CGEventFlags,
                                     autorepeat: Int64, configured: Set<Int>, synthetic: Bool = false) -> Bool {
-        guard !synthetic, code != LightingFunctionRow.calculatorPosition, configured.contains(code) else { return false }
+        guard !synthetic, code != LightingFunctionRow.calculatorPosition, LightingFunctionRow.jisPositions[code] == nil, configured.contains(code) else { return false }
         if type == .flagsChanged {
             if code == 57 { return true } // Caps Lock toggles on each physical press.
             guard let mask = modifierDeviceMasks[code] else { return false }
@@ -4493,6 +4689,7 @@ final class TriggerHooks {
         if let source = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         physicalRow.stop()
         rowPresses.clear()
+        isoPresses.clear()
         searchAliases.clear()
         tap = nil; source = nil; keyCode = nil; typingCodes.removeAll()
     }
@@ -4528,7 +4725,8 @@ final class TriggerHooks {
             throw failure("TRIGGER_MONITOR_FAILED", "macOS could not attach the lighting trigger observer.")
         }
         let watched = requestedCode.map { Set([$0]) } ?? requestedTyping
-        let observesRow = (!watched.isDisjoint(with: LightingFunctionRow.keyCodes) || watched.contains(LightingFunctionRow.calculatorPosition))
+        let observesRow = (!watched.isDisjoint(with: LightingFunctionRow.keyCodes) || watched.contains(LightingFunctionRow.calculatorPosition)
+            || !watched.isDisjoint(with:LightingFunctionRow.jisPositions.keys) || !watched.isDisjoint(with:LightingFunctionRow.isoPositions.keys))
             && IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
         let calibration = observesRow ? keyMap() : nil
         keyCode = requestedCode; typingCodes = requestedTyping; tap = newTap; source = newSource
@@ -4545,7 +4743,15 @@ final class TriggerHooks {
                 let time = self.physicalRow.lastPressUptime ?? ProcessInfo.processInfo.systemUptime
                 let alias = self.physicalRow.lastKeyboardAlias
                 let flags = CGEventSource.flagsState(.combinedSessionState)
-                if self.rowPresses.physical(code: code, alias: alias, time: time),
+                let shouldEmit: Bool
+                if LightingFunctionRow.isoPositions[code] != nil, let alias {
+                    // Pair by the session key only. Adjacent presses on the
+                    // two swapped keys must keep their own physical origins.
+                    shouldEmit = self.isoPresses.physical(code:alias, alias:nil, time:time)
+                } else {
+                    shouldEmit = self.rowPresses.physical(code:code, alias:alias, time:time)
+                }
+                if shouldEmit,
                    Self.acceptsPhysicalRow(code:code, shared:self.physicalRow.lastPressShared, flags:flags,
                                            typing:self.typingCodes, single:self.keyCode) {
                     emit(["event":"triggerKey", "keyCode":code])
@@ -4583,6 +4789,13 @@ final class TriggerHooks {
 
     private func deliverKey(_ code: Int, _ event: CGEvent) {
         let send = { emit(["event":"triggerKey", "keyCode":code]) }
+        if physicalRow.isoEnabled && LightingFunctionRow.isoPositions[code] != nil {
+            guard !IsSecureEventInputEnabled() else { isoPresses.clear(); return }
+            isoPresses.session(code:code, time:LightingFunctionRow.sessionUptime(event.timestamp), waitForHID:true) {
+                if !IsSecureEventInputEnabled() { send() }
+            }
+            return
+        }
         if !typingCodes.isEmpty && physicalRow.factorySearchEnabled &&
             (code == 55 || code == 49) {
             guard !IsSecureEventInputEnabled() else { searchAliases.clear(); return }
@@ -4919,7 +5132,7 @@ func testFunctionKeyLifecycle(_ check:@escaping (Bool,String)throws->Void, model
         case 0xa1: payload=currentFirmware
         case 0xa0: payload=[mode,8,4,model.rows,model.columns,0x80 | UInt8(model.extraKeys),0,0]
         case 0xd1: payload=[UInt8(model.totalCount)]
-        case 0xd5: payload=model == .air75 ? [6,25,4,0,1,0,0,1,64,4,60,0,1,0,255,0,0,0,0,0,0,0] : [6,25,4,0,1,0,0,1,64,2,60,0,1,0,255,0,0]
+        case 0xd5: payload=model.isAir75Family ? [6,25,4,0,1,0,0,1,64,4,60,0,1,0,255,0,0,0,0,0,0,0] : [6,25,4,0,1,0,0,1,64,2,60,0,1,0,255,0,0]
         case 0xd2: payload=Array(repeating:0,count:n)
         case 0xb1,0xb2:
             let layer=address/layerBytes,offset=address%layerBytes
@@ -5047,8 +5260,7 @@ func testAirLinkColorGuard(_ check:@escaping (Bool,String)throws->Void) throws {
                 // Accepted main colors must be exact in either representation.
                 if address<=6 && address+n>=9 {
                     let raw=Array(state[6..<9])
-                    try check(S4.mainColorReadback(raw)==raw,"accepted AIRLINK D6 is invariant in both D5 branches")
-                    state.replaceSubrange(6..<9,with:S4.mainColorReadback(raw))
+                    if name != "unstableWake" { state.replaceSubrange(6..<9,with:S4.mainColorReadback(raw)) }
                 }
             case 0xd8:
                 payload=Array(frame[8..<(8+n)]);writes.append(op)
@@ -5064,13 +5276,12 @@ func testAirLinkColorGuard(_ check:@escaping (Bool,String)throws->Void) throws {
             let record=LightingBackup(createdAt:"test",serial:"012345ABCDEF",firmware:fw,state:original,renderedColors:[UInt8](repeating:0,count:312),lightingProfile:0)
             let data=try JSONEncoder().encode(record);try data.write(to:device.backupURL);retained=data
         }
-        if name.hasPrefix("unstable") || name.hasPrefix("retained") || name=="customOriginal" {
+        if name.hasPrefix("retained") {
             do {
-                if name=="unstableArm" {_ = try device.arm()}
-                else if name=="retainedRestore" {_ = try device.restore(expectedProfile:0)}
+                if name=="retainedRestore" {_ = try device.restore(expectedProfile:0)}
                 else {_ = try device.armConnectionWake(expectedProfile:0)}
                 throw failure("SELF_TEST","unsupported original color accepted")
-            } catch let error as BridgeError {try check(error.code==(name=="customOriginal" ? "AIRLINK_ORIGINAL_MODE_UNVERIFIED" : "AIRLINK_COLOR_RESTORE_UNVERIFIED"),"uncertain original refuses takeover before mutation")}
+            } catch let error as BridgeError {try check(error.code=="AIRLINK_COLOR_RESTORE_UNVERIFIED","uncertain original refuses takeover before mutation")}
             try check(writes.isEmpty && state==original,"uncertain original color causes zero D6/D8")
             if let retained {try check(try Data(contentsOf:device.backupURL)==retained,"nonstable historical original remains byte identical")}
         } else if name=="side" {
@@ -5078,9 +5289,140 @@ func testAirLinkColorGuard(_ check:@escaping (Bool,String)throws->Void) throws {
             _ = try device.restoreSide(expectedProfile:0)
             try check(state==original && !device.recoveryPending,"side-only path preserves even a nonstable main RGB exactly")
         } else {
-            _ = try device.armConnectionWake(expectedProfile:0);_ = try device.restore(expectedProfile:0)
-            try check(state==original && !device.recoveryPending,"stable non-gray color restores exact state in either D5 branch")
+            if name == "unstableArm" { _ = try device.arm() } else { _ = try device.armConnectionWake(expectedProfile:0) }
+            _ = try device.restore(expectedProfile:0)
+            try check(state==original && !device.recoveryPending,"verified AIRLINK original restores in its own raw or HSV readback branch")
         }
+    }
+}
+
+func testAirLinkCustomTakeover(_ check: @escaping (Bool,String) throws -> Void, model: USBKeyboardModel = .air75) throws {
+    let fw: [UInt8] = model == .air75ISO ? [2,0,2,170,8,0,0,0] : [0,0,2,170,7,0,0,0]
+    let keyBytes = model.keyCount * 3
+    for scenario in ["direct", "brightnessLast", "restart", "roundingRecovery", "interruptedCapture", "unstable", "otherProfile", "unrepresentable"] {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("nuphylab-custom-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("lighting.json")
+        let original: [UInt8] = [21,37,2,0,1,0,64,0,14,4,60,2,1,0,255,0,0,3,12,34,56,2]
+        let originalRaw = (0..<keyBytes).map { UInt8(($0 * 31 + 13) % 256) }
+        var state = original, raw = originalRaw, profile: UInt8 = 0
+        let dimmed = ["brightnessLast", "restart", "roundingRecovery"].contains(scenario)
+        var value = dimmed ? 74 : 50
+        var writes = [UInt8](), readsAtZero = 0, disturbed = false
+        func pixels() -> [UInt8] {
+            raw.enumerated().map { index, byte in
+                let scaled = Int(byte) * value / 255
+                return UInt8(index >= keyBytes - 2 ? scaled * 150 / 255 : scaled)
+            }
+        }
+        let originalPixels = pixels()
+        var recoveringLegacySide = false
+        var allowRGB = false
+        let exchange: ([UInt8]) throws -> [UInt8] = { frame in
+            let op = frame[1], n = Int(frame[4]), address = Int(frame[5]) | Int(frame[6]) << 8
+            let payload: [UInt8]
+            switch op {
+            case 0xa1: payload = fw
+            case 0xa0: payload = [profile,8,4,6,16,2,0,0]
+            case 0xd1: payload = [UInt8(model.totalCount)]
+            case 0xd5: payload = state
+            case 0xd2:
+                var output = pixels() + [UInt8](repeating:0, count:60)
+                if address == 0 { readsAtZero += 1 }
+                if scenario == "unstable" && readsAtZero.isMultiple(of: 2) { output[0] ^= 1 }
+                if scenario == "unrepresentable" && value == 200 { output[1] = 211 }
+                payload = Array(output[address..<(address+n)])
+            case 0xd6:
+                payload = Array(frame[8..<(8+n)])
+                if model == .air75ISO {
+                    try check(address+n <= 9 || (recoveringLegacySide && address == 9 && n == 8), "ISO side writes restricted to recovery of a legacy lease")
+                }
+                try check(frame[7] == 0 && profile == 0, "custom capture never writes to the other profile")
+                writes.append(op)
+                state.replaceSubrange(address..<(address+n), with: payload)
+                if address <= 1 && address+n > 1 { value = 2 * Int(state[1]) }
+                if address <= 6 && address+n >= 9 { value = 200 * Int(state[6..<9].max()!) / 255 }
+                if !disturbed && state[1] == 100 {
+                    disturbed = true
+                    if scenario == "interruptedCapture" { throw failure("HID_TIMEOUT", "lost setting acknowledgement") }
+                    if scenario == "otherProfile" { profile = 1 }
+                }
+            case 0xd8:
+                try check(allowRGB && profile == 0 && frame[7] == 0, "D8 can only follow durable palette capture")
+                payload = Array(frame[8..<(8+n)])
+                for i in stride(from: 0, to: n, by: 4) {
+                    let offset = Int(payload[i]) * 3
+                    raw.replaceSubrange(offset..<(offset+3), with: payload[(i+1)..<(i+4)])
+                }
+                writes.append(op)
+            default: throw failure("SELF_TEST", "unexpected custom takeover request")
+            }
+            var reply = [UInt8](repeating:0,count:64)
+            reply[0] = 0xaa; reply[1] = op
+            reply.replaceSubrange(4..<8, with: frame[4..<8])
+            reply.replaceSubrange(8..<(8+n), with: payload)
+            reply[3] = S4.checksum(reply)
+            return reply
+        }
+        func open() throws -> Air75Device {
+            let board = Air75Device(backupURL:path,testModel:model,testSerial:{"AIRLINK-TEST"},testExchange:exchange)
+            _ = try board.connect()
+            return board
+        }
+        var device = try open()
+        if model == .air75ISO {
+            let before = writes.count
+            do { _ = try device.setSide(color:[255,0,0], brightness:50); throw failure("SELF_TEST", "ISO accepted a side command") }
+            catch let error as BridgeError { try check(error.code == "SIDE_LIGHT_UNSUPPORTED" && writes.count == before, "ISO side request fails before any write") }
+        }
+        if ["unstable","unrepresentable","otherProfile","interruptedCapture"].contains(scenario) {
+            do { _ = try device.arm(); throw failure("SELF_TEST","invalid capture granted a lease") }
+            catch let e as BridgeError { try check(["ORIGINAL_LIGHTING_CHANGED","CUSTOM_BACKUP_LOSSY","LIGHTING_PROFILE_CHANGED","HID_TIMEOUT"].contains(e.code),"\(scenario) reports the cause") }
+            try check(!writes.contains(0xd8) && raw == originalRaw, "failed preflight preserves every raw palette byte")
+            if scenario == "otherProfile" {
+                profile = 0; device = try open()
+                _ = try device.restore(expectedProfile:0)
+            }
+            try check(!device.recoveryPending && state == original && pixels() == originalPixels, "failed preflight restores original or defers to correct profile")
+            continue
+        }
+        _ = try device.arm()
+        let data = try Data(contentsOf:device.backupURL)
+        let journal = try JSONDecoder().decode(LightingBackup.self, from:data)
+        try check(journal.schema == 3 && journal.customColors?.count == keyBytes && journal.brightnessLast == dimmed, "original palette and verified brightness path saved before first paint")
+        allowRGB = true
+        _ = try device.paint([UInt8](repeating: 192, count:keyBytes), verify:true)
+        if scenario == "roundingRecovery" {
+            // Model a durably captured table whose full readback is exact but
+            // whose ambiguous raw entries differ at the original brightness.
+            var retained = journal
+            let full = S4.renderedCustomColors(originalRaw, firmware:fw, model:model)
+            let otherEnd = try S4.paletteFromRendered(full, firmware:fw, high:true, model:model)
+            try check(otherEnd != journal.customColors, "alternate full-bright inverse exists")
+            retained.customColors = otherEnd
+            try JSONEncoder().encode(retained).write(to:device.backupURL,options:.atomic)
+        }
+        var expected = original
+        if model == .air75ISO {
+            try check(journal.mainOnly == true, "ISO main lease owns only the key lights")
+            if scenario == "direct" {
+                state[10] = 44
+                expected[10] = 44
+                let writeCount = writes.count
+                let sideRestore = try device.restoreSide(expectedProfile:0)
+                try check(sideRestore["changed"] as? Bool == false && writes.count == writeCount && state[10] == 44, "a main-only ISO lease cannot restore an external side setting")
+            } else if scenario == "restart" {
+                var legacy = journal
+                legacy.mainOnly = nil
+                try JSONEncoder().encode(legacy).write(to:device.backupURL,options:.atomic)
+                state[10] = 0
+                recoveringLegacySide = true
+            }
+        }
+        if ["restart", "roundingRecovery"].contains(scenario) { device = try open() }
+        _ = try device.restore(expectedProfile:0)
+        try check(state == expected && pixels() == originalPixels && !device.recoveryPending, "all original custom LEDs and brightness verified including after reopening")
     }
 }
 
@@ -5361,11 +5703,13 @@ func testConnectionRecoveryProbes(_ check: (Bool, String) throws -> Void) throws
     try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
     defer {try? FileManager.default.removeItem(at:directory)}
     for model in [USBKeyboardModel.air75,.kick75] {
-        for fault in ["geometry","state","rgb","session","persistent","firmware"] {
+        for fault in ["geometry","state","rgb","session","persistent","firmware","updated","updatedReady"] {
             var commands=[UInt8](), injected=false, identityReads=0
             var sessionKey:UInt8=0
-            let firmware:[UInt8]=fault == "firmware" ? [99,9,9,170,6,0,0,0] : model == .kick75 ? [18,0,4,170,6,0,0,0] : [16,0,1,170,6,0,0,0]
-            let device=Air75Device(backupURL:directory.appendingPathComponent("\(model.rawValue)-\(fault).json"),testModel:model,testExchange:{frame in
+            var clock:TimeInterval = 0
+            var firmware:[UInt8]=fault == "firmware" ? [99,9,9,170,6,0,0,0] : model == .kick75 ? [18,0,4,170,6,0,0,0] : [16,0,1,170,6,0,0,0]
+            if fault == "updated" || (fault == "updatedReady" && model == .kick75) { firmware[0] = model == .air75 ? 14 : 15 }
+            let device=Air75Device(backupURL:directory.appendingPathComponent("\(model.rawValue)-\(fault).json"),testModel:model,testUptime:{clock},testExchange:{frame in
                 commands.append(frame[1]);var payload=[UInt8]()
                 switch frame[1] {
                 case 0xa1:
@@ -5378,6 +5722,7 @@ func testConnectionRecoveryProbes(_ check: (Bool, String) throws -> Void) throws
                     if fault == "geometry" && !injected {payload[4]=99;injected=true}
                 case 0xd5:
                     payload=[1,100,0,0,0,0,0,0,0,2,65,0,0,0,19,51,68]
+                    if S4.isAirLinkFirmware(firmware) { payload += [0,0,0,0,0] }
                     if fault == "state" && !injected {payload[1]=255;injected=true}
                 case 0xd2:
                     if fault == "rgb" && !injected {injected=true;throw failure("HID_TIMEOUT","simulated transient RGB read timeout")}
@@ -5394,6 +5739,14 @@ func testConnectionRecoveryProbes(_ check: (Bool, String) throws -> Void) throws
             try check(!commands.contains{[UInt8(0xb3),0xd6,0xd8].contains($0)},"reconnect probes never write lighting or keys")
             if blocked {
                 try check(state["readOnly"] as? Bool == true && identityReads == (fault == "persistent" ? 3 : 1),"permanent failure remains guarded with bounded retries")
+            } else if fault == "updated" || fault == "updatedReady" {
+                if fault == "updatedReady" { clock += 5 }
+                firmware = model == .kick75 ? [18,0,4,170,6,0,0,0] : [0,0,2,170,7,0,0,0]
+                commands.removeAll()
+                let pending = try device.status()
+                try check(pending["protocolReady"] as? Bool == false && commands == [0xa1], "same-handle firmware change retires old capabilities before D5")
+                let ready = try device.connect()
+                try check(ready["protocolReady"] as? Bool == true && commands.contains(0xd2) && !commands.contains(0xd6) && !commands.contains(0xd8), "updated firmware passes complete read-only geometry, state and RGB probes")
             } else {
                 try check(injected && identityReads >= 3,"one transient failure is recovered with a fresh session identity")
                 device.didRemove();_ = try device.connect()
@@ -6667,7 +7020,7 @@ func testAdditionalModelLifecycles(_ check: (Bool,String) throws -> Void) throws
     try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
     defer {try? FileManager.default.removeItem(at:dir)}
     var paths=Set<String>()
-    for model in USBKeyboardModel.allCases where model != .air75 && model != .kick75 {
+    for model in USBKeyboardModel.allCases where !model.isAir75Family && model != .kick75 {
         let board=Board(model),originalState=Board(model).state,originalColors=Board(model).colors
         let device=Air75Device(backupURL:dir.appendingPathComponent("original.json"),testModel:model,testExchange:board.exchange)
         let info=try device.connect(),caps=info["capabilities"] as? [String:Any] ?? [:]
@@ -7094,10 +7447,50 @@ func selfTest() throws {
                                          "defaults":[active,defaults + Array(repeating:0,count:active.count-12)],"active":active])
     }
     let extended = rowMap(extendedValues)
+    var isoWindows = [Int](repeating:0, count:98)
+    isoWindows[16] = 0x35
+    isoWindows[65] = 0x64
+    var isoMac = isoWindows
+    isoMac.swapAt(16,65)
+    func isoCodes(_ active: [Int], product: Int = 0x102a, geometry: Bool = true) -> [UInt32:Int]? {
+        LightingFunctionRow.ExtendedRow(["readOnly":true,"geometryVerified":geometry,"locationId":11,
+            "productId":product, "defaults":[isoMac,isoWindows],"active":active])?.isoLightCodes
+    }
+    try check(isoCodes(isoMac) == [0x35:0x0a,0x64:0x32], "physical ISO Mac Shift-Z extra and below-Esc positions")
+    try check(isoCodes(isoWindows) == [0x35:0x32,0x64:0x0a], "physical ISO Windows layer keeps both positions")
+    var duplicated = isoMac
+    duplicated[33] = 0x35
+    var remapped = isoMac
+    remapped[16] = 0x2c
+    try check(isoCodes(duplicated)?.isEmpty == true && isoCodes(remapped)?.isEmpty == true,
+              "non-unique or remapped ISO positions use ordinary session behavior")
+    try check(isoCodes(isoMac,product:0x1028)?.isEmpty == true && isoCodes(isoMac,product:0x1029)?.isEmpty == true &&
+              isoCodes(isoMac,geometry:false) == nil,"ANSI, JIS and unverified devices never enable ISO pairing")
+    let uptimeNow = ProcessInfo.processInfo.systemUptime
+    try check(abs(LightingFunctionRow.sessionUptime(mach_absolute_time(),now:uptimeNow) - uptimeNow) < 0.1 &&
+              abs(LightingFunctionRow.sessionUptime(DispatchTime.now().uptimeNanoseconds,now:uptimeNow) - uptimeNow) < 0.1,
+              "both hardware clock domains pair with the ISO HID report")
     func calculatorMap(_ product:Int, _ active:[Int]) -> LightingFunctionRow.ExtendedRow? {
         let layout = defaults + [178,0]
         return LightingFunctionRow.ExtendedRow(["readOnly":true,"geometryVerified":true,"locationId":11,"productId":product,
                                                 "defaults":[layout,layout],"active":active])
+    }
+    // ISO and JIS share a matrix geometry, but only JIS has these input keys.
+    var jisDefault = [Int](repeating:0, count:98)
+    jisDefault[83] = 0x8b; jisDefault[88] = 0x8a; jisDefault[89] = 0x88
+    for code in LightingFunctionRow.jisPositions.keys {
+        let usage = code & 0xffff
+        func position(_ product: Int, _ active: [Int]) -> Int? {
+            let keyMap: [String:Any] = ["readOnly":true,"geometryVerified":true,"locationId":11,"productId":product,
+                                       "defaults":[jisDefault,jisDefault],"active":active]
+            return LightingFunctionRow.lightCode(page:7,usage:UInt32(usage),calibrated:LightingFunctionRow.ExtendedRow(keyMap))
+        }
+        try check(position(0x1029,jisDefault) == code && position(0x102a,jisDefault) == nil,
+                  "JIS input-method position is scoped to the calibrated JIS device")
+        var duplicate = jisDefault; duplicate[0] = usage
+        var moved = jisDefault; moved.swapAt(0,jisDefault.firstIndex(of:usage)!)
+        try check(position(0x1029,duplicate) == nil && position(0x1029,moved) == nil,
+                  "remapped or duplicated input-method events do not light the old JIS position")
     }
     let calcPosition = LightingFunctionRow.calculatorPosition
     for board in [0x1036,0x1037] {
@@ -7207,6 +7600,7 @@ func selfTest() throws {
     try testBoardSleepLifecycle(check)
     try testConnectionWakeLifecycle(check)
     try testAirLinkColorGuard(check)
+    for model in [USBKeyboardModel.air75,.air75ISO,.air75JIS] { try testAirLinkCustomTakeover(check, model:model) }
     try testAirLinkKeyRecovery(check)
     try testFirmwareUpgradeLifecycle(check)
     try testFunctionKeyLifecycle(check)
@@ -7227,6 +7621,7 @@ enum HIDBridgeMain {
                     guard value else {throw failure("SELF_TEST",message)};count+=1
                 }
                 try testAirLinkColorGuard(check)
+                for model in [USBKeyboardModel.air75,.air75ISO,.air75JIS] { try testAirLinkCustomTakeover(check, model:model) }
                 try testAirLinkKeyRecovery(check)
                 for model in USBKeyboardModel.allCases where model != .air65 {try testFunctionKeyLifecycle(check,model:model)}
                 try testFunctionKeyRecoveryLifecycle(check,model:.air75)

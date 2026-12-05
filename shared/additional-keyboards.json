@@ -5591,5 +5591,1768 @@
       97,
       96
     ]
+  },
+  "air75-v3-iso": {
+    "name": "Air75 V3 ISO",
+    "vendorId": 6645,
+    "productIds": [
+      4138
+    ],
+    "keyCount": 85,
+    "sideCount": 20,
+    "canvasCount": 85,
+    "rows": 6,
+    "columns": 16,
+    "extraKeys": 2,
+    "qualifiedFirmware": "2.0.2.8",
+    "qualifiedFirmwares": [
+      "2.0.0.7",
+      "2.0.2.8"
+    ],
+    "minimumVersion": "2.0.0.7",
+    "businessId": "1935604237029969922",
+    "globalPalette": false,
+    "functionRow": true,
+    "unmappedIndices": [
+      84
+    ],
+    "layout": [
+      {
+        "index": 0,
+        "code": "Escape",
+        "label": "Esc",
+        "x": 0.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 1,
+        "code": "F1",
+        "label": "F1",
+        "x": 1.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 2,
+        "code": "F2",
+        "label": "F2",
+        "x": 2.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 3,
+        "code": "F3",
+        "label": "F3",
+        "x": 3.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 4,
+        "code": "F4",
+        "label": "F4",
+        "x": 4.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 5,
+        "code": "F5",
+        "label": "F5",
+        "x": 5.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 6,
+        "code": "F6",
+        "label": "F6",
+        "x": 6.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 7,
+        "code": "F7",
+        "label": "F7",
+        "x": 7.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 8,
+        "code": "F8",
+        "label": "F8",
+        "x": 8.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 9,
+        "code": "F9",
+        "label": "F9",
+        "x": 9.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 10,
+        "code": "F10",
+        "label": "F10",
+        "x": 10.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 11,
+        "code": "F11",
+        "label": "F11",
+        "x": 11.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 12,
+        "code": "F12",
+        "label": "F12",
+        "x": 12.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 13,
+        "code": "PrintScreen",
+        "label": "截图",
+        "x": 13.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 14,
+        "code": "Insert",
+        "label": "Ins",
+        "x": 14.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 15,
+        "code": "Backquote",
+        "label": "`",
+        "x": 0.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 16,
+        "code": "Digit1",
+        "label": "1",
+        "x": 1.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 17,
+        "code": "Digit2",
+        "label": "2",
+        "x": 2.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 18,
+        "code": "Digit3",
+        "label": "3",
+        "x": 3.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 19,
+        "code": "Digit4",
+        "label": "4",
+        "x": 4.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 20,
+        "code": "Digit5",
+        "label": "5",
+        "x": 5.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 21,
+        "code": "Digit6",
+        "label": "6",
+        "x": 6.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 22,
+        "code": "Digit7",
+        "label": "7",
+        "x": 7.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 23,
+        "code": "Digit8",
+        "label": "8",
+        "x": 8.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 24,
+        "code": "Digit9",
+        "label": "9",
+        "x": 9.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 25,
+        "code": "Digit0",
+        "label": "0",
+        "x": 10.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 26,
+        "code": "Minus",
+        "label": "-",
+        "x": 11.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 27,
+        "code": "Equal",
+        "label": "=",
+        "x": 12.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 28,
+        "code": "Backspace",
+        "label": "⌫",
+        "x": 13.0,
+        "y": 1,
+        "w": 2.06,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 29,
+        "code": "PageUp",
+        "label": "PgUp",
+        "x": 15.06,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 30,
+        "code": "Tab",
+        "label": "Tab",
+        "x": 0.0,
+        "y": 2,
+        "w": 1.52,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 31,
+        "code": "KeyQ",
+        "label": "Q",
+        "x": 1.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 32,
+        "code": "KeyW",
+        "label": "W",
+        "x": 2.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 33,
+        "code": "KeyE",
+        "label": "E",
+        "x": 3.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 34,
+        "code": "KeyR",
+        "label": "R",
+        "x": 4.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 35,
+        "code": "KeyT",
+        "label": "T",
+        "x": 5.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 36,
+        "code": "KeyY",
+        "label": "Y",
+        "x": 6.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 37,
+        "code": "KeyU",
+        "label": "U",
+        "x": 7.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 38,
+        "code": "KeyI",
+        "label": "I",
+        "x": 8.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 39,
+        "code": "KeyO",
+        "label": "O",
+        "x": 9.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 40,
+        "code": "KeyP",
+        "label": "P",
+        "x": 10.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 41,
+        "code": "BracketLeft",
+        "label": "[",
+        "x": 11.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 42,
+        "code": "BracketRight",
+        "label": "]",
+        "x": 12.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 43,
+        "code": "Enter",
+        "label": "Enter",
+        "x": 13.52,
+        "y": 2,
+        "w": 1.54,
+        "h": 2,
+        "canvasCount": 85
+      },
+      {
+        "index": 44,
+        "code": "PageDown",
+        "label": "PgDn",
+        "x": 15.06,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 45,
+        "code": "CapsLock",
+        "label": "Caps",
+        "x": 0.0,
+        "y": 3,
+        "w": 1.79,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 46,
+        "code": "KeyA",
+        "label": "A",
+        "x": 1.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 47,
+        "code": "KeyS",
+        "label": "S",
+        "x": 2.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 48,
+        "code": "KeyD",
+        "label": "D",
+        "x": 3.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 49,
+        "code": "KeyF",
+        "label": "F",
+        "x": 4.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 50,
+        "code": "KeyG",
+        "label": "G",
+        "x": 5.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 51,
+        "code": "KeyH",
+        "label": "H",
+        "x": 6.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 52,
+        "code": "KeyJ",
+        "label": "J",
+        "x": 7.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 53,
+        "code": "KeyK",
+        "label": "K",
+        "x": 8.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 54,
+        "code": "KeyL",
+        "label": "L",
+        "x": 9.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 55,
+        "code": "Semicolon",
+        "label": ";",
+        "x": 10.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 56,
+        "code": "Quote",
+        "label": "'",
+        "x": 11.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 57,
+        "code": "Backslash",
+        "label": "#",
+        "x": 12.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 58,
+        "code": "Home",
+        "label": "Home",
+        "x": 15.1,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 59,
+        "code": "ShiftLeft",
+        "label": "Shift",
+        "x": 0.0,
+        "y": 4,
+        "w": 1.25,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 60,
+        "code": "IntlBackslash",
+        "label": "\\",
+        "x": 1.25,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 61,
+        "code": "KeyZ",
+        "label": "Z",
+        "x": 2.24,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 62,
+        "code": "KeyX",
+        "label": "X",
+        "x": 3.24,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 63,
+        "code": "KeyC",
+        "label": "C",
+        "x": 4.24,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 64,
+        "code": "KeyV",
+        "label": "V",
+        "x": 5.24,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 65,
+        "code": "KeyB",
+        "label": "B",
+        "x": 6.24,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 66,
+        "code": "KeyN",
+        "label": "N",
+        "x": 7.24,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 67,
+        "code": "KeyM",
+        "label": "M",
+        "x": 8.24,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 68,
+        "code": "Comma",
+        "label": ",",
+        "x": 9.24,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 69,
+        "code": "Period",
+        "label": ".",
+        "x": 10.24,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 70,
+        "code": "Slash",
+        "label": "/",
+        "x": 11.24,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 71,
+        "code": "ShiftRight",
+        "label": "Shift",
+        "x": 12.24,
+        "y": 4,
+        "w": 1.82,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 72,
+        "code": "ArrowUp",
+        "label": "↑",
+        "x": 14.06,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 73,
+        "code": "End",
+        "label": "End",
+        "x": 15.06,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 74,
+        "code": "ControlLeft",
+        "label": "Ctrl",
+        "x": 0.0,
+        "y": 5,
+        "w": 1.25,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 75,
+        "code": "AltLeft",
+        "label": "Opt",
+        "x": 1.25,
+        "y": 5,
+        "w": 1.25,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 76,
+        "code": "MetaLeft",
+        "label": "⌘",
+        "x": 2.5,
+        "y": 5,
+        "w": 1.25,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 77,
+        "code": "Space",
+        "label": "",
+        "x": 3.75,
+        "y": 5,
+        "w": 6.5,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 78,
+        "code": "MetaRight",
+        "label": "⌘",
+        "x": 10.25,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 79,
+        "code": "Fn",
+        "label": "Fn",
+        "x": 11.25,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 80,
+        "code": "ControlRight",
+        "label": "Ctrl",
+        "x": 12.25,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 81,
+        "code": "ArrowLeft",
+        "label": "←",
+        "x": 13.25,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 82,
+        "code": "ArrowDown",
+        "label": "↓",
+        "x": 14.25,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      },
+      {
+        "index": 83,
+        "code": "ArrowRight",
+        "label": "→",
+        "x": 15.25,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 85
+      }
+    ]
+  },
+  "air75-v3-jis": {
+    "name": "Air75 V3 JIS",
+    "vendorId": 6645,
+    "productIds": [
+      4137
+    ],
+    "keyCount": 88,
+    "sideCount": 20,
+    "canvasCount": 88,
+    "rows": 6,
+    "columns": 16,
+    "extraKeys": 2,
+    "qualifiedFirmware": "2.0.0.7",
+    "qualifiedFirmwares": [
+      "2.0.0.7"
+    ],
+    "minimumVersion": "2.0.0.7",
+    "businessId": "1935604567612428290",
+    "globalPalette": false,
+    "functionRow": true,
+    "unmappedIndices": [
+      87
+    ],
+    "layout": [
+      {
+        "index": 0,
+        "code": "Escape",
+        "label": "Esc",
+        "x": 0.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 1,
+        "code": "F1",
+        "label": "F1",
+        "x": 1.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 2,
+        "code": "F2",
+        "label": "F2",
+        "x": 2.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 3,
+        "code": "F3",
+        "label": "F3",
+        "x": 3.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 4,
+        "code": "F4",
+        "label": "F4",
+        "x": 4.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 5,
+        "code": "F5",
+        "label": "F5",
+        "x": 5.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 6,
+        "code": "F6",
+        "label": "F6",
+        "x": 6.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 7,
+        "code": "F7",
+        "label": "F7",
+        "x": 7.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 8,
+        "code": "F8",
+        "label": "F8",
+        "x": 8.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 9,
+        "code": "F9",
+        "label": "F9",
+        "x": 9.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 10,
+        "code": "F10",
+        "label": "F10",
+        "x": 10.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 11,
+        "code": "F11",
+        "label": "F11",
+        "x": 11.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 12,
+        "code": "F12",
+        "label": "F12",
+        "x": 12.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 13,
+        "code": "PrintScreen",
+        "label": "截图",
+        "x": 13.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 14,
+        "code": "Insert",
+        "label": "Ins",
+        "x": 14.0,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 15,
+        "code": "Backquote",
+        "label": "半/全",
+        "x": 0.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 16,
+        "code": "Digit1",
+        "label": "1",
+        "x": 1.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 17,
+        "code": "Digit2",
+        "label": "2",
+        "x": 2.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 18,
+        "code": "Digit3",
+        "label": "3",
+        "x": 3.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 19,
+        "code": "Digit4",
+        "label": "4",
+        "x": 4.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 20,
+        "code": "Digit5",
+        "label": "5",
+        "x": 5.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 21,
+        "code": "Digit6",
+        "label": "6",
+        "x": 6.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 22,
+        "code": "Digit7",
+        "label": "7",
+        "x": 7.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 23,
+        "code": "Digit8",
+        "label": "8",
+        "x": 8.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 24,
+        "code": "Digit9",
+        "label": "9",
+        "x": 9.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 25,
+        "code": "Digit0",
+        "label": "0",
+        "x": 10.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 26,
+        "code": "Minus",
+        "label": "-",
+        "x": 11.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 27,
+        "code": "Equal",
+        "label": "^",
+        "x": 12.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 28,
+        "code": "IntlYen",
+        "label": "¥",
+        "x": 13.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 29,
+        "code": "Backspace",
+        "label": "⌫",
+        "x": 14.0,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 30,
+        "code": "PageUp",
+        "label": "PgUp",
+        "x": 15.01,
+        "y": 1,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 31,
+        "code": "Tab",
+        "label": "Tab",
+        "x": 0.0,
+        "y": 2,
+        "w": 1.52,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 32,
+        "code": "KeyQ",
+        "label": "Q",
+        "x": 1.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 33,
+        "code": "KeyW",
+        "label": "W",
+        "x": 2.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 34,
+        "code": "KeyE",
+        "label": "E",
+        "x": 3.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 35,
+        "code": "KeyR",
+        "label": "R",
+        "x": 4.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 36,
+        "code": "KeyT",
+        "label": "T",
+        "x": 5.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 37,
+        "code": "KeyY",
+        "label": "Y",
+        "x": 6.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 38,
+        "code": "KeyU",
+        "label": "U",
+        "x": 7.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 39,
+        "code": "KeyI",
+        "label": "I",
+        "x": 8.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 40,
+        "code": "KeyO",
+        "label": "O",
+        "x": 9.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 41,
+        "code": "KeyP",
+        "label": "P",
+        "x": 10.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 42,
+        "code": "BracketLeft",
+        "label": "@",
+        "x": 11.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 43,
+        "code": "BracketRight",
+        "label": "[",
+        "x": 12.52,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 44,
+        "code": "Enter",
+        "label": "Enter",
+        "x": 13.52,
+        "y": 2,
+        "w": 1.54,
+        "h": 2,
+        "canvasCount": 88
+      },
+      {
+        "index": 45,
+        "code": "PageDown",
+        "label": "PgDn",
+        "x": 15.06,
+        "y": 2,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 46,
+        "code": "CapsLock",
+        "label": "Caps",
+        "x": 0.0,
+        "y": 3,
+        "w": 1.79,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 47,
+        "code": "KeyA",
+        "label": "A",
+        "x": 1.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 48,
+        "code": "KeyS",
+        "label": "S",
+        "x": 2.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 49,
+        "code": "KeyD",
+        "label": "D",
+        "x": 3.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 50,
+        "code": "KeyF",
+        "label": "F",
+        "x": 4.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 51,
+        "code": "KeyG",
+        "label": "G",
+        "x": 5.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 52,
+        "code": "KeyH",
+        "label": "H",
+        "x": 6.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 53,
+        "code": "KeyJ",
+        "label": "J",
+        "x": 7.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 54,
+        "code": "KeyK",
+        "label": "K",
+        "x": 8.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 55,
+        "code": "KeyL",
+        "label": "L",
+        "x": 9.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 56,
+        "code": "Semicolon",
+        "label": ";",
+        "x": 10.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 57,
+        "code": "Quote",
+        "label": ":",
+        "x": 11.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 58,
+        "code": "Backslash",
+        "label": "]",
+        "x": 12.79,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 59,
+        "code": "Home",
+        "label": "Home",
+        "x": 15.08,
+        "y": 3,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 60,
+        "code": "ShiftLeft",
+        "label": "Shift",
+        "x": 0.0,
+        "y": 4,
+        "w": 2.1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 61,
+        "code": "KeyZ",
+        "label": "Z",
+        "x": 2.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 62,
+        "code": "KeyX",
+        "label": "X",
+        "x": 3.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 63,
+        "code": "KeyC",
+        "label": "C",
+        "x": 4.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 64,
+        "code": "KeyV",
+        "label": "V",
+        "x": 5.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 65,
+        "code": "KeyB",
+        "label": "B",
+        "x": 6.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 66,
+        "code": "KeyN",
+        "label": "N",
+        "x": 7.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 67,
+        "code": "KeyM",
+        "label": "M",
+        "x": 8.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 68,
+        "code": "Comma",
+        "label": ",",
+        "x": 9.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 69,
+        "code": "Period",
+        "label": ".",
+        "x": 10.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 70,
+        "code": "Slash",
+        "label": "/",
+        "x": 11.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 71,
+        "code": "IntlRo",
+        "label": "ろ",
+        "x": 12.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 72,
+        "code": "ShiftRight",
+        "label": "Shift",
+        "x": 13.1,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 73,
+        "code": "ArrowUp",
+        "label": "↑",
+        "x": 14.08,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 74,
+        "code": "End",
+        "label": "End",
+        "x": 15.06,
+        "y": 4,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 75,
+        "code": "ControlLeft",
+        "label": "Ctrl",
+        "x": 0.0,
+        "y": 5,
+        "w": 1.25,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 76,
+        "code": "AltLeft",
+        "label": "Opt",
+        "x": 1.23,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 77,
+        "code": "MetaLeft",
+        "label": "⌘",
+        "x": 2.23,
+        "y": 5,
+        "w": 1.25,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 78,
+        "code": "NonConvert",
+        "label": "無変換",
+        "x": 3.48,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 79,
+        "code": "Space",
+        "label": "",
+        "x": 4.48,
+        "y": 5,
+        "w": 4.44,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 80,
+        "code": "Convert",
+        "label": "変換",
+        "x": 8.92,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 81,
+        "code": "KanaMode",
+        "label": "かな",
+        "x": 9.93,
+        "y": 5,
+        "w": 1.25,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 82,
+        "code": "Fn",
+        "label": "Fn",
+        "x": 11.18,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 83,
+        "code": "ControlRight",
+        "label": "Ctrl",
+        "x": 12.18,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 84,
+        "code": "ArrowLeft",
+        "label": "←",
+        "x": 13.18,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 85,
+        "code": "ArrowDown",
+        "label": "↓",
+        "x": 14.18,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      },
+      {
+        "index": 86,
+        "code": "ArrowRight",
+        "label": "→",
+        "x": 15.18,
+        "y": 5,
+        "w": 1,
+        "h": 1,
+        "canvasCount": 88
+      }
+    ]
   }
 }

@@ -43,6 +43,35 @@ func event(_ code:CGKeyCode=103,_ flags:CGEventFlags = .maskSecondaryFn,_ repeat
  e.flags=flags;e.setIntegerValueField(.keyboardEventAutorepeat,value:repeatValue);return e
 }
 func check(_ result:Bool,_ message:String){if !result{fatalError(message)}}
+// The connected Air75 emitted Mach ticks, while a posted key used uptime
+// nanoseconds in the same running host. Keep both in physical press order.
+let physicalStamp:UInt64=5_837_187_226_648
+let receipt:UInt64=243_216_137_765_125
+let scaled=physicalStamp*125/3
+check(NativeKeyEventClock.normalize(physicalStamp,now:receipt,numerator:125,denominator:3)==scaled,"recorded hardware timestamp")
+check(NativeKeyEventClock.normalize(scaled,now:receipt,numerator:125,denominator:3)==scaled,"nanoseconds remain unchanged")
+check(NativeKeyEventClock.normalize(physicalStamp,now:receipt,numerator:1,denominator:1)==physicalStamp,"unit timebase")
+check(NativeKeyEventClock.normalize(physicalStamp,now:receipt+60_000_000_000,numerator:125,denominator:3)==physicalStamp,"old input is not promoted")
+check(NativeKeyEventClock.normalize(UInt64.max,now:receipt,numerator:125,denominator:3)==UInt64.max,"overflow is ignored")
+let clocks=AppDelegate();clocks.hotkeysEnabled=true;clocks.keyConfiguration=[("F1",122),("F4",118)]
+clocks.eventTapOwnershipOverride={true}
+for (name,key) in clocks.keyConfiguration {
+    let vk=CGKeyCode(key)
+    let posted=DispatchTime.now().uptimeNanoseconds-500_000_000
+    let ticks=mach_absolute_time()
+    let down=event(vk),up=event(vk)
+    down.timestamp=posted;up.timestamp=posted+50_000_000
+    check(clocks.handleReservedKey(.keyDown,down) && clocks.handleReservedKey(.keyUp,up),"posted pair")
+    down.timestamp=ticks;up.timestamp=ticks+10_000
+    check(clocks.handleReservedKey(.keyDown,down) && clocks.handleReservedKey(.keyUp,up),"hardware-clock pair")
+    // A second native delivery of that hardware press must not open twice.
+    _=clocks.handleFunctionKey(key,down:true,repeated:false,modified:false,source:.local,eventTime:nil,timestampNS:ticks)
+    _=clocks.handleFunctionKey(key,down:false,repeated:false,modified:false,source:.local,eventTime:nil,timestampNS:ticks+10_000)
+    let routed=clocks.keyEventQueue.filter{$0["code"] as? String==name}
+    check(routed.compactMap{$0["phase"] as? String}==["down","up","down","up"],"both clock domains dispatch exactly once")
+    let times=routed.compactMap{$0["eventTime"] as? Double}
+    check(times.count==4 && times==times.sorted() && times[2]-times[1]<1,"both clocks use uptime seconds")
+}
 check(host.handleReservedKey(.keyDown,event()),"physical Fn-marked F11 captured")
 check(host.handleReservedKey(.keyDown,event()),"duplicate delivery consumed")
 check(host.handleReservedKey(.keyDown,event(103,.maskSecondaryFn,1)),"repeat consumed")

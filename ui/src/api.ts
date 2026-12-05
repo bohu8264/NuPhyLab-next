@@ -27,6 +27,10 @@ async function request(path: string, body?: Record<string, unknown>) {
     throw new Error(friendlyConnectionError(value.error || `请求失败 (${res.status})`));
   return value;
 }
+// Live frames use the authenticated command route without requesting the entire library after every USB write.
+export async function sendAirPaintFrame(body: Record<string,unknown>):Promise<{active:boolean}> {
+  return (await request("/api/command",{...body,op:'airPaintLive'})).result;
+}
 export async function readAppState():Promise<AppState> { return request("/api/state"); }
 
 // Fields read by AppHost.applyKeyConfiguration, including the nested binding fields.
@@ -62,21 +66,24 @@ function createKeyConfigSync() {
   return {submit, reset};
 }
 
-export function useAirApi(notify: Notify) {
+export function useAirApi(notify: Notify, showLiveFrames = true) {
   const [state, setState] = useState<AppState | null>(null);
   const [layout, setLayout] = useState<Key[]>([]);
   const [serviceError, setServiceError] = useState("");
   const [exiting, setExiting] = useState(Boolean(window.__AIR_EXITING__));
   const mounted = useRef(true);
   const latestState = useRef<AppState | null>(null);
+  const liveFrames = useRef(showLiveFrames);
+  liveFrames.current = showLiveFrames;
   const refreshId = useRef(0);
   const appliedRefresh = useRef(0);
   const [keyConfig] = useState(createKeyConfigSync);
   const layoutSignature = useRef("");
-  const applyLayout = useCallback((keys: Key[], modelId?: string) => {
+  const applyLayout = useCallback((keys: Key[], device?: AppState["device"]) => {
+    const modelId=device?.modelId;
     const model = isKeyboardModel(modelId) ? modelId : getLayoutModel();
     // Animation thumbnails use the shared module geometry, alongside React.
-    setLayoutModel(model);
+    if (device?.keycaps || model !== getLayoutModel()) setLayoutModel(model, device?.keycaps?.region, device?.lightingProfile);
     const signature = model + JSON.stringify(keys);
     if (signature !== layoutSignature.current) {
       layoutSignature.current = signature;
@@ -87,11 +94,19 @@ export function useAirApi(notify: Notify) {
     if (!mounted.current || window.__AIR_EXITING__) return;
     const id = ++refreshId.current;
     try {
-      const next = await request("/api/state");
+      const previous = latestState.current;
+      const revision = previous?.scenesRevision;
+      let next = await request(revision ? "/api/state?scenesRevision=" + encodeURIComponent(revision) : "/api/state");
+      if (next.scenesRevision && next.scenes === undefined) {
+        // A command refresh may overtake a poll. Reuse only the snapshot that
+        // supplied this request's revision, including an empty collection.
+        if (revision === next.scenesRevision && Array.isArray(previous?.scenes)) next.scenes = previous.scenes;
+        else next = await readAppState();
+      }
       if (mounted.current && !window.__AIR_EXITING__ && id > appliedRefresh.current) {
         appliedRefresh.current = id;
         latestState.current = next;
-        if (Array.isArray(next.layout)) applyLayout(next.layout, next.device?.modelId);
+        if (Array.isArray(next.layout)) applyLayout(next.layout, next.device);
         setState(next);
         setServiceError("");
         void keyConfig.submit(next.codex?.keys);
@@ -115,22 +130,32 @@ export function useAirApi(notify: Notify) {
     mounted.current = !exiting;
     if (exiting) return;
     let active = true;
+    let polling = false;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
+      if (!active || polling || window.__AIR_EXITING__) return;
+      polling = true;
       await refresh();
+      polling = false;
       if (active && !window.__AIR_EXITING__) {
         const gameRunning = latestState.current?.playback.mode === "game" &&
           latestState.current?.game.status === "running";
         const triggerArmed = latestState.current?.playback.mode === "trigger";
-        timer = setTimeout(tick, gameRunning || triggerArmed || latestState.current?.audio?.active ? 50 : 500);
+        const needsFrames = !document.hidden && liveFrames.current && (gameRunning || triggerArmed || latestState.current?.audio?.active);
+        timer = setTimeout(tick, needsFrames ? 50 : 500);
       }
     };
+    const onVisibility = () => {
+      if (!document.hidden) { clearTimeout(timer); void tick(); }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     void tick();
     return () => {
       active = false;
       mounted.current = false;
       appliedRefresh.current = refreshId.current;
       keyConfig.reset();
+      document.removeEventListener('visibilitychange', onVisibility);
       clearTimeout(timer);
     };
   }, [refresh, keyConfig, exiting]);
@@ -142,7 +167,7 @@ export function useAirApi(notify: Notify) {
         const value = await request("/api/layout");
         if (active) {
           const current = latestState.current?.layout;
-          applyLayout(Array.isArray(current) ? current : Array.isArray(value) ? value : value.keys || [], latestState.current?.device.modelId);
+          applyLayout(Array.isArray(current) ? current : Array.isArray(value) ? value : value.keys || [], latestState.current?.device);
         }
       } catch {
         if (active && !window.__AIR_EXITING__) timer = setTimeout(getLayout, 2000);

@@ -1,7 +1,9 @@
 import raw from './keyboard-geometry.json';
+import {getLayoutForModel} from '../../shared/layout.mjs';
 import type { Key } from './types';
 
-export type KeyboardModelId = keyof typeof raw;
+type RegionalAir75 = 'air75-v3-iso' | 'air75-v3-jis';
+export type KeyboardModelId = keyof typeof raw | RegionalAir75;
 export type KeyRect = { x: number; y: number; w: number; h: number };
 export type KeyboardControl = KeyRect & {
   id: string;
@@ -25,7 +27,24 @@ export type KeyboardGeometry = {
 };
 /** index belongs to the app's scene model; the renderer never renumbers it. */
 export type KeyboardLayoutKey = Key & { sourceIndex?: number };
-export const keyboardGeometry = raw as Record<KeyboardModelId, KeyboardGeometry>;
+function regionalAir75Geometry(modelId: RegionalAir75): KeyboardGeometry {
+  const chassis = raw['air75-v3'] as KeyboardGeometry;
+  const layout = getLayoutForModel(modelId);
+  const pitchX = (chassis.width - 40) / Math.max(...layout.map(key => key.x + key.w));
+  const pitchY = (chassis.height - 40) / 6;
+  const keys: Record<string, KeyRect> = {};
+  const keyCodes: Record<string, string> = {};
+  for (const {index, code, x, y, w, h} of layout) {
+    keys[index] = {x: 20 + x * pitchX, y: 22 + y * pitchY, w: w * pitchX - 5, h: h * pitchY - 6};
+    keyCodes[index] = code;
+  }
+  return {...chassis, modelId, title: modelId.endsWith('iso') ? 'Air75 V3 ISO' : 'Air75 V3 JIS', keys, keyCodes};
+}
+export const keyboardGeometry = {
+  ...(raw as Record<keyof typeof raw, KeyboardGeometry>),
+  'air75-v3-iso': regionalAir75Geometry('air75-v3-iso'),
+  'air75-v3-jis': regionalAir75Geometry('air75-v3-jis'),
+};
 
 /** Shared with surrounding panels/thumbnails; no key-count inference. */
 export function keyboardAspectRatio(modelId: KeyboardModelId, geometry = keyboardGeometry[modelId]): string {

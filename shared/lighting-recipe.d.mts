@@ -21,7 +21,7 @@ export type LightingDesignIssue = 'keys'|'color'|'gradient'|'shape'|'movement'|'
 export function normalizeLightingRecipe(value:unknown):LightingRecipe;
 export function parseLightingDesign(text:unknown,options?:{upgradeLegacy?:boolean}):{name:string;recipe:LightingRecipe};
 export function describeLightingLayout(modelId:KeyboardModel):{
-  model:KeyboardModel;pixelColumns:number;pixelRows:number;rows:[string,number][][];
+  model:KeyboardModel;pixelColumns:number;pixelRows:number;rows:[string,number][][];keycapLegends?:Record<string,string>;
 };
 export function checkLightingDescription(recipe:LightingRecipe,prompt:string,modelId:KeyboardModel):{
   recipe:LightingRecipe;issue?:LightingDesignIssue;

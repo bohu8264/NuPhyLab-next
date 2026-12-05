@@ -202,6 +202,28 @@ test('both library effects light the actual F1–F12 positions with native, DOM 
   }
 });
 
+test('Prism Chase keeps the visible round when switching from mouse to keyboard preview', async () => {
+  const work=presetKinds.createPresets(airLayout).find(item=>item.id==='prism-chase');
+  const f=await fixture([work],[],false);
+  const initial=f.colors(), targets=airLayout.filter(key=>initial[key.index]!=='#000000');
+  assert.ok(targets.length>=5 && targets.length<=8);
+  f.clickKey(targets[0].index,1000); f.frame(1010);
+  const moved=f.colors();
+  assert.equal(moved.filter((c,i)=>c!==initial[i]).length,2);
+  f.toggle();
+  assert.deepEqual(f.colors(),moved);
+  f.key(targets[0].code,{at:1020}); f.frame(1020);
+  assert.deepEqual(f.colors(),moved);
+  f.key(targets[1].code,{at:1100}); f.frame(1100);
+  assert.deepEqual(airLayout.filter(key=>f.colors()[key.index]!=='#000000'),[targets[1]]);
+  f.toggle();
+  f.frame(4000);
+  assert.ok(f.colors().filter(c=>c!=='#000000').length>=5);
+  assert.equal(f.frames.size,0);
+  assert.deepEqual(f.commands,[]);
+  f.unmount();
+});
+
 test('new key-triggered cards preview the clicked function key offline and clear when they fade', async () => {
   const catalog=presetKinds.createPresets(airLayout);
   const index=airLayout.find(key=>key.code==='F4').index;
@@ -244,4 +266,58 @@ test('audio cards preview a simulated beat offline and preserve settings only on
     assert.notEqual(scene.audio,work.audio);assert.equal(scene.id,undefined);
   }
   connected.unmount();
+});
+
+test('library color controls retain single and multicolor choices across preview, play, save and reopen',async()=>{
+  const catalog=presetKinds.createPresets(airLayout);
+  const cases=[
+    {...catalog[0],id:'still',animation:{...catalog[0].animation,effect:'static'}},
+    catalog.find(work=>work.animation.effect==='frames'&&!work.audio&&!work.trigger),
+    catalog.find(work=>work.trigger?.effect==='aurora-bloom'),
+    catalog.find(work=>work.audio?.effect==='pitch-ribbon'),
+  ];
+  for(const original of cases){
+    assert.ok(original);
+    const before=structuredClone(original),f=await fixture([original]);
+    const find=(tree,check)=>{const child=walkAll(tree,check)[0];assert.ok(child);return child;};
+    const pick=(tree,text)=>find(tree,n=>typeof n.props?.onClick==='function'&&textOf(n)===text);
+    const panel=(id)=>{
+      const child=find(f.article(id),n=>n.type?.name==='EffectColorEditor');
+      return f.env.mount(child.type,child.props);
+    };
+    const colorInput=(id,label)=>{
+      const child=find(panel(id).tree,n=>n.type?.name==='ColorStop'&&n.props.label===label);
+      return find(f.env.mount(child.type,child.props).tree,n=>n.props?.['aria-label']===label+' HEX');
+    };
+    const edit=(id,label,value)=>{colorInput(id,label).props.onChange({target:{value}});f.library.render();};
+    pick(f.article(original.id),'配色').props.onClick();f.library.render();
+    pick(panel(original.id).tree,'单色').props.onClick();f.library.render();
+    edit(original.id,'灯效颜色','#d04020');
+    pick(panel(original.id).tree,'彩色').props.onClick();f.library.render();
+    edit(original.id,'颜色 1','#20bb44');edit(original.id,'颜色 2','#5224fe');
+    pick(panel(original.id).tree,'单色').props.onClick();f.library.render();
+    assert.equal(colorInput(original.id,'灯效颜色').props.value,'#D04020');
+    pick(panel(original.id).tree,'彩色').props.onClick();f.library.render();
+    assert.equal(colorInput(original.id,'颜色 2').props.value,'#5224FE');
+    const preview=find(f.article(original.id),n=>n.type?.name==='PresetKeyboard').props.preset;
+    const visual=work=>work.audio??work.trigger??work.animation;
+    assert.deepEqual(plain(visual(preview).palette.slice(0,2)),['#20bb44','#5224fe']);
+    assert.equal(f.commands.length,0);assert.equal(f.plays.length,0);
+    find(f.article(original.id),n=>n.props?.className==='lab-library-play-v8').props.onClick();
+    assert.deepEqual(plain(visual(f.plays[0])),plain(visual(preview)));
+    pick(f.article(original.id),'存入我的作品').props.onClick({currentTarget:null});f.library.render();
+    let modal=find(f.library.tree,n=>n.type==='Modal');
+    pick(modal.props.footer,'保存').props.onClick();await f.env.settle(f.library);
+    const saved=f.commands.at(-1).scene;
+    assert.notEqual(saved.id,original.id);assert.deepEqual(plain(visual(saved)),plain(visual(preview)));
+    assert.deepEqual(original,before,'built-in catalog is immutable');
+    f.props.state.scenes=[saved];pick(f.library.tree,'我的作品').props.onClick();f.library.render();
+    pick(f.article(saved.id),'配色').props.onClick();f.library.render();
+    assert.equal(colorInput(saved.id,'颜色 1').props.value,'#20BB44');
+    edit(saved.id,'颜色 1','#001122');
+    pick(f.article(saved.id),'保存配色').props.onClick({currentTarget:null});f.library.render();
+    modal=find(f.library.tree,n=>n.type==='Modal');pick(modal.props.footer,'保存').props.onClick();await f.env.settle(f.library);
+    assert.equal(f.commands.at(-1).scene.id,saved.id);assert.equal(visual(f.commands.at(-1).scene).palette[0],'#001122');
+    f.unmount();
+  }
 });

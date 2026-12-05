@@ -200,6 +200,7 @@ test('session gates stale data, host loss and sleep without persisting audio',()
 });
 test('real service integrates audio rendering, live edits, Codex lights and stop/scene/game handoffs',async t=>{
   const s=await fakeService(t,{tasks:[{id:'audio-status-task',status:'running'}]});
+  await s.addFeature('game');
   await s.command({op:'connect'});assert.equal((await s.command({op:'audioStart'})).ok,false);
   await s.command(inventory);await s.command({op:'settings',settings:{brightness:100,codexBrightness:100,codexEnabled:true,codexSelectedPulse:false,codexAmbient:false,audio:{color:'#ff0000'}}});
   assert.equal((await s.command({op:'audioStart'})).ok,true);

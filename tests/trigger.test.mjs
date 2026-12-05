@@ -62,7 +62,7 @@ test("Aurora keeps its palette, accepts playback brightness, and shares its inpu
   const typing = typingKeysForTrigger(config);
   assert.equal(typingKeysForTrigger({effect: "cross"}), typing);
   assert.deepEqual(typing.slice(0, TYPING_KEYS.length), TYPING_KEYS);
-  assert.equal(typing.length, TYPING_KEYS.length + 18);
+  assert.equal(typing.length, TYPING_KEYS.length + 24);
   assert.equal(typing.find(key => key.code === "LaunchCalculator").keyCode, 0x0c0192);
   assert.equal(new Set(typing.map(key => key.keyCode)).size, typing.length);
   assert.equal(typing.find(key => key.code === "NumpadEnter").keyCode, 0x4c);

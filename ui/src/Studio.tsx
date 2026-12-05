@@ -1,3 +1,4 @@
+import {originalScenePalette} from './originalEffectPalette';
 import {displayPresetName} from '../../shared/preset-names.mjs';
 import {keyboardGeometry} from './keyboard-geometry';
 import {getLayoutModel} from '../../shared/layout.mjs';
@@ -37,8 +38,9 @@ import './studio-play-edit-v8.css';
 import './studio-workspace-layout.css';
 import {useWorkspaceLayout} from './useWorkspaceLayout';
 import { renderAnimation, animationDuration, applyArtworkAppearance, scaleColor } from "../../shared/render-animation.mjs";
-import { isTypingTrigger, triggerPlaybackConfig, typingEffectDescription, typingEffectThumbnail } from "../../shared/trigger.mjs";
+import { isTypingTrigger, triggerPlaybackConfig, typingEffectHasLight, typingEffectDescription, typingEffectThumbnail } from "../../shared/trigger.mjs";
 import { Keyboard, lightingPeak } from "./Keyboard";
+import {EffectColorEditor} from "./EffectColors";
 import { ColorWheel } from "./ColorWheel";
 import { GamePanel } from "./GamePanel";
 import { TriggerPanel } from "./TriggerPanel";
@@ -85,15 +87,15 @@ const directions: [Direction, string, typeof ArrowUp][] = [
 ];
 const sceneContent = (scene: Scene) => JSON.stringify([
   scene.name, scene.colors, scene.animation.effect, scene.animation.direction,
-  scene.animation.speed, scene.animation.loop, scene.animation.hueShift ?? 0, scene.animation.colorOverride?.toLowerCase() ?? null, scene.animation.brightness ?? 100,
-  (scene.animation.frames || []).map(frame => [frame.colors, frame.duration]),
+  scene.animation.speed, scene.animation.loop, scene.animation.hueShift ?? 0, scene.animation.colorOverride?.toLowerCase() ?? null, scene.animation.colorMode, scene.animation.color, scene.animation.palette, scene.animation.brightness ?? 100, scene.animation.airPaint, scene.animation.frameBlend,
+  (scene.animation.frames || []).map(frame => [frame.colors, frame.duration, frame.airPaintRange]),
   scene.trigger?Object.entries(scene.trigger).sort(([a],[b])=>a.localeCompare(b))
     .map(([key,value])=>[key,key==='color'&&typeof value==='string'?value.toLowerCase():value]):null,
 ]);
 const animationContent = (scene: Pick<Scene, "colors" | "animation">) => JSON.stringify([
   scene.colors.map(color => color.toLowerCase()), scene.animation.effect,
-  scene.animation.direction, scene.animation.speed, scene.animation.loop, scene.animation.hueShift ?? 0, scene.animation.colorOverride?.toLowerCase() ?? null, scene.animation.brightness ?? 100,
-  (scene.animation.frames || []).map(frame => [frame.colors.map(color => color.toLowerCase()), frame.duration]),
+  scene.animation.direction, scene.animation.speed, scene.animation.loop, scene.animation.hueShift ?? 0, scene.animation.colorOverride?.toLowerCase() ?? null, scene.animation.colorMode, scene.animation.color, scene.animation.palette, scene.animation.brightness ?? 100, scene.animation.airPaint, scene.animation.frameBlend,
+  (scene.animation.frames || []).map(frame => [frame.colors.map(color => color.toLowerCase()), frame.duration, frame.airPaintRange]),
 ]);
 const labels: Record<string, string> = {
   static: "静态",
@@ -136,9 +138,12 @@ export function Studio({
     && state.device.connected && state.device.armed && state.device.protocolReady === true
     && state.device.capabilities?.perKey === true && perKeySupported && state.firmware?.compatible !== false
     && (!connectionDisplay || connectionDisplay.stateId === 'usbReady') && !state.playback.lastError);
-  const localTypingFire = useRef<((code:string)=>void)|null>(null);
-  const tryTypingKey = (code:string) => {
-    if (ownsTypingOutput && typingSettings && state) {
+  const sameTrigger=(config:unknown)=>JSON.stringify(Object.entries(config??{}).sort(([a],[b])=>a.localeCompare(b)));
+  const previewOnKeyboard=ownsTypingOutput && ((!typingSettings?.colorMode && !state?.trigger?.config.colorMode)
+    || sameTrigger(typingSettings)===sameTrigger(state?.trigger?.config));
+  const localTypingFire = useRef<((code?:string)=>void)|null>(null);
+  const tryTypingKey = (code?:string) => {
+    if (previewOnKeyboard && typingSettings && state) {
       run(command({op:'triggerFire', code, expectedEffect:typingSettings.effect,
         editorId:triggerOwner, connectionSessionId:state.device.connectionSessionId}));
     } else localTypingFire.current?.(code);
@@ -149,7 +154,7 @@ export function Studio({
   }, [layout, typingSettings]);
   const [typingPreviewColors, setTypingPreviewColors] = useState<string[] | null>(null);
   const previewPeak = useMemo(() => lightingPeak([draft.colors, ...(draft.animation.frames || []).map(frame => frame.colors)]
-    .map(colors => applyArtworkAppearance(colors, {...draft.animation, brightness: 100}))), [draft.colors, draft.animation]);
+    .map(colors => applyArtworkAppearance(colors, {...draft.animation, brightness: 100},layout))), [draft.colors, draft.animation,layout]);
   const [tool, setTool] = useState<"paint" | "select" | "erase">("paint");
   const [color, setColor] = useState(() => (draft.colors.find(value => value.toLowerCase() !== "#000000") ?? DEFAULT_COLOR).toUpperCase());
   const colorMemory = useRef<HSV | null>(null);
@@ -186,7 +191,7 @@ export function Studio({
   const playLock = useRef(false);
   const playbackGeneration = useRef(0);
   const playbackContext = `${state?.device.modelId ?? ""}:${state?.device.connectionSessionId ?? ""}`;
-  const animationSignature = animationContent(draft);
+  const animationSignature = useMemo(() => animationContent(draft), [draft.colors, draft.animation]);
   const appliedAnimation = useRef<{signature: string; context: string} | null>(
     initiallyPlaying ? {signature: animationSignature, context: playbackContext} : null,
   );
@@ -205,7 +210,7 @@ export function Studio({
   const draftRef = useRef(draft);
   draftRef.current = frameEditor ? { ...draft, colors: frameColors } : draft;
   const draftColorSignature = draft.colors.join("").toLowerCase();
-  const liveColorSignature = `${draftColorSignature}:${draft.animation.hueShift ?? 0}:${draft.animation.colorOverride?.toLowerCase() ?? ""}:${draft.animation.brightness ?? 100}`;
+  const liveColorSignature = `${draftColorSignature}:${draft.animation.hueShift ?? 0}:${draft.animation.colorOverride?.toLowerCase() ?? ""}:${draft.animation.brightness ?? 100}:${draft.animation.colorMode??""}:${draft.animation.color??""}:${draft.animation.palette?.join("")??""}`;
   const lastPreview = useRef(liveColorSignature);
   const mounted = useRef(false);
   useEffect(() => {
@@ -236,7 +241,7 @@ export function Studio({
       // A manual paint submission may have applied this same canvas meanwhile.
       if (signature === lastPreview.current) return;
       lastPreview.current = signature;
-      void command({ op: "preview", colors: applyArtworkAppearance(draft.colors, draft.animation), ...(editorId&&{editorId,connectionSessionId:state.device.connectionSessionId}) }).catch(() => {
+      void command({ op: "preview", colors: applyArtworkAppearance(draft.colors, draft.animation,layout), ...(editorId&&{editorId,connectionSessionId:state.device.connectionSessionId}) }).catch(() => {
         if (lastPreview.current === signature) lastPreview.current = "";
       });
     }, 100);
@@ -359,7 +364,7 @@ export function Studio({
         op: staticSubmission ? "preview" : "play",
         ...(editorId&&{editorId,connectionSessionId:state.device.connectionSessionId}),
         ...submitted,
-        colors: staticSubmission ? applyArtworkAppearance(submitted.colors, submitted.animation) : submitted.colors,
+        colors: staticSubmission ? applyArtworkAppearance(submitted.colors, submitted.animation,layout) : submitted.colors,
       });
       if (!staticSubmission && generation === playbackGeneration.current)
         appliedAnimation.current = {signature, context};
@@ -401,13 +406,13 @@ export function Studio({
       : draft.colors;
   const frames = draft.animation.frames || [];
   const savedScene = draft.id ? state?.scenes.find(scene => scene.id === draft.id) : undefined;
-  const draftSaved = savedScene ? sceneContent(savedScene) === sceneContent(draft) : false;
+  const draftSaved = useMemo(() => savedScene ? sceneContent(savedScene) === sceneContent(draft) : false, [savedScene, draft]);
   const selectedFrame = frames[Math.min(frameIndex, Math.max(0, frames.length - 1))];
   const paintTools = !isTyping&&(tab === "paint" || Boolean(frameEditor) || editingPattern);
   const showingDraft = tab === "animation" && (!hardwarePlaying || animationNeedsApply) && (!paused || animationNeedsApply);
-  const currentColors = isTyping ? ownsTypingOutput?(state?.colors||blankColors()):(typingPreviewColors||typingThumbnail||blankColors()) : frameEditor ? frameColors : paintTools ? applyArtworkAppearance(draft.colors, editingPattern ? {brightness: draft.animation.brightness ?? 100} : draft.animation) : pagePreview && previewColors ? previewColors
-    : showingDraft ? applyArtworkAppearance(draft.animation.effect === "frames" ? selectedFrame?.colors || draft.colors : draft.colors, draft.animation)
-      : tab === "trigger" && !(state?.playback.mode === "trigger" && state.trigger?.armed) ? applyArtworkAppearance(draft.colors, draft.animation) : outputColors;
+  const currentColors = isTyping ? previewOnKeyboard?(state?.colors||blankColors()):(typingPreviewColors||typingThumbnail||blankColors()) : frameEditor ? frameColors : paintTools ? applyArtworkAppearance(draft.colors, editingPattern ? {brightness: draft.animation.brightness ?? 100} : draft.animation,layout) : pagePreview && previewColors ? previewColors
+    : showingDraft ? applyArtworkAppearance(draft.animation.effect === "frames" ? selectedFrame?.colors || draft.colors : draft.colors, draft.animation,layout)
+      : tab === "trigger" && !(state?.playback.mode === "trigger" && state.trigger?.armed) ? applyArtworkAppearance(draft.colors, draft.animation,layout) : outputColors;
   useEffect(() => {
     if (!pagePreview || tab !== "animation" || frameEditor) { setPreviewColors(null); return; }
     const start = performance.now();
@@ -418,7 +423,7 @@ export function Studio({
     };
     update();
     if (reducedMotion) return;
-    const timer = window.setInterval(update, 50);
+    const timer = window.setInterval(update, draft.animation.airPaint || draft.animation.frameBlend ? 33 : 50);
     return () => window.clearInterval(timer);
   }, [pagePreview, tab, frameEditor, draft.colors, draft.animation, layout, reducedMotion]);
   const beginFrame = (index: number) => {
@@ -434,7 +439,8 @@ export function Studio({
     const replacesPoster = frames[frameEditor.index]?.colors.every((color, index) => color.toLowerCase() === draft.colors[index]?.toLowerCase());
     if (apply) setDraft({ ...draft, colors: replacesPoster ? frameColors.slice() : draft.colors, animation: {
       ...draft.animation,
-      frames: frames.map((frame, index) => index === frameEditor.index ? { ...frame, colors: frameColors.slice() } : frame),
+      frames: frames.map((frame, index) => index === frameEditor.index && frame.colors.some((c,k) => c.toLowerCase() !== frameColors[k].toLowerCase())
+        ? { colors:frameColors.slice(), duration:frame.duration } : frame),
     } });
     setFrameEditor(null); setUndo([]); setRedo([]); setSelected([]);
   };
@@ -449,9 +455,8 @@ export function Studio({
       commit(blankColors());
     }
   };
-  const triggerHasPattern = paletteTrigger ? (typingSettings?.brightness ?? 100) > 0
-    : typingSettings ? typingSettings.color?.toLowerCase() !== '#000000'
-    :applyArtworkAppearance(draft.colors,draft.animation).some(value=>value.toLowerCase()!=='#000000');
+  const triggerHasPattern = typingSettings ? typingEffectHasLight(typingSettings)
+    :applyArtworkAppearance(draft.colors,draft.animation,layout).some(value=>value.toLowerCase()!=='#000000');
   // Explain the existing live effect above; this display never changes eligibility.
   const syncHoldReason = !live || tab !== 'paint' ? ''
     : connectionDisplay?.stateId === 'serviceUnknown' ? '同步状态未确认：本地服务未响应。'
@@ -470,7 +475,7 @@ export function Studio({
   // device-only correction. Compare in that same logical color space.
   const paintOutput = tab === "paint" && state?.device.connected && state.device.armed && perKeySupported
     && state.firmware?.compatible !== false && state.playback.mode === "static" && !state.playback.lastError
-    ? applyArtworkAppearance(draft.colors, draft.animation).map(color => scaleColor(color, state.settings.brightness / 100)) : null;
+    ? applyArtworkAppearance(draft.colors, draft.animation,layout).map(color => scaleColor(color, state.settings.brightness / 100)) : null;
   const currentPaintShown = Boolean(paintOutput && state?.colors.length === paintOutput.length
     && state.colors.every((color, index) => color.toLowerCase() === paintOutput[index].toLowerCase()));
   const paintStatus = connectionDisplay?.stateId === "serviceUnknown" ? "同步状态未确认：本地服务未响应。"
@@ -479,7 +484,9 @@ export function Studio({
       : state?.device.connected && state.device.armed && state.playback.mode !== "idle" ? "正在显示其他输出；当前画布待应用"
       : "当前画布待应用到键盘");
   const status = tab === "paint" ? paintStatus : state?.lightPower?.sleeping ? "灯光已休眠" : !state?.device.connected ? "连接 USB 后即可播放到键盘"
-    : tab === "trigger" ? triggerArmed ? isTyping?state?.trigger?.flashing?"连续按键独立叠加":"等待按键 · 每次按键产生独立光波":state?.trigger?.flashing ? "正在闪烁" : "等待按键 · 键盘保持熄灭" : "未启用按键触发"
+    : tab === "trigger" ? triggerArmed ? state?.trigger?.config.effect === 'prism-chase'
+      ? state.trigger.flashing ? "折光回信播放中" : "按亮键接力"
+      : isTyping?state?.trigger?.flashing?"连续按键独立叠加":"等待按键 · 每次按键产生独立光波":state?.trigger?.flashing ? "正在闪烁" : "等待按键 · 键盘保持熄灭" : "未启用按键触发"
     : animationNeedsApply ? "点击「更新播放」应用当前动画。"
     : paused ? "播放已暂停" : hardwarePlaying ? "正在显示当前画布" : "尚未播放到键盘";
   const triggerAction = async (newPattern = false) => {
@@ -494,7 +501,7 @@ export function Studio({
     setPlayBusy(true);
     try {
       if (triggerArmed && !newPattern) await command({ op: "triggerStop" });
-      else await command({ op: "triggerArm", colors: applyArtworkAppearance(draft.colors, draft.animation), trigger: triggerPlaybackConfig(draft.trigger,draft.animation), ...((editorId||isTyping)&&{editorId:triggerOwner,connectionSessionId:state.device.connectionSessionId}) });
+      else await command({ op: "triggerArm", colors: applyArtworkAppearance(draft.colors, draft.animation,layout), trigger: triggerPlaybackConfig(draft.trigger,draft.animation), ...((editorId||isTyping)&&{editorId:triggerOwner,connectionSessionId:state.device.connectionSessionId}) });
     } finally { setPlayBusy(false); }
   };
   const handledPlayRequest = useRef<string | null>(null);
@@ -512,7 +519,7 @@ export function Studio({
       {tab === "animation" && !frameEditor && <AnimationControls draft={draft} setAnimation={setAnimation}/>}
       {!frameEditor && <ArtworkBrightness animation={draft.animation} setAnimation={setAnimation}/>}
       <h3>{tr("画笔颜色")}</h3>
-      {(Boolean(draft.animation.hueShift) || draft.animation.colorOverride !== undefined || (draft.animation.brightness ?? 100) !== 100) && <p className="v8-palette-help">{tr("这里编辑原始颜色；整体配色与亮度在预览和播放时统一应用。")}</p>}
+      {(Boolean(draft.animation.hueShift) || draft.animation.colorOverride !== undefined || draft.animation.colorMode || (draft.animation.brightness ?? 100) !== 100) && <p className="v8-palette-help">{tr("这里编辑原始颜色；整体配色与亮度在预览和播放时统一应用。")}</p>}
       <div className="v7-color-scope-field">
       <label htmlFor="studio-color-scope">{tr("颜色应用范围")}</label>
       <select id="studio-color-scope" className="v5-color-scope" aria-label={tr("颜色应用范围")} aria-describedby="studio-color-scope-help" value={colorScope} onChange={event => setColorScope(event.target.value)}>
@@ -590,12 +597,12 @@ export function Studio({
           : tab === "trigger" ? <div className="v5-canvas-note">{tr(typingDescription ?? `平时熄灭；按下 ${(draft.trigger?.code || "Space").replace(/^(Key|Digit)/, "")} 时显示此图案。`)}</div>
           : tab === "animation" ? <>
             <div className="v5-animation-kind"><h3>{tr(draft.animation.effect === "frames" ? "逐帧动画" : "效果动画")}</h3><button onClick={() => { setPagePreview(false); setAnimation({ effect: draft.animation.effect === "frames" ? "move" : "frames" }); }}>{tr(draft.animation.effect === "frames" ? "切换到效果动画" : "切换到逐帧动画")}</button></div>
-            {draft.animation.effect === "frames" && <div className="v5-frame-strip">{frames.map((frame, index) => <button key={index} className={`v5-frame-chip ${frameIndex === index ? "active" : ""}`} aria-label={tr(`选择第 ${index + 1} 帧`)} onClick={() => { setFrameIndex(index); setPagePreview(false); }}><Keyboard modelId={getLayoutModel()} layout={layout} colors={draft.animation.colorOverride !== undefined ? applyArtworkAppearance(frame.colors, draft.animation) : frame.colors} mini /><span><b>{index + 1}</b><span>{frame.duration} ms</span></span></button>)}<button className="v5-add-frame" disabled={frames.length >= 120} onClick={() => { setAnimation({ frames: [...frames, { colors: selectedFrame?.colors.slice() || draft.colors.slice(), duration: 300 }] }); setFrameIndex(frames.length); }}><Plus size={16} />{tr("新建帧")}</button></div>}
+            {draft.animation.effect === "frames" && <div className="v5-frame-strip">{frames.map((frame, index) => <button key={index} className={`v5-frame-chip ${frameIndex === index ? "active" : ""}`} aria-label={tr(`选择第 ${index + 1} 帧`)} onClick={() => { setFrameIndex(index); setPagePreview(false); }}><Keyboard modelId={getLayoutModel()} layout={layout} colors={draft.animation.colorOverride !== undefined || draft.animation.colorMode ? applyArtworkAppearance(frame.colors, draft.animation,layout) : frame.colors} mini /><span><b>{index + 1}</b><span>{frame.duration} ms</span></span></button>)}<button className="v5-add-frame" disabled={frames.length >= 120} onClick={() => { setAnimation({ frames: [...frames, { colors: selectedFrame?.colors.slice() || draft.colors.slice(), duration: 300 }] }); setFrameIndex(frames.length); }}><Plus size={16} />{tr("新建帧")}</button></div>}
           </> : <div className="v5-canvas-controls v7-output-controls"><span>{tr("逐键输出亮度")}</span><input aria-label={tr("逐键输出亮度")} aria-describedby="studio-output-brightness-help" type="range" min="0" max="100" value={brightness} style={rangeStyle(brightness)} onChange={event => setBrightness(Number(event.target.value))} onPointerUp={() => run(command({ op: "settings", settings: { brightness } }))} onKeyUp={() => run(command({ op: "settings", settings: { brightness } }))} /><span>{brightness}%</span><button className="text-button" onClick={() => run(command({ op: "restore" }))} disabled={!state?.device.connected}><RotateCcw size={16} />{tr("恢复原灯效")}</button><div id="studio-output-brightness-help" className="v7-output-help"><p>{tr('影响所有逐键输出；不改 HEX，不随作品保存。')}</p><p>{tr('AI 状态灯还会叠加此全局亮度。')}</p></div></div>}
         </div>
       </section>
       {paintTools ? paintPanel : tab === "trigger" ? <TriggerPanel state={state} command={command} draft={draft} setDraft={setDraft} layout={layout} notify={notify} onColors={commit} onPreviewColors={setTypingPreviewColors}
-        previewFire={localTypingFire} onTryTypingKey={tryTypingKey} ownsTypingOutput={ownsTypingOutput} editorId={triggerOwner} /> : tab === "animation" ? <AnimationProperties draft={draft} setAnimation={setAnimation} frameIndex={frameIndex} setFrameIndex={setFrameIndex} onEditFrame={beginFrame} /> : <GamePanel state={state} command={command} />}
+        previewFire={localTypingFire} onTryTypingKey={tryTypingKey} ownsTypingOutput={ownsTypingOutput} previewOnKeyboard={previewOnKeyboard} editorId={triggerOwner} /> : tab === "animation" ? <AnimationProperties draft={draft} setAnimation={setAnimation} frameIndex={frameIndex} setFrameIndex={setFrameIndex} onEditFrame={beginFrame} /> : <GamePanel state={state} command={command} />}
     </div>
   </section>;
 }
@@ -611,10 +618,12 @@ function AnimationProperties({ draft, setAnimation, frameIndex, setFrameIndex, o
     <AnimationControls draft={draft} setAnimation={setAnimation}/>
     <ArtworkBrightness animation={animation} setAnimation={setAnimation}/>
     {animation.effect === "frames" ? <>
+      {!animation.airPaint && frames.length > 1 && <Switch label="平滑帧间过渡" checked={!!animation.frameBlend}
+        onChange={enabled => setAnimation({frameBlend:enabled || undefined})}/>}
       <h3>{tr(`第 ${index + 1} 帧`)}</h3>
       <label className="v5-property-field"><span>{tr("单帧时长")}</span>{frame ? <FrameDuration value={frame.duration} index={index} onChange={duration => setAnimation({ frames: frames.map((value, i) => i === index ? { ...value, duration } : value) })} /> : <span className="v5-helper">{tr("先新建一帧")}</span>}</label>
       <Button className="v5-edit-frame" icon={<Paintbrush size={16} />} disabled={!frame} onClick={() => onEditFrame(index)}>{tr("编辑这一帧")}</Button>
-      <div className="v5-frame-actions"><Button kind="ghost" icon={<Copy size={16} />} disabled={!frame || frames.length >= 120} onClick={() => { if (!frame) return; setAnimation({ frames: [...frames.slice(0, index + 1), { colors: frame.colors.slice(), duration: frame.duration }, ...frames.slice(index + 1)] }); setFrameIndex(index + 1); }}>{tr("复制")}</Button><Button kind="ghost" className="v5-danger" icon={<Trash2 size={16} />} disabled={!frame} onClick={() => { setAnimation({ frames: frames.filter((_, i) => i !== index) }); setFrameIndex(Math.max(0, index - 1)); }}>{tr("删除")}</Button></div>
+      <div className="v5-frame-actions"><Button kind="ghost" icon={<Copy size={16} />} disabled={!frame || frames.length >= 120} onClick={() => { if (!frame) return; setAnimation({ frames: [...frames.slice(0, index + 1), { ...frame, colors: frame.colors.slice() }, ...frames.slice(index + 1)] }); setFrameIndex(index + 1); }}>{tr("复制")}</Button><Button kind="ghost" className="v5-danger" icon={<Trash2 size={16} />} disabled={!frame} onClick={() => { setAnimation({ frames: frames.filter((_, i) => i !== index) }); setFrameIndex(Math.max(0, index - 1)); }}>{tr("删除")}</Button></div>
       <p className="v5-property-help">{tr("编辑只影响所选帧；整体配色影响全部帧。")}</p>
     </> : null}
     <AnimationPalette draft={draft} setAnimation={setAnimation}/>
@@ -657,12 +666,14 @@ function AnimationPalette({draft, setAnimation}: {draft: Scene; setAnimation: (p
     ?? DEFAULT_COLOR;
   // Display the selected colour before artwork brightness, so a dimmed or
   // black result does not move the wheel's selection to another colour.
-  const selectedColor = applyArtworkAppearance([original], {...animation, brightness: 100})[0];
+  const originalColor = applyArtworkAppearance([original], {...animation, colorMode:undefined, brightness:100})[0];
+  const selectedColor = animation.colorMode==='single' ? animation.color??originalColor : originalColor;
   return <section className="v8-animation-palette" aria-label={tr("整体配色")}>
     <h3>{tr("整体颜色")}</h3>
-    <ColorWheel color={selectedColor} memory={memory} onChange={color => setAnimation({colorOverride: color.toLowerCase()})}
-      entry={<div className="v8-palette-selection"><span style={{background: selectedColor}} aria-hidden="true"/><output aria-label={tr("当前整体颜色")}>{selectedColor.toUpperCase()}</output></div>}/>
-    <Button kind="ghost" icon={<RotateCcw size={14}/>} disabled={animation.colorOverride === undefined} onClick={() => setAnimation({colorOverride: undefined})}>{tr("还原配色")}</Button>
+    <EffectColorEditor initialPalette={()=>originalScenePalette(draft)} value={animation} fallbackColor={originalColor} onChange={setAnimation} separateWheel/>
+    {animation.colorMode!=='colorful'&&<ColorWheel color={selectedColor} memory={memory} onChange={color => setAnimation(animation.colorMode==='single'?{color:color.toLowerCase()}:{colorOverride:color.toLowerCase()})}
+      entry={<div className="v8-palette-selection"><span style={{background: selectedColor}} aria-hidden="true"/><output aria-label={tr("当前整体颜色")}>{selectedColor.toUpperCase()}</output></div>}/>}
+    <Button kind="ghost" icon={<RotateCcw size={14}/>} disabled={!animation.colorMode && animation.colorOverride === undefined} onClick={() => setAnimation(animation.colorMode?{colorMode:undefined,color:undefined,palette:undefined}:{colorOverride:undefined})}>{tr("还原配色")}</Button>
     <p className="v8-palette-help">{tr("选色应用到图案和全部帧；熄灭的按键保持不亮。")}</p>
     <p className="v8-palette-help">{tr("还原配色可恢复原来的颜色；作品亮度单独调整。")}</p>
   </section>;
@@ -671,8 +682,8 @@ function AnimationPalette({draft, setAnimation}: {draft: Scene; setAnimation: (p
 function FrameDuration({ value, index, onChange }: { value: number; index: number; onChange: (value: number) => void }) {
   const [input, setInput] = useState(String(value));
   useEffect(() => setInput(String(value)), [value]);
-  const commit = () => { const duration = Math.round(Math.max(80, Math.min(10000, Number(input) || 80))); setInput(String(duration)); onChange(duration); };
-  return <input aria-label={tr(`第 ${index + 1} 帧时长`)} type="number" min="80" max="10000" value={input} onChange={event => setInput(event.target.value)} onBlur={commit} onKeyDown={event => { if (event.key === "Enter") { commit(); event.currentTarget.blur(); } }} />;
+  const commit = () => { const duration = Math.round(Math.max(80, Math.min(Math.max(10000,value), Number(input) || 80))); setInput(String(duration)); onChange(duration); };
+  return <input aria-label={tr(`第 ${index + 1} 帧时长`)} type="number" min="80" max={Math.max(10000,value)} value={input} onChange={event => setInput(event.target.value)} onBlur={commit} onKeyDown={event => { if (event.key === "Enter") { commit(); event.currentTarget.blur(); } }} />;
 }
 
 function renderPageAnimation(colors: string[], animation: Animation, elapsed: number, layout: Key[]) {

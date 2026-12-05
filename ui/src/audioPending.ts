@@ -1,6 +1,11 @@
 import type {AppState,Command} from './types';
 
-export type AudioConfig={source:'system'|'microphone';deviceId:string;effect:import('../../shared/audio-effects.mjs').AudioEffect;colorMode:'single'|'colorful';color:string;sensitivity:number;noiseFloor:number};
+export type AudioConfig={source:'system'|'microphone';deviceId:string;effect:import('../../shared/audio-effects.mjs').AudioEffect;colorMode:'single'|'colorful';color:string;palette?:string[]|null;sensitivity:number;noiseFloor:number};
+function savedValueMatches(key:string,saved:unknown,value:unknown) {
+  if(key!=='palette')return Object.is(saved,value);
+  if(value==null)return saved==null;
+  return Array.isArray(saved)&&Array.isArray(value)&&saved.length===value.length&&saved.every((color,i)=>color===value[i]);
+}
 type AudioKey=keyof AudioConfig;
 type Versioned={value:unknown;version:number};
 type Client={command:Command;readState:()=>Promise<Pick<AppState,'settings'>>};
@@ -44,7 +49,7 @@ export function createAudioPendingStore({delay=180,schedule=(fn:()=>void,ms:numb
         const actual=await Promise.resolve().then(()=>target.readState()).catch(()=>null);
         for(const [key,entry] of attempted){
           const saved=lane==='audio'?(actual?.settings.audio as Partial<AudioConfig>|undefined)?.[key as AudioKey]:actual?.settings.brightness;
-          if(actual&&Object.is(saved,entry.value))acknowledge(lane,key,entry);
+          if(actual&&savedValueMatches(key,saved,entry.value))acknowledge(lane,key,entry);
         }
         // A stale failure cannot relabel newer edits as the failed request.
         failed=attempted.some(([key,entry])=>current(lane,key)?.version===entry.version);
@@ -74,7 +79,7 @@ export function createAudioPendingStore({delay=180,schedule=(fn:()=>void,ms:numb
     changeBrightness:(value:number)=>{brightness={value,version:++version};brightnessDraft=brightness;publish();queue('brightness');},
     observeSaved:(settings:AppState['settings'],mount=false)=>{
       const saved=settings.audio as Partial<AudioConfig>|undefined;
-      for(const [key,entry] of draft)if(!audio.has(key)&&(mount||Object.is(saved?.[key],entry.value)))draft.delete(key);
+      for(const [key,entry] of draft)if(!audio.has(key)&&(mount||savedValueMatches(key,saved?.[key],entry.value)))draft.delete(key);
       if(brightnessDraft&&!brightness&&(mount||Object.is(settings.brightness,brightnessDraft.value)))brightnessDraft=null;
       publish();
     },

@@ -15,7 +15,7 @@ async function fixture(state, {strict = false} = {}) {
   const f = {state, fetchState: () => f.state, reply: () => true};
   const env = createVMEnvironment({'./KeyRecoveryPanel': {friendlyConnectionError: text => text}}, {globals: {
     fetch: async url => {
-      if (url === '/api/state') return {ok: true, json: () => f.fetchState()};
+      if (url.split('?')[0] === '/api/state') return {ok: true, json: () => f.fetchState(url)};
       if (url === '/api/layout') return {ok: true, json: () => []};
       if (url === '/api/command') return {ok: true, json: () => ({result: 'done'})};
       throw Error('Unexpected request: ' + url);
@@ -49,6 +49,59 @@ async function fixture(state, {strict = false} = {}) {
   };
   return Object.assign(f, {env, mount, bridge, messages, poll, strictReplay});
 }
+
+test('restoring visibility refreshes immediately without overlapping a pending poll or reviving an unmounted view', async () => {
+  const f=await fixture(snapshot(1,{mode:'trigger'}));
+  const ui=f.mount();
+  await turn();
+  let requests=0;
+  const pending=deferred();
+  f.fetchState=()=>{requests++;return pending.promise;};
+  f.env.document.hidden=true;
+  f.env.document.dispatchEvent({type:'visibilitychange'});
+  assert.equal(requests,0);
+  f.env.document.hidden=false;
+  f.env.document.dispatchEvent({type:'visibilitychange'});
+  f.env.document.dispatchEvent({type:'visibilitychange'});
+  await turn();
+  assert.equal(requests,1);
+  assert.equal(f.env.timers.size,0);
+  pending.resolve(snapshot(2));await turn();
+  assert.equal(ui.render().state.codex.keys.revision,2);
+  assert.equal(f.env.timers.size,1);
+  ui.unmount();
+  f.env.document.dispatchEvent({type:'visibilitychange'});
+  assert.equal(requests,1);
+  assert.equal(f.env.timers.size,0);
+});
+
+test('overlapping animation polls retain only works for the revision that supplied them', async t => {
+  const original=[{id:'draft',name:'First take'}], renamed=[{id:'draft',name:'Second take'}];
+  const f=await fixture({...snapshot(1),scenesRevision:'first',scenes:original});
+  const ui=f.mount();t.after(()=>ui.unmount());
+  await turn();
+  f.fetchState=url=>{
+    assert.equal(url,'/api/state?scenesRevision=first');
+    return {...snapshot(2),scenesRevision:'first'};
+  };
+  await f.poll();
+  assert.strictEqual(ui.render().state.scenes,original);
+  const revisionBeforeSave=deferred();
+  f.fetchState=()=>revisionBeforeSave.promise;
+  const slow=ui.tree.refresh();
+  await turn();
+  f.fetchState=()=>({...snapshot(3),scenesRevision:'renamed',scenes:renamed});
+  await ui.tree.refresh();
+  revisionBeforeSave.resolve({...snapshot(2),scenesRevision:'first'});
+  await slow;
+  assert.strictEqual(ui.render().state.scenes,renamed);
+  f.fetchState=url=>{
+    assert.equal(url,'/api/state?scenesRevision=renamed');
+    return {...snapshot(4),scenesRevision:'empty',scenes:[]};
+  };
+  await f.poll();
+  assert.equal(ui.render().state.scenes.length,0);
+});
 
 test('Studio clears the read-only warning and continues polling while a native hotkey reply is pending', async t => {
   const f = await fixture(snapshot(1, {ready: false}));

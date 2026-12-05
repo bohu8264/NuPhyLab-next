@@ -45,12 +45,13 @@ test('sole-task automatic whole mode works, and a missing explicit task never si
 
 test('restored, inactive static, game, zero-brightness and disconnected output retains truthful AI ownership',async t=>{
   const s=await fakeService(t,{tasks});
+  await s.addFeature('game');
   await ok(s,{op:'settings',settings:{brightness:100,codexSelectedPulse:false,codexBrightness:100,lightIdleMs:0}});
   await ok(s,{op:'preview',colors:Array(84).fill('#112233')});
   await ok(s,{op:'settings',settings:{codexLightMode:'whole',codexAmbient:true}});let state=await s.state();assert.equal(state.playback.mode,'static');assert.ok(state.colors.every(color=>color==='#112233'));assert.equal(resolveAgentLightingView('codex',state).ownsOutput,false);
   await ok(s,{op:'settings',settings:{codexEnabled:true,codexWholeTaskId:'a'}});await until(s.state,value=>value.playback.mode==='static'&&value.colors[0]==='#304ffe'&&value.codex.lighting.ownsOutput,'AI overlay did not start');
   await ok(s,{op:'gameStart',gameType:'snake'});await ok(s,{op:'gamePause',paused:true});const game=await s.state();
-  await ok(s,{op:'settings',settings:{codexLightMode:'keys',codexAmbient:false}});state=await s.state();assert.equal(state.playback.mode,'game');assert.deepEqual(state.colors,game.colors);assert.equal(resolveAgentLightingView('codex',state).ownsOutput,false);
+  await ok(s,{op:'settings',settings:{codexLightMode:'keys',codexAmbient:false}});state=await s.state();assert.equal(state.playback.mode,'game');assert.equal(state.game.status,'paused');assert.equal(state.colors[1],'#304ffe');assert.equal(state.colors[2],'#00ff4c');assert.ok(state.colors.slice(13).some(color=>color!==game.colors[0]));assert.equal(resolveAgentLightingView('codex',state).ownsOutput,true);
   await ok(s,{op:'restore'});const before=(await s.operations()).filter(op=>['arm','paint'].includes(op.op)).length;
   await ok(s,{op:'settings',settings:{codexAmbient:true,codexLightMode:'whole'}});state=await s.state();assert.equal(state.device.armed,false);assert.equal(resolveAgentLightingView('codex',state).ownsOutput,false);assert.equal((await s.operations()).filter(op=>['arm','paint'].includes(op.op)).length,before);
   await ok(s,{op:'settings',settings:{codexEnabled:true,codexWholeTaskId:'a',brightness:0}});state=await until(s.state,value=>value.device.armed&&isBlack(value.colors),'zero brightness did not remain dark');assert.equal(state.playback.mode,'agent');

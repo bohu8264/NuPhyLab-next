@@ -111,7 +111,7 @@ async function uiFixture(command){
     'lucide-react':Object.fromEntries(['AudioLines','Play','Square','SlidersHorizontal','ArrowUpRight','ShieldCheck','Moon','ArrowUp'].map(name=>[name,stub(name)])),
     './rangeStyle':{rangeStyle:()=>({})},'../../shared/device-status.mjs':{lightingUnavailableMessage:()=>''},'../../shared/audio-effects.mjs':{AUDIO_EFFECTS},
     './Keyboard':{Keyboard:stub('Keyboard')},'./primitives':{Button:stub('Button'),Modal:stub('Modal'),run:value=>{ui.track(value);}},'./api':{readAppState:async()=>({settings:structuredClone(f.saved),audio:state.audio,scenes:state.scenes})},
-    './audioPending':storeModule,'./connection-copy-v7':{connectionCopy:value=>value.zh},'./i18n':{t:value=>value},
+    './audioPending':storeModule,'./connection-copy-v7':{connectionCopy:value=>value.zh},'./i18n':{t:value=>value,useLanguage:()=>'zh-CN'},
     './useWorkspaceLayout':{useWorkspaceLayout:()=>({mode:'flow',style:{},previewAway:false,returnToKeyboard(){},gridRef:{current:null},stageRef:{current:null},keyboardRef:{current:null},auxiliaryRef:{current:null},headerRef:{current:null}})},
   });
   const Panel=(await ui.load(new URL('../ui/src/AudioPanel.tsx',import.meta.url))).exports.AudioPanel,Notice=(await ui.load(new URL('../ui/src/AudioPendingNotice.tsx',import.meta.url))).exports.AudioPendingNotice;
@@ -171,8 +171,18 @@ test('save an offline audio visual from pending settings and retry a lost respon
   f.state.device.connected=false;
   const panel=f.panel();
   control(panel,'律动效果').props.onChange({target:{value:'pitch-ribbon'}});
-  control(panel,'律动颜色').props.onChange({target:{value:'#eda351'}});
-  control(panel,'颜色模式').props.onChange({target:{value:'colorful'}});
+  const picker=()=>{
+    const child=node(panel,entry=>entry.type?.name==='EffectColorEditor');
+    return f.ui.mount(child.type,child.props);
+  };
+  let editor=picker();
+  let stop=node(editor,entry=>entry.type?.name==='ColorStop');
+  control(f.ui.mount(stop.type,stop.props),'灯效颜色').props.onChange({target:{value:'#eda351'}});
+  panel.render();editor=picker();
+  node(editor,entry=>entry.type==='button'&&textOf(entry)==='彩色').props.onClick();
+  panel.render();editor=picker();
+  stop=node(editor,entry=>entry.type?.name==='ColorStop');
+  control(f.ui.mount(stop.type,stop.props),'颜色 1').props.onChange({target:{value:'#102030'}});
   panel.render();
   const item=node(panel,entry=>entry.type?.name==='SaveAudioScene');
   const dialog=f.ui.mount(item.type,item.props);
@@ -186,7 +196,7 @@ test('save an offline audio visual from pending settings and retry a lost respon
   assert.equal(f.calls.length,1);
   const scene=f.calls[0].scene;
   assert.equal(scene.name,'我的飘带');assert.equal(scene.modelId,'air75-v3');
-  assert.deepEqual(scene.audio,{effect:'pitch-ribbon',color:'#eda351',colorMode:'colorful'});
+  assert.equal(scene.audio.effect,'pitch-ribbon');assert.equal(scene.audio.color,'#eda351');assert.equal(scene.audio.colorMode,'colorful');assert.equal(scene.audio.palette[0],'#102030');
   assert.deepEqual(scene.colors,audioPreview.audioThumbnail(airLayout,scene.audio));
   assert.equal(scene.animation.effect,'static');
   fails=false;enter();await f.ui.settle();dialog.render();

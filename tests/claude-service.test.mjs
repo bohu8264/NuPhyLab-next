@@ -202,6 +202,7 @@ test('jumping to a terminal session is refused with a reason instead of guessing
 });
 test('games and key triggers take the lights back from Claude Code',async t=>{
  const service=await claudeService(t);
+ await service.addFeature('game');
  await service.command({op:'settings',settings:{agentSource:'claude',claudeEnabled:true,claudeSelectedPulse:false,
    claudeBrightness:100,brightness:100,claudeTaskAction:'selectOnly'}});
  await hook(service,{hook_event_name:'UserPromptSubmit',session_id:'game-test',cwd:'/Users/x/g'});

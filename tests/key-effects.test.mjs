@@ -13,7 +13,7 @@ const lit = colors => colors.flatMap((color, index) => color === black ? [] : [i
 const framesAt = [35, 160, 300, 480, 725, 940, 3500];
 
 test('all designed triggers can be saved, normalized, and dimmed without changing the original scene', () => {
-  assert.equal(new Set(KEY_EFFECT_PRESETS.map(({id}) => id)).size, 8);
+  assert.equal(new Set(KEY_EFFECT_PRESETS.map(({id}) => id)).size, 9);
   for (const {id, name} of KEY_EFFECT_PRESETS) {
     const input = {effect:id, speed:8, brightness:75};
     const saved = validateScene({name, colors:blank(), trigger:input});
@@ -33,7 +33,7 @@ test('all designed triggers can be saved, normalized, and dimmed without changin
 });
 
 for (const model of KEYBOARD_MODEL_IDS) {
-  test(`${model} starts all eight motions at the pressed switch and shares every sampled frame with USB playback`, t => {
+  test(`${model} starts every designed motion at the pressed switch and shares every sampled frame with USB playback`, t => {
     const previous = getLayoutModel();
     t.after(() => setLayoutModel(previous));
     const keys = setLayoutModel(model);
@@ -72,7 +72,7 @@ for (const model of KEYBOARD_MODEL_IDS) {
   });
 }
 
-test('eight distinct spatial patterns, including two rail heads, two successive rings, and a returning satellite', () => {
+test('distinct spatial patterns, including two rail heads, two successive rings, and a returning satellite', () => {
   const index = code => airLayout.find(key => key.code === code).index;
   const key = 'KeyG', origin = index(key);
   const renders = Object.fromEntries(KEY_EFFECT_PRESETS.map(({id}) => {

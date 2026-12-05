@@ -98,6 +98,16 @@ import Foundation
             lines.append(values.joined(separator:" "))
         }
         guard seen.count <= 128 else { return nil }
+        if let legends = layout["keycapLegends"] as? [String:String] {
+            guard legends.count <= seen.count, legends.allSatisfy({ code, label in
+                seen.contains(code) && !label.isEmpty && label.count <= 5 && label.unicodeScalars.allSatisfy {
+                    CharacterSet.alphanumerics.contains($0) || CharacterSet.punctuationCharacters.contains($0)
+                        || CharacterSet.symbols.contains($0) || $0 == " "
+                }
+            }) else { return nil }
+            lines.append("For keys named by the user, match the printed legend to its physical code. "
+                + legends.keys.sorted().map { "\($0)=\(legends[$0]!)" }.joined(separator:" "))
+        }
         return """
         Layout \(model). Pixel canvas: \(columns) columns by \(pixelRows) rows in the typing area.
         Available key codes: physical rows from top to bottom, followed by x-coordinate in tenths of a key.

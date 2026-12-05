@@ -10,7 +10,9 @@ export class ConnectionRecovery {
     this.inFlight = false;
   }
   needed(device) {
-    return !device.connected || (device.readOnly === true && device.errorCode !== 'UNSUPPORTED_FIRMWARE');
+    // USB firmware updates can restart a keyboard without delivering a removal
+    // event to this process. A previous version verdict belongs to that probe.
+    return !device.connected || device.readOnly === true;
   }
   due(device, allowed) {
     return allowed && this.needed(device) && !this.inFlight && this.now() >= this.nextAttempt;

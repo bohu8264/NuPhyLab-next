@@ -5,5 +5,6 @@ export const KEYBOARD_MODELS: Record<KeyboardModel,KeyboardProfile>;
 export const KEYBOARD_MODEL_IDS: readonly KeyboardModel[];
 export function isKeyboardModel(id:unknown): id is KeyboardModel;
 export function getKeyboardProfile(id?:string):KeyboardProfile;
+export function isAir75V3(id:unknown):boolean;
 export function getCanvasCount(id?:string):number;
 export function canvasCountForLayout(keys:KeyboardKey[]):number;

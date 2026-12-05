@@ -25,9 +25,9 @@ export function resolveAgentLightingView(source, state, {serviceUnknown = false}
   const currentSession = state?.device?.connectionSessionId;
   const pausedReason = typeof lighting.pausedReason === 'string' ? lighting.pausedReason : null;
   const ownsOutput = !serviceUnknown && connected && capable && enabled && activeSource === source && state?.device?.armed === true
-    && lighting.ownsOutput === true && owner.source === source && typeof currentSession === 'string'
+    && lighting.zone !== 'side' && lighting.ownsOutput === true && owner.source === source && typeof currentSession === 'string'
     && owner.connectionSessionId === currentSession && owner.mode === (whole ? 'whole' : 'keys')
-    && Number.isFinite(owner.frameCommittedAt) && pausedReason === null && !['game','trigger'].includes(state?.playback?.mode);
+    && Number.isFinite(owner.frameCommittedAt) && pausedReason === null;
   // Global sleep controls ordinary artwork. A committed AI overlay stays on
   // until its mode is disabled; never turn its preview black from that timer.
   const sleeping = ownsOutput ? false : lighting.sleeping === true;

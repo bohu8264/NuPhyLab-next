@@ -8,6 +8,7 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import * as triggers from '../../shared/trigger.mjs';
 import * as layouts from '../../shared/layout.mjs';
+import * as airPaintMotion from '../../shared/air-paint-motion.mjs';
 import * as keyboardModels from '../../shared/keyboard-models.mjs';
 import {applyArtworkAppearance} from '../../shared/render-animation.mjs';
 import * as firmwareOnboarding from '../../shared/firmware-onboarding.mjs';
@@ -43,7 +44,7 @@ export async function appDraftFixture(options={}){
   const jsx=(type,props,key)=>({type,props:props??{},key});
   const sandbox={console:{log(){},warn(){},error(...x){errors.push(x);}},Error,DOMException,Date,JSON,Array,Set,Map,Promise,Number,String,Boolean,Math,Object,crypto:{randomUUID:()=>`fixture-uuid-${++uuid}`},window:host,localStorage,performance:{now:()=>0},requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},CustomEvent:class{constructor(type,options={}){this.type=type;Object.assign(this,options);}}};
   const compile=(text,requireFn)=>{const exports={};vm.runInNewContext(ts.transpileModule(text,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{...sandbox,exports,require:requireFn});return exports;};
-  const sharedImport=name=>name==='../../shared/layout.mjs'?layouts:name==='../../shared/keyboard-models.mjs'?keyboardModels:null;
+  const sharedImport=name=>name==='../../shared/layout.mjs'?layouts:name==='../../shared/keyboard-models.mjs'?keyboardModels:name==='../../shared/air-paint-motion.mjs'?airPaintMotion:null;
   const types=compile(typesSource,name=>sharedImport(name)??(()=>{throw Error('Unexpected types import '+name);})());
   const persistence=compile(helperSource,name=>name==='./types'?types:name==='../../shared/trigger.mjs'?{validateTrigger}:sharedImport(name)??(()=>{throw Error('Unexpected persistence import '+name);})());
   const audioStore=createAudioPendingStore();
@@ -74,6 +75,7 @@ export async function appDraftFixture(options={}){
     if(name==='./primitives')return{Button:component('Button'),Modal:component('Modal'),run:promise=>{void promise.catch(()=>{});}};
     if(name==='../../shared/sidebar-features.mjs')return sidebarFeatures;
     if(name==='./FeatureCenter')return {FeatureCenter:component('FeatureCenter'),features:sidebarFeatures.FEATURE_IDS.map((id,index)=>({id,zh:['灯光创作','作品库','AI 助手','灯光游戏','模拟声浪','演奏模式','智能框选','拖拽转换','键盘口袋','语音输入','Dock 场景','取色器','刚刚怎么了','AI 屏幕感知','智能剪贴板','桌面临时暂存台','键盘搭子'][index],en:id,icon:component('feature-icon')}))};
+    if(name==='./KeyboardConnectionNotice')return {KeyboardConnectionNotice:component('KeyboardConnectionNotice')};
     if(name==='./UnifiedLibrary')return {UnifiedLibrary:component('Library')};
     if(name==='./DockScenes')return {DockScenes:component('DockScenes')};
     if(name==='./MySelectionCommands')return {SmartSelectionPage:component('SelectionLab')};
@@ -87,7 +89,7 @@ export async function appDraftFixture(options={}){
     if(name==='./KeyboardPocketLab')return {KeyboardPocketLab:component('KeyboardPocketLab')};
     if(name==='./music/persistence')return{prepareMusicLibraryAction:async()=>{}};
     if(name==='./music/MusicLab')return {MusicLab:component('MusicLab')};
-    const child=name.match(/^\.\/(FeedbackToast|AudioPanel|AudioPendingNotice|AILighting|NativeLighting|Studio|Library|Codex|ClaudeCode|Device|Settings|SelectionLab|TypingSounds|DragConvertLab|VoiceInput|StartupGuide)$/)?.[1];
+    const child=name.match(/^\.\/(FeedbackToast|AudioPanel|AudioPendingNotice|AILighting|AirPainting|NativeLighting|Studio|Library|Codex|ClaudeCode|Device|Settings|SelectionLab|TypingSounds|DragConvertLab|VoiceInput|StartupGuide)$/)?.[1];
     if(child)return{[child]:component(child)};
     throw Error('Unexpected App import '+name);
   };

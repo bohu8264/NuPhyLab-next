@@ -36,6 +36,11 @@ final class LightingFunctionRow {
     // Keyboard positions normally use macOS VKs. Calculator only has a HID
     // usage, so the trigger protocol identifies it by (page << 16) | usage.
     static let calculatorPosition = 0x0c0192
+    static let jisPositions = [0x070088: "KanaMode", 0x07008a: "Convert", 0x07008b: "NonConvert"]
+    static let isoPositions = [0x32: "Backquote", 0x0a: "IntlBackslash"]
+    // These two USB reports produce the indicated session VKs on macOS.
+    // The connected keyboard's active matrix determines where the light goes.
+    static let isoSessionCodes: [UInt32:Int] = [0x35: 0x32, 0x64: 0x0a]
     static let keyCodes = [122,120,99,118,96,97,98,100,101,109,103,111]
     // Carbon exposes F13 through F20. F21 through F24 have no public VK.
     static let extendedKeyCodes = [105,107,113,106,64,79,80,90]
@@ -56,6 +61,8 @@ final class LightingFunctionRow {
         let occupiedMedia: Set<Int>
         let hasDedicatedCalculator: Bool
         let factorySearch: Bool
+        let jisUsages: Set<UInt32>
+        let isoLightCodes: [UInt32:Int]
         let sharedMediaPositions: Set<Int>
         // Some large boards use the same media report for a single function
         // key and a knob or touch strip. Either may light that F position in
@@ -85,8 +92,28 @@ final class LightingFunctionRow {
                 if media.contains(usage) { mediaCandidates[usage, default:[]].append(index) }
             }
             let f4 = 4
-            self.factorySearch = product == 0x1028 && map["mode"] as? Int == 0 &&
-                map["firmwareVersion"] as? String == "2.0.0.7" && active.count == 98 && defaults[0].count == 98 &&
+            let version = map["firmwareVersion"] as? String
+            let knownSearch = [0x1028, 0x1029, 0x102a].contains(product) &&
+                (version == "2.0.0.7" || (product == 0x102a && version == "2.0.2.8"))
+            // Factory Windows layer gives the physical reference: below Esc
+            // is matrix 16, between left Shift and Z is matrix 65.
+            let isoUsages: Set<Int> = [0x35, 0x64]
+            if product == 0x102a, active.count == 98,
+               defaults[1][16] == 0x35, defaults[1][65] == 0x64,
+               Set([active[16], active[65]]) == isoUsages,
+               active.filter(isoUsages.contains).count == 2 {
+                isoLightCodes = [UInt32(active[16]): 0x32, UInt32(active[65]): 0x0a]
+            } else {
+                isoLightCodes = [:]
+            }
+            self.jisUsages = Set(LightingFunctionRow.jisPositions.keys.compactMap { code in
+                let usage = code & 0xffff
+                guard product == 0x1029, let index = defaults[1].firstIndex(of:usage),
+                      defaults[1].lastIndex(of:usage) == index, active[index] == usage,
+                      active.firstIndex(of:usage) == index, active.lastIndex(of:usage) == index else { return nil }
+                return UInt32(usage)
+            })
+            self.factorySearch = knownSearch && map["mode"] as? Int == 0 && active.count == 98 && defaults[0].count == 98 &&
                 defaults[1].firstIndex(of: 61) == f4 && defaults[1].lastIndex(of: 61) == f4 &&
                 defaults[0][f4] == 0x7e07 && active.firstIndex(of: 0x7e07) == f4 && active.lastIndex(of: 0x7e07) == f4
             self.location = location
@@ -111,7 +138,7 @@ final class LightingFunctionRow {
     private var row: ExtendedRow?
     private var handler: ((Int) -> Void)?
     private var searchStates: [ObjectIdentifier: LightingFactorySearch] = [:]
-    private var searchInterfaces = Set<UInt64>()
+    private var keyboardInterfaces = Set<UInt64>()
 
     private static func registryID(_ device: IOHIDDevice) -> UInt64? {
         var id: UInt64 = 0
@@ -121,17 +148,18 @@ final class LightingFunctionRow {
     private var lastSearchPress: LightingFactorySearch.Press?
     private var wantsFactorySearch = false
     private(set) var lastPressFactorySearch: LightingFactorySearch.Press?
-    var factorySearchEnabled: Bool { wantsFactorySearch && !searchInterfaces.isEmpty && isRunning }
+    var factorySearchEnabled: Bool { wantsFactorySearch && row?.factorySearch == true && !keyboardInterfaces.isEmpty && isRunning }
+    var isoEnabled: Bool { row?.isoLightCodes.isEmpty == false && !keyboardInterfaces.isEmpty && isRunning }
     private(set) var lastKeyboardAlias: Int?
     private(set) var lastPressShared = false
     private(set) var lastPressUptime: TimeInterval?
     var isRunning: Bool { manager != nil }
     func useKeyMap(_ keyMap: [String:Any]?) {
         row = ExtendedRow(keyMap)
-        searchInterfaces.removeAll()
+        keyboardInterfaces.removeAll()
         // Freeze the current attachment. Another board plugged into the same
         // port must get a new read-verified keymap before it can supply F4.
-        if wantsFactorySearch, let manager, let row, row.factorySearch {
+        if let manager, let row, (wantsFactorySearch && row.factorySearch) || !row.isoLightCodes.isEmpty {
             for device in IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> ?? [] {
                 guard IOHIDDeviceConformsTo(device, 1, 6),
                       (IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String) == "USB",
@@ -140,7 +168,7 @@ final class LightingFunctionRow {
                       (IOHIDDeviceGetProperty(device, kIOHIDLocationIDKey as CFString) as? NSNumber)?.intValue == row.location,
                       (IOHIDDeviceGetProperty(device, "VirtualHIDevice" as CFString) as? Bool) != true,
                       let id = Self.registryID(device) else { continue }
-                searchInterfaces.insert(id)
+                keyboardInterfaces.insert(id)
             }
         }
         searchStates.removeAll()
@@ -162,6 +190,8 @@ final class LightingFunctionRow {
         return mediaIndex[UInt64(page) << 32 | UInt64(usage)]
     }
     static func lightCode(page: UInt32, usage: UInt32, calibrated: ExtendedRow?) -> Int? {
+        if page == 7, let code = calibrated?.isoLightCodes[usage] { return code }
+        if page == 7, calibrated?.jisUsages.contains(usage) == true { return 0x070000 | Int(usage) }
         if page == 0x0c, usage == 0x192 {
             return calibrated?.hasDedicatedCalculator == true ? calculatorPosition : nil
         }
@@ -183,6 +213,13 @@ final class LightingFunctionRow {
         return Double(info.numer) / Double(info.denom) / 1_000_000_000
     }()
 
+    static func sessionUptime(_ stamp: UInt64, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TimeInterval {
+        let seconds = Double(stamp) / 1_000_000_000
+        let scaled = Double(stamp) * timebase
+        let distance = abs(scaled - now)
+        return distance < 15 && distance < abs(seconds - now) ? scaled : seconds
+    }
+
     @discardableResult func start(keyMap: [String:Any]? = nil, factorySearch: Bool = false, pressed: @escaping (Int) -> Void) -> Bool {
         stop()
         guard IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted else { return false }
@@ -198,6 +235,8 @@ final class LightingFunctionRow {
         var usages = Array(Self.mediaIndex.keys) + [0xc00000192]
         usages += (0x3a...0x45).map { 0x700000000 + UInt64($0) }
         usages += (104...115).map { 0x700000000 + UInt64($0) }
+        usages += Self.jisPositions.keys.map { 0x700000000 + UInt64($0 & 0xffff) }
+        usages += Self.isoSessionCodes.keys.map { 0x700000000 + UInt64($0) }
         if factorySearch { usages += [0x7000000e3,0x70000002c] }
         let elements = usages.map { [kIOHIDElementUsagePageKey:Int($0 >> 32), kIOHIDElementUsageKey:Int($0 & 0xffffffff)] }
         IOHIDManagerSetInputValueMatchingMultiple(hid, elements as CFArray)
@@ -212,7 +251,7 @@ final class LightingFunctionRow {
             let identity = ObjectIdentifier(device)
             observer.held.removeValue(forKey: identity)
             observer.searchStates.removeValue(forKey: identity)
-            if let id = LightingFunctionRow.registryID(device) { observer.searchInterfaces.remove(id) }
+            if let id = LightingFunctionRow.registryID(device) { observer.keyboardInterfaces.remove(id) }
         }, context)
         // Open without seizing the keyboard. Input Monitoring was preflighted.
         guard IOHIDManagerOpen(hid, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
@@ -236,7 +275,7 @@ final class LightingFunctionRow {
             // Never use a global modifier state to infer the origin. Match both
             // values on this one USB keyboard interface; listen without seizing.
             guard factorySearchEnabled, !IsSecureEventInputEnabled(),
-                  let id = Self.registryID(device), searchInterfaces.contains(id) else {
+                  let id = Self.registryID(device), keyboardInterfaces.contains(id) else {
                 searchStates.removeValue(forKey: identity)
                 return
             }
@@ -280,9 +319,13 @@ final class LightingFunctionRow {
             calibrated = row
         }
         guard let code = Self.lightCode(page:page, usage:usage, calibrated:calibrated) else { return }
+        let isoAlias = page == 7 ? Self.isoSessionCodes[usage] : nil
+        if isoAlias != nil {
+            guard let id = Self.registryID(device), keyboardInterfaces.contains(id) else { return }
+        }
         lastPressFactorySearch = nil
         lastPressShared = page != 7 && Self.keyCodes.firstIndex(of:code).map { calibrated?.sharedMediaPositions.contains($0) == true } == true
-        lastKeyboardAlias = page == 7 && (104...111).contains(usage) ? Self.extendedKeyCodes[Int(usage - 104)] : nil
+        lastKeyboardAlias = page == 7 && (104...111).contains(usage) ? Self.extendedKeyCodes[Int(usage - 104)] : isoAlias
         let timestamp = IOHIDValueGetTimeStamp(value)
         lastPressUptime = timestamp == 0 ? nil : Double(timestamp) * Self.timebase
         handler?(code)

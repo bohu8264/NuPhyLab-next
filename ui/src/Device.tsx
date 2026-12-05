@@ -1,6 +1,7 @@
+import {KeycapPicker} from "./KeyboardConnectionNotice";
 import {FirmwareManagement} from './FirmwareManagement';
 import {blank,getLayoutModel} from '../../shared/layout.mjs';
-import {getKeyboardProfile,isKeyboardModel} from '../../shared/keyboard-models.mjs';
+import {getKeyboardProfile,isKeyboardModel,isAir75V3} from '../../shared/keyboard-models.mjs';
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bluetooth, Cable, ChevronRight, CircleAlert, RotateCcw, Unplug } from "lucide-react";
 import { Button, run } from "./primitives";
@@ -44,7 +45,7 @@ export function Device({ state, command, serviceError, layout = state?.layout ||
   const identified = connected || wireless || device?.identified === true;
   const kick = device?.modelId === "kick75";
   const profile=isKeyboardModel(device?.modelId)?getKeyboardProfile(device.modelId):null;
-  const hasModule = device?.modelId === "air75-v3" || device?.modelId === "air65-v3" || device?.modelId === "air100-v3";
+  const hasModule = isAir75V3(device?.modelId) || device?.modelId === "air65-v3" || device?.modelId === "air100-v3";
   const outdated = firmwarePrompt(state);
   const firmware = state?.firmware;
   const module = state?.settings.airTopRightModule === "keycap" ? "keycap" : "rotary";
@@ -84,7 +85,8 @@ export function Device({ state, command, serviceError, layout = state?.layout ||
   const firmwareStatus = !connected ? copy("未连接","Disconnected") : outdated ? copy("请更新键盘固件", "Update keyboard firmware")
     : firmware?.checking ? copy("正在检查", "Checking")
     : firmware?.error || firmware?.stale ? copy("暂时无法检查官方最新固件，请稍后重试。","Could not check the latest official firmware. Try again later.")
-    : firmware?.latestConfirmed && ["current", "newer"].includes(firmware.status) ? copy("已是最新版", "Up to date")
+    : firmware?.latestConfirmed && firmware.status === "newer" ? copy("已装版本高于官方列出的版本", "Installed version is newer than the official listing")
+    : firmware?.latestConfirmed && firmware.status === "current" ? copy("已是最新版", "Up to date")
     : firmware?.current ? copy("已读取当前版本", "Current version detected") : copy("尚未读取", "Not detected");
 
   const refreshConnection = async () => {
@@ -167,6 +169,7 @@ export function Device({ state, command, serviceError, layout = state?.layout ||
       </div>
       <aside className="lab-device-inspector">
         <h2>{copy(kick ? "设备信息" : "设备配置", kick ? "Device information" : "Device configuration")}</h2>
+        {state&&connected&&device?.modelId==='air75-v3-iso'&&<section className="lab-module-section"><KeycapPicker key={device.connectionSessionId} state={state} command={command}/></section>}
         {hasModule && <section className="lab-module-section">
           <h3>{copy("右上角模块", "Top-right module")}</h3>
           <div className="lab-module-options" role="group" aria-label={copy("右上角模块", "Top-right module")}>
@@ -180,8 +183,8 @@ export function Device({ state, command, serviceError, layout = state?.layout ||
           <strong>{firmware?.current || device?.firmware || "—"}</strong>
           <div className={`lab-device-status ${firmwareUnconfirmed?"":outdated ? "attention" : kick && device?.capabilities?.perKey ? "ready" : ""}`}><i/>{firmwareUnconfirmed?copy("上次状态","Last known state"):kick && device?.capabilities?.perKey && !outdated ? copy("逐键灯光可用", "Per-key lighting ready") : firmwareStatus}</div>
         </section>
-        {profile && <section className="lab-kick-capabilities"><h3>{copy("灯光控制", "Lighting control")}</h3><p>{copy(`${layout.length} 个按键灯与 ${profile.sideCount} 个侧灯`, `${layout.length} key lights and ${profile.sideCount} side LEDs`)}<br/>{device?.modelId?.startsWith("node") ? copy("触摸条不参与逐键上色", "Touch bar is outside the per-key lighting canvas") : copy("旋钮不参与灯光上色", "Knob is outside the lighting canvas")}</p>{nativeOnly && <p>{copy("升级固件后可使用逐键创作。", "Update firmware to enable per-key creation.")}</p>}</section>}
-        {device?.modelId==='air75-v3'&&<FirmwareManagement state={state} serviceUnknown={!display||display.stateId==='serviceUnknown'}/>}
+        {profile && <section className="lab-kick-capabilities"><h3>{copy("灯光控制", "Lighting control")}</h3><p>{device?.modelId==='air75-v3-iso' ? copy('当前固件支持键面背光，无法控制侧灯。','This firmware supports key backlighting only. Side LED control is unavailable.') : copy(`${layout.length} 个按键灯与 ${profile.sideCount} 个侧灯`, `${layout.length} key lights and ${profile.sideCount} side LEDs`)}<br/>{device?.modelId?.startsWith("node") ? copy("触摸条不参与逐键上色", "Touch bar is outside the per-key lighting canvas") : copy("旋钮不参与灯光上色", "Knob is outside the lighting canvas")}</p>{nativeOnly && <p>{copy("升级固件后可使用逐键创作。", "Update firmware to enable per-key creation.")}</p>}</section>}
+        {isAir75V3(device?.modelId)&&<FirmwareManagement state={state} serviceUnknown={!display||display.stateId==='serviceUnknown'}/>}
         <details className="lab-firmware-details"><summary><ChevronRight size={16}/>{copy("固件信息", "Firmware information")}</summary><div>
           <p>{copy(firmwareUnconfirmed?"上次读取版本":"当前版本", firmwareUnconfirmed?"Last known version":"Current version")} {firmware?.current || device?.firmware || "—"}</p>
           {firmware?.latest && <p>{firmwareUnconfirmed?`${copy("上次状态","Last known state")} · `:""}{copy("官方版本", "Official version")} {firmware.latest}</p>}

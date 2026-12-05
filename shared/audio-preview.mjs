@@ -38,7 +38,7 @@ const thumbnails=new WeakMap();
 export function audioThumbnail(keys, visual) {
   let cache=thumbnails.get(keys);
   if(!cache){cache=new Map();thumbnails.set(keys,cache);}
-  const id=[visual.effect,visual.colorMode,visual.color].join('/');
+  const id=[visual.effect,visual.colorMode,visual.color,...(visual.palette ?? [])].join('/');
   if(!cache.has(id)){
     if(cache.size>=64)cache.delete(cache.keys().next().value);
     cache.set(id,createAudioPreview(keys,visual).render(600));

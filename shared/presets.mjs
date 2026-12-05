@@ -2,10 +2,12 @@ import {canvasCountForLayout} from './keyboard-models.mjs';
 import heartKeys from "./heart-keys.json" with { type: "json" };
 import {typingCrossThumbnail} from './typing-cross.mjs';
 import {holidayPatterns} from "./holiday-lighting.mjs";
+import {choreographedPresets} from './light-choreography.mjs';
 import {silhouetteAnimation} from "./silhouette-lighting.mjs";
 import {auroraBloomThumbnail} from "./aurora-bloom.mjs";
 
 import {KEY_EFFECT_PRESETS, designedKeyThumbnail} from './key-effects.mjs';
+import {PRISM_CHASE, prismChaseThumbnail} from './prism-chase.mjs';
 import {AUDIO_EFFECTS} from './audio-effects.mjs';
 import {audioThumbnail} from './audio-preview.mjs';
 
@@ -135,11 +137,17 @@ export function createPresets(keys) {
       colors:typingCrossThumbnail(keys),animation:animation(),
       trigger:{code:'Space',count:3,intervalMs:600,effect:'cross',color:'#ffffff',speed:4},
     },
+    ...choreographedPresets(keys),
     ...KEY_EFFECT_PRESETS.map(({id, name, description}) => {
       const trigger = {code:'Space', count:3, intervalMs:600, effect:id, speed:4};
       return {id, name, description, category:'motion', trigger,
         animation:animation(), colors:designedKeyThumbnail(keys, trigger)};
     }),
+    {
+      id:PRISM_CHASE.id, name:PRISM_CHASE.name, description:PRISM_CHASE.description, category:'motion',
+      trigger:{code:'Space', count:3, intervalMs:600, effect:PRISM_CHASE.id, speed:4},
+      animation:animation(), colors:prismChaseThumbnail(keys),
+    },
     ...AUDIO_EFFECTS.map(({id, label, description, color = '#68caff', colorMode = 'colorful'}) => {
       const audio = {effect:id, color, colorMode};
       return {id:'audio-' + id, name:label, description, category:'motion', audio,

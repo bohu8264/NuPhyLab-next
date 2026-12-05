@@ -2,13 +2,13 @@
 
 [NuPhy Lab home](README.md) · [简体中文指南](README.zh-CN.md)
 
-NuPhy Lab is a macOS lighting studio for **NuPhy AIR65 / AIR75 / AIR100 V3, NODE75 / NODE100 (LP / HP), and Kick75 (ANSI)**. Connect a keyboard by USB to detect the model automatically. Hand-painted works use their original layout. Designs saved from AI Lighting can adapt to other supported layouts.
+NuPhy Lab is a macOS lighting studio for **NuPhy AIR75 V3 (ANSI, ISO and JIS), plus ANSI versions of AIR65 / AIR100 V3, NODE75 / NODE100 (LP / HP) and Kick75**. Connect a keyboard by USB to detect the model automatically. Hand-painted works use their original layout. Designs saved from AI Lighting can adapt to other supported layouts.
 
 It includes drawing, animation, key-triggered effects, games, audio-reactive lighting, a local artwork library, and Codex / Claude Code task shortcuts and status lights.
 
 ## AI Lighting
 
-Open **Lighting Studio → AI Lighting** and describe an effect, such as “Keep the keyboard red and make WASD white.” **Generate lighting** uses the text model in **Settings → Models & API**. You can preview eight layouts without a keyboard. A compatible USB keyboard plays the generated effect immediately. Choose **Save artwork** to name it. Open **Library → Lighting → My Works** to rename or edit it later.
+Open **Lighting Studio → AI Lighting** and describe an effect, such as “Keep the keyboard red and make WASD white.” **Generate lighting** uses the text model in **Settings → Models & API**. You can select a layout to preview without a keyboard. A compatible USB keyboard plays the generated effect immediately. Choose **Save artwork** to name it. Open **Library → Lighting → My Works** to rename or edit it later.
 
 ## Voice Control
 
@@ -78,7 +78,7 @@ If a work is deleted or restored while a save is pending, saving from the old pa
 
 On **Status lights**, choose **Backlight** or **Side LEDs**. Backlighting can show several tasks separately or follow one task across the keyboard. AIR75 V3 USB side LEDs summarize the current batch from the selected source, including tasks outside the task keys. They stay green when every task has explicitly succeeded and show white when there is no current batch. Command keys have their own switch and can also be used in side-light mode.
 
-The keyboard preview scales to the available window space. If an original effect or main color on official 2.0.0.7 cannot be restored reliably, follow the prompt to choose a stock backlight effect and set its main color to white in NuPhyIO, then retry, or use side-light mode. [Release and compatibility details](docs/RELEASE_1.2.50.md)
+The keyboard preview scales to the available window space. On Air75 V3 firmware 2.0.0.7, NuPhy Lab checks the original backlight on the keyboard before taking control. When the session ends, it restores the original settings and verifies the key colors for custom lighting. [Keyboard compatibility](docs/KEYBOARD_COMPATIBILITY.md)
 
 Enable Codex mode in AI Assistant to use the default command keys:
 
@@ -134,7 +134,7 @@ For AIR75 V3, open NuPhyIO from **Device → Firmware management** or the side-l
 
 NuPhy Lab includes signed in-app updates. It checks for new releases automatically, or you can choose **Check for Updates** in the application menu or **Settings → About & updates**. Artwork, drafts and settings are retained. Users on 1.1.x need to install the current app once manually.
 
-Lighting uses USB and the current keyboard layouts are ANSI. AIR75 V3 supports official firmware 2.0.0.7.
+Lighting uses USB. AIR75 V3 supports firmware 2.0.0.7 on ANSI, ISO and JIS, and 2.0.2.8 on ISO.
 
 Diagnostics stay on the Mac. Update checks do not upload task contents, artwork or keyboard input.
 

@@ -248,6 +248,9 @@ export function describeLightingLayout(modelId) {
   const grid = pixelGrid(layout);
   return {
     model: modelId,
+    ...(modelId==='air75-v3-iso' ? {keycapLegends:Object.fromEntries(layout.keys
+      .filter(key => /^(Key[A-Z]|Digit[0-9]|BracketLeft|BracketRight|Semicolon|Quote|Backslash|IntlBackslash|Backquote|Minus|Equal|Comma|Period|Slash)$/.test(key.code))
+      .map(key=>[key.code,key.label]))} : {}),
     pixelColumns:grid[0].length,
     pixelRows:grid.length,
     rows:layout.rows.map(row=>row.map(key=>[key.code,Math.round(centerX(key)*10)])),

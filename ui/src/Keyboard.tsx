@@ -50,7 +50,9 @@ export function Keyboard({ modelId, layout, geometry = keyboardGeometry[modelId]
     // unpainted key so its legend stays visible while editing.
     const showLEDColor = lightPreview || !/^#0{3}(0{3})?$/i.test(color);
     const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) || 0);
-    return {...positionStyle(geometry.keys[key.index]), '--key-color': showLEDColor ? color : '#FCFCFC',
+    const steppedEnter = key.code === 'Enter' && key.h > 1;
+    return {...positionStyle(geometry.keys[key.index]),
+      ...(steppedEnter ? {clipPath: 'polygon(0 0, 100% 0, 100% 100%, 18% 100%, 18% 50%, 0 50%)'} : {}), '--key-color': showLEDColor ? color : '#FCFCFC',
       '--key-text': showLEDColor && r * .299 + g * .587 + b * .114 < 128 ? '#ffffff' : '#747474'} as CSSProperties;
   };
   const englishLabels: Record<string, string> = {
@@ -76,7 +78,7 @@ export function Keyboard({ modelId, layout, geometry = keyboardGeometry[modelId]
     data-model={modelId} data-module={family === 'node' ? 'touch-strip' : family === 'kick' ? 'rotary' : module}
     style={{'--model-key-font': `${1553.58 / width}cqw`, '--model-key-radius': `${600 / width}cqw`,
       '--model-min-width': `${keyboardInteractiveMinWidth(modelId, geometry)}px`} as CSSProperties}>
-    <div className="keyboard-matrix" style={{aspectRatio: `${width}/${height}`}} role="group" aria-label={`${geometry.title} ANSI`}
+    <div className="keyboard-matrix" style={{aspectRatio: `${width}/${height}`}} role="group" aria-label={/ (ISO|JIS)$/.test(geometry.title) ? geometry.title : `${geometry.title} ANSI`}
       onPointerDown={event => {
         if (!interactive || event.button !== 0 || !event.isPrimary) return;
         const index = hit(event);

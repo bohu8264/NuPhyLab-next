@@ -10,7 +10,7 @@ test('reconnect backoff is bounded, deduplicates work, and respects explicit han
   assert(!recovery.due(bad,true));now=1000;assert(recovery.due(bad,true));
   for(let i=0;i<12;i++){recovery.begin();recovery.finish(bad);assert(recovery.nextAttempt-now<=15000);now=recovery.nextAttempt;}
   assert.equal(recovery.snapshot(bad,true).status,'attention');assert(!recovery.due(bad,false));
-  assert(!recovery.due({...bad,errorCode:'UNSUPPORTED_FIRMWARE'},true));
+  assert(recovery.due({...bad,errorCode:'UNSUPPORTED_FIRMWARE'},true));
   recovery.finish({connected:true,readOnly:false});assert.equal(recovery.attempts,0);
 });
 test('a keyboard inserted after hours of absence is discovered on the next 500 ms probe',()=>{
@@ -30,6 +30,16 @@ test('a keyboard inserted after hours of absence is discovered on the next 500 m
   recovery.begin();recovery.finish(fault);assert.equal(recovery.nextAttempt-now,1000);
   now=recovery.nextAttempt;recovery.begin();recovery.finish(fault);assert.equal(recovery.nextAttempt-now,2000);
   recovery.disconnected();assert.equal(recovery.nextAttempt-now,400);
+});
+test('a supported firmware replacing an unsupported version on the same USB handle is discovered automatically', async t => {
+  const service = await fakeService(t, {readOnly:true, readOnlyCode:'UNSUPPORTED_FIRMWARE', firmwareVersion:'9.0.0.0',
+    storedSettings:{autoConnect:true,codexEnabled:false,claudeEnabled:false}});
+  const before = await until(service.state, state => state.device.connected && state.device.connection.status === 'updateRequired', 'unsupported firmware identified');
+  assert(!(await service.operations()).some(entry => ['arm','paint','restore'].includes(entry.op)));
+  await service.configure({readOnly:false, firmwareVersion:'2.0.0.7'});
+  const after = await until(service.state, state => state.device.firmware === '2.0.0.7' && state.device.connection.status === 'ready', 'updated keyboard ready', 8000);
+  assert.notEqual(after.device.connectionSessionId, before.device.connectionSessionId);
+  assert.equal((await service.command({op:'preview',colors:Array(84).fill('#102030')})).ok, true);
 });
 for(const modelId of ['air75-v3','kick75']) {
   test(`${modelId}: auto discovery stays fast after repeated absent probes`,async t=>{

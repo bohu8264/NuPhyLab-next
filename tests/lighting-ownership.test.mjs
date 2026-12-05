@@ -12,21 +12,21 @@ const modes={
   trigger: async s=>{await s.command({op:'triggerArm',colors:drawing,trigger:{count:3,intervalMs:200}});return s.command({op:'triggerFire'});},
   audio: async s=>{await s.command({op:'audioInventory',systemSupported:true,devices:[],microphonePermission:true});return s.command({op:'audioStart'});},
 };
-for(const [name,start] of Object.entries(modes)) test(`Codex preserves ordinary ${name} or safely takes special-mode ownership, then rejects stopped stale output`,async t=>{
+for(const [name,start] of Object.entries(modes)) test(`Codex keeps the ${name} player and overlays its status keys, then rejects stopped stale output`,async t=>{
   const s=await fakeService(t,{tasks});
+  await s.addFeature('game');
   await s.command({op:'settings',settings:{codexEnabled:true,brightness:100,codexBrightness:100,codexSelectedPulse:false,quotaSideEnabled:true}});
   assert.equal((await start(s)).ok,true);
   const previous=await s.state(),oldAudio=previous.audio.session;
   const enabled=await s.command({op:'settings',settings:{codexEnabled:true}});
   assert.equal(enabled.ok,true,JSON.stringify(enabled));
   let state=await s.state();
-  const ordinary=['drawing','animation','audio'].includes(name);
-  assert.equal(state.playback.mode,ordinary?previous.playback.mode:'agent');assert.equal(state.game.status,'idle');
-  assert.equal(state.audio.capture.enabled,name==='audio');assert.equal(state.trigger.monitor,'off');
+  assert.equal(state.playback.mode,previous.playback.mode);assert.equal(state.game.status,previous.game.status);
+  assert.equal(state.audio.capture.enabled,name==='audio');assert.equal(state.trigger.monitor,previous.trigger.monitor);
   if(name==='audio')assert.equal(state.audio.session,oldAudio,'mode activation retains the existing capture session');
   assert.equal(state.colors[1],'#304ffe');assert.equal(state.colors[2],'#00ff4c');
   if(name==='drawing')assert.deepEqual(state.colors.slice(13),drawing.slice(13));
-  if(!ordinary){assert(state.colors.slice(13).every(c=>c==='#000000'));assert.equal(state.device.state[10],0,'dedicated AI side lighting is off');}
+  assert.equal(state.codex.lighting.ownsOutput,true);
   // An internal content stop clears the background/capture but keeps the AI
   // mode. Stale packets from that stopped source cannot take its lights back.
   await s.command({op:'stop'});

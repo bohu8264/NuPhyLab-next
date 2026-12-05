@@ -33,12 +33,12 @@ for (const model of KEYBOARD_MODEL_IDS) {
         device.start(blank(), config);
         preview.fire(origin.code, 0);
         assert.ok(device.fire(0, origin.code));
-        const at = phase => {
-          const now = phase * 4 / speed;
+        const atTime = now => {
           const colors = preview.render(now, config);
           assert.deepEqual(device.render(now), colors, `${label} playback at ${now} ms`);
           return colors.map(level);
         };
+        const at = phase => atTime(phase * 4 / speed);
         assert.deepEqual(visible(at(35)), [origin.index], label);
         const early = at(100);
         assert.equal(early.indexOf(Math.max(...early)), origin.index, label);
@@ -59,7 +59,7 @@ for (const model of KEYBOARD_MODEL_IDS) {
         const peak = at(300);
         assert.ok(visible(peak).length > visible(early).length, label);
         let previousFrame = peak;
-        for (const phase of [333, 400, 550, 750, 900, 1200, 1560]) {
+        for (const phase of [333, 400, 550, 750, 900, 1050, 1100]) {
           const current = at(phase);
           // Each subsequent sample retracts geometrically, with no fresh outer lights.
           const previousRadius = lightRadius(keys, origin, previousFrame);
@@ -68,8 +68,25 @@ for (const model of KEYBOARD_MODEL_IDS) {
           assert.ok(visible(current).every(index => previousFrame[index] >= 16), label);
           previousFrame = current;
         }
-        assert.deepEqual(visible(previousFrame), [origin.index], label);
-        assert.ok(at(1801).every(value => value === 0), label);
+        assert.ok(previousFrame.filter(value => value > 0).length > 1, label);
+        const releaseStart = 1100 * 4 / speed;
+        let firstSolo, firstDark, soloSamples = 0;
+        for (let elapsed = 4; elapsed <= 124; elapsed += 4) {
+          const frame = atTime(releaseStart + elapsed);
+          const lit = frame.flatMap((value, i) => value > 0 ? [i] : []);
+          assert.ok(lit.every(i => previousFrame[i] > 0), label);
+          assert.ok(frame[origin.index] <= previousFrame[origin.index], label);
+          if (lit.length === 1) {
+            assert.equal(lit[0], origin.index, label);
+            firstSolo ??= elapsed;
+            soloSamples++;
+          } else if (lit.length === 0) {
+            firstDark ??= elapsed;
+          }
+          previousFrame = frame;
+        }
+        assert.ok(soloSamples >= 2, `${label} smooth fade of the final LED`);
+        assert.ok(firstDark - firstSolo <= 100, `${label} final LED lingered`);
         assert.equal(device.snapshot().activeWaves, 0, label);
       }
     }

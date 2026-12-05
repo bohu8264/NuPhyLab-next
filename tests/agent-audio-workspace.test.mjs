@@ -32,6 +32,7 @@ async function environment(mode){
     './useWorkspaceLayout':{useWorkspaceLayout:options=>{args.push(options);return workspace;}},
   });
   ui.window.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
+  ui.modules['./useAgentPreviewFit']=(await ui.load(new URL('../ui/src/useAgentPreviewFit.ts',import.meta.url))).exports;
   ui.modules['./audioPending']=(await ui.load(new URL('../ui/src/audioPending.ts',import.meta.url))).exports;
   return {ui,workspace,args,commands,command:async body=>{commands.push(body);},returned:()=>returned};
 }

@@ -32,6 +32,7 @@ import {AudioPendingNotice} from './AudioPendingNotice';
 import { NativeLighting } from "./NativeLighting";
 import { Studio } from "./Studio";
 import {AILighting,type LightingDesignDraft} from './AILighting';
+import {AirPainting,type AirDrawing} from './AirPainting';
 import { UnifiedLibrary, type LibraryFilter } from './UnifiedLibrary';
 import type { WorkSource } from './music/MusicWorks';
 import {ControlDeckSettings} from "./ControlDeck";
@@ -49,13 +50,14 @@ import {TypingSounds} from "./TypingSounds";
 import { Settings } from "./Settings";
 import {availableFirmwareUpdate} from '../../shared/firmware-onboarding.mjs';
 import './update-notices.css';
+import {KeyboardConnectionNotice} from "./KeyboardConnectionNotice";
 import { KeyboardModuleContext } from "./Keyboard";
 import { StartupGuide } from "./StartupGuide";
 import { useTriggerKeys } from "./TriggerPanel";
 import { Button, Modal, run } from "./primitives";
 import { presets } from "./presets";
 import { applyArtworkAppearance } from "../../shared/render-animation.mjs";
-import { isTypingTrigger, triggerPlaybackConfig } from "../../shared/trigger.mjs";
+import { isTypingTrigger, triggerPlaybackConfig, typingEffectHasLight } from "../../shared/trigger.mjs";
 import { blankColors, DEFAULT_ANIMATION } from "./types";
 import type { Scene, StudioMode } from "./types";
 import {useLanguage, setLanguage} from "./i18n";
@@ -77,8 +79,8 @@ const modeForScene = (scene: Scene): StudioMode =>
   scene.trigger ? "trigger" : scene.animation.effect === "static" ? "paint" : "animation";
 const sceneSignature = (scene: Scene) => JSON.stringify([
   scene.name, scene.colors.map(color => color.toLowerCase()), scene.animation.effect,
-  scene.animation.direction, scene.animation.speed, scene.animation.loop, scene.animation.hueShift ?? 0, scene.animation.colorOverride?.toLowerCase() ?? null, scene.animation.brightness ?? 100,
-  (scene.animation.frames ?? []).map(frame => [frame.colors.map(color => color.toLowerCase()), Math.round(frame.duration)]),
+  scene.animation.direction, scene.animation.speed, scene.animation.loop, scene.animation.hueShift ?? 0, scene.animation.colorOverride?.toLowerCase() ?? null, scene.animation.colorMode,scene.animation.color,scene.animation.palette,scene.animation.brightness ?? 100, scene.animation.airPaint, scene.animation.frameBlend,
+  (scene.animation.frames ?? []).map(frame => [frame.colors.map(color => color.toLowerCase()), Math.round(frame.duration), frame.airPaintRange]),
   scene.trigger ? Object.entries(scene.trigger).sort(([left],[right])=>left.localeCompare(right))
     .map(([key,value])=>[key,key==='color'&&typeof value==='string'?value.toLowerCase():value]) : null,
 ]);
@@ -102,7 +104,8 @@ export default function App() {
     window.addEventListener("nuphylab:navigate",navigate);
     return()=>window.removeEventListener("nuphylab:navigate",navigate);
   },[]);
-  const [studioMode, setStudioMode] = useState<StudioMode|'ai-lighting'>("paint");
+  const [studioMode, setStudioMode] = useState<StudioMode|'ai-lighting'|'air-paint'>("paint");
+  const [airDrawing,setAirDrawing] = useState<AirDrawing>({brush:'comet',color:'#dc1210'});
   const [lightingDesign,setLightingDesign] = useState<LightingDesignDraft>({prompt:''});
   const [focusCodexColors,setFocusCodexColors] = useState(false);
   const [libraryFilter,setLibraryFilter] = useState<LibraryFilter>('all');
@@ -162,7 +165,9 @@ export default function App() {
       setToast({ id: Date.now(), message, kind }),
     [],
   );
-  const { state, layout, serviceError, command, readState, refresh, exiting } = useAirApi(notify);
+  // Other pages only need connection and settings updates, even during playback.
+  const showLiveFrames = ['studio','offline','audio','game','codex','device'].includes(page);
+  const { state, layout, serviceError, command, readState, refresh, exiting } = useAirApi(notify, showLiveFrames);
   const addedFeatures=sidebarFeatures(state?.settings.sidebarFeatures);
   const persistFeatures=async(change:FeatureId[]|((current:FeatureId[])=>FeatureId[]),check?:()=>void)=>{
     if(featureLock.current||!state||exiting||serviceError)return false;
@@ -257,7 +262,7 @@ export default function App() {
       setDraftStorageIssue({model:modelId,kind:'read'});
     }
     setDraft(restored);
-    setStudioMode(current=>current==='ai-lighting'?current:modeForScene(restored));
+    setStudioMode(current=>current==='ai-lighting'||current==='air-paint'?current:modeForScene(restored));
     setDraftReady(true);
     setDraftModel(modelId);
     setSaveOpen(false);
@@ -319,17 +324,16 @@ export default function App() {
   };
   const applyLibraryAudio = async (visual:NonNullable<Scene['audio']>) => {
     audioPending.setClient({command, readState});
-    audioPending.changeAudio(visual);
+    audioPending.changeAudio({...visual,palette:visual.palette??null});
     await audioPending.flushAudio();
   };
   const sendLibraryScene = async (scene:Scene,editorId?:string,session=editorId?state?.device.connectionSessionId:undefined) => {
     const {colors,animation,trigger}=scene;
     const editor={...(editorId?{editorId}:{}),...(session?{connectionSessionId:session}:{})};
     if(trigger){
-      const appearance=applyArtworkAppearance(colors,animation);
+      const appearance=applyArtworkAppearance(colors,animation,layout);
       const config=triggerPlaybackConfig(trigger,animation);
-      const lit = isTypingTrigger(config) && config.effect !== 'cross' ? (config.brightness ?? 100) > 0
-        : config.effect === 'cross' ? config.color?.toLowerCase() !== '#000000'
+      const lit = isTypingTrigger(config) ? typingEffectHasLight(config)
         : layout.some(key => appearance[key.index] && appearance[key.index].toLowerCase() !== '#000000');
       if(lit){await command({op:'triggerArm',colors:appearance,trigger:config,...editor},{silent:true});return;}
       // An unlit trigger is editable. Show its unlit state without arming it.
@@ -337,7 +341,7 @@ export default function App() {
       throw new Error((animation.brightness??100)===0?'作品亮度为 0%，调高后可启用按键触发。':'当前设置下图案没有亮起的按键，请调整颜色或作品亮度。');
     }
     const still=animation.effect==='static';
-    await command({op:still?'preview':'play',colors:still?applyArtworkAppearance(colors,animation):colors,animation,...editor},{silent:true});
+    await command({op:still?'preview':'play',colors:still?applyArtworkAppearance(colors,animation,layout):colors,animation,...editor},{silent:true});
   };
   const adoptLibraryPlay = async (request:LibraryPlayRequest) => {
     if(libraryPlayRequest.current?.id!==request.id || request.generation!==libraryPlayGeneration.current
@@ -425,17 +429,18 @@ export default function App() {
   };
   const creative = ["studio", "audio", "offline"].includes(page);
   const showDesign = (page==='studio'||page==='offline') && studioMode==='ai-lighting';
+  const showAirPaint = (page==='studio'||page==='offline') && studioMode==='air-paint';
   const tabs = nativeOnly && page!=='offline' && page!=='audio'
-    ? [['stock','原生灯效'],['ai-lighting','AI 灯效']] as const
-    : [['paint','绘制'],['animation','动画'],['trigger','按键触发'],['audio','声音律动'],['ai-lighting','AI 灯效']] as const;
-  const activeTab = page==='audio'?'audio':showDesign?'ai-lighting':nativeOnly&&page!=='offline'?'stock':studioMode;
+    ? [['stock','原生灯效'],['ai-lighting','AI 灯效'],['air-paint','空中光绘']] as const
+    : [['paint','绘制'],['animation','动画'],['trigger','按键触发'],['audio','声音律动'],['ai-lighting','AI 灯效'],['air-paint','空中光绘']] as const;
+  const activeTab = page==='audio'?'audio':showDesign?'ai-lighting':showAirPaint?'air-paint':nativeOnly&&page!=='offline'?'stock':studioMode;
   function selectStudioTab(id:typeof tabs[number][0]) {
     if (id==='audio') {setPage('audio');return;}
-    if (id==='ai-lighting' && editorOutput.current) {
+    if ((id==='ai-lighting'||id==='air-paint') && editorOutput.current) {
       releaseEditorOutput(editorOutput.current.id);editorOutput.current=null;
     }
     setStudioMode(id==='stock'?'paint':id);
-    setPage(nativeOnly && id!=='stock' && id!=='ai-lighting'?'offline':'studio');
+    setPage(nativeOnly && id!=='stock' && id!=='ai-lighting' && id!=='air-paint'?'offline':'studio');
   }
   useEffect(()=>{window.scrollTo(0,0);},[page]);
   const pageTitle = page === 'control-deck' ? (language==='en'?'Control Deck':'控制台') : page === 'key-buddy' ? (language==='en'?'Key Buddy':'键盘搭子') : page === 'desktop-shelf' ? (language==='en'?'Desktop Shelf':'桌面临时暂存台') : page === 'screen-awareness' ? (language==='en'?'Screen Awareness':'AI 屏幕感知') : page === 'smart-clipboard' ? (language==='en'?'Smart Clipboard':'智能剪贴板') : page === 'screen-replay' ? (language==='en'?'Instant Replay':'刚刚怎么了') : page === 'color-picker' ? (language==='en'?'Color Picker':'取色器') : page === 'dock-scenes' ? (language==='en'?'Dock Scenes':'Dock 场景') : page === 'voice-input' ? (language==='en'?'Voice Input':'语音输入') : page === 'features' ? (language==='en'?'Feature Center':'功能中心') : page === 'keyboard-pocket' ? '键盘口袋' : page === 'drag-convert' ? (language === 'en' ? 'Drag Convert' : '拖拽转换') : page === "music" ? "演奏模式" : page === "typing-sounds" ? "模拟声浪" : page === "selection-question" ? "智能框选" : creative ? "灯光创作" : page === "library" ? "作品库" : page === "codex" ? "AI 助手" : page === "game" ? "灯光游戏" : page === "settings" ? "设置" : "设备";
@@ -458,10 +463,12 @@ export default function App() {
         </div>
       </aside>
       <main>
-        <header className="lab-page-header"><h1>{tr(pageTitle)}</h1><div className="lab-page-tools"><VoiceControl page={page} unavailable={exiting||!!serviceError||!state} command={command} read={readState} membership={voiceMembership} open={voiceNavigate}/><button className="lab-connection lab-connection-v7" data-connection-state={connectionDisplay.stateId} onClick={()=>setPage("device")}><Keyboard size={16} strokeWidth={1.5}/><span>{connectionHeader(connectionDisplay)}</span></button></div></header>
+        <header className="lab-page-header"><h1>{tr(pageTitle)}</h1><div className="lab-page-tools"><VoiceControl page={page} unavailable={exiting||!!serviceError||!state} command={command} read={readState} membership={voiceMembership} open={voiceNavigate}/><button className="lab-connection lab-connection-v7" data-connection-state={connectionDisplay.stateId} onClick={()=>setPage("device")}><Keyboard size={16} strokeWidth={1.5}/><span>{connectionHeader(connectionDisplay,state?.device.keycaps?.region)}</span></button></div></header>
         {exiting && <div className="wireless-notice" role="status">{tr("正在完成当前操作…")}</div>}
         {!state&&!serviceError&&<div className="service-error" role="status">{tr('正在读取键盘与本机数据…')}</div>}
         {serviceError&&<div className="service-error service-error-v6" role="alert"><CircleAlert size={16}/><span>{tr('本地服务未响应：')}{tr(friendlyConnectionError(serviceError))}</span><Button kind="ghost" busy={checkingService} onClick={()=>{if(checkingService)return;setCheckingService(true);void refresh().finally(()=>setCheckingService(false));}}>{tr('重新检查')}</Button></div>}
+        {state && !exiting && !serviceError && (state.device.connected || state.device.identified && state.device.firmwareDetectionAvailable) &&
+          <KeyboardConnectionNotice key={state.device.connectionSessionId+':'+state.device.modelId} state={state} command={command} onDevice={page==="device"} openDevice={()=>setPage("device")}/>}
         <StartupGuide state={state} command={command} disabled={exiting}/>
         <AudioPendingNotice onReturn={()=>setPage('audio')}/>
         {draftStorageIssue?.model===modelId&&<div className="service-error" role="alert"><CircleAlert size={16}/><span>{tr(draftStorageIssue.kind==='read'?'暂时无法读取本机草稿。原记录已保留，请重试读取。':'草稿自动保存失败。当前内容仍在本窗口，关闭前请重试或保存到作品库。')}</span><Button kind="ghost" onClick={()=>draftStorageIssue.kind==='read'?retryDraftRead():writeLocalDraft(modelId,draft)}>{tr(draftStorageIssue.kind==='read'?'重试读取':'重试自动保存')}</Button><Button kind="ghost" onClick={openSave}>{tr('保存作品')}</Button></div>}
@@ -474,7 +481,7 @@ export default function App() {
             <button className="text-button" onClick={()=>setPage('device')}>{connectionCopy({zh:'查看设备',en:'View device'})}</button>
           </div>}
           {connectionDisplay.stateId === 'bluetoothOnly' && ['studio','library'].includes(page) && <div className="wireless-notice" role="status"><strong>{tr("蓝牙已连接 · 灯光需接线")}</strong><p>{tr("可以编辑、预览和保存作品；播放到键盘、按键灯效及灯光游戏需要 USB 有线连接。")}</p></div>}
-          {nativeOnly && !showDesign && state && page === "studio" && <NativeLighting state={state} layout={layout} command={command}
+          {nativeOnly && !showDesign && !showAirPaint && state && page === "studio" && <NativeLighting state={state} layout={layout} command={command}
             onOffline={() => setPage("offline")} onDevice={() => setPage("device")}/>}
           {page === "offline" && nativeOnly && <div className="wireless-notice" role="status"><p>{tr("离线绘图仅编辑和保存作品，不向当前固件发送逐键颜色。")}</p><Button onClick={() => setPage("studio")}>{tr("返回原生灯效")}</Button></div>}
           {showDesign && <AILighting value={lightingDesign} setValue={setLightingDesign} modelId={modelId} connected={!!state?.device.connected}
@@ -483,10 +490,15 @@ export default function App() {
             command={command} play={(scene,session)=>sendLibraryScene(scene,undefined,session)}
             settings={()=>{setSettingsTab('ai');setPage('settings');}}
             library={()=>{setPage('library');setLibraryFilter('lighting');setLibrarySource('saved');}}/>}
-          {tr(!showDesign && (page === "studio" && !nativeOnly || page === "offline" || page === "game") && (
+          {showAirPaint && <AirPainting key={modelId} model={modelId} value={airDrawing} change={setAirDrawing}
+            available={!!state&&!serviceError&&!exiting&&addedFeatures.includes('studio')}
+            session={canLibraryPlay&&connectionDisplay.stateId==='usbReady'?state?.device.connectionSessionId:undefined}
+            command={command} play={(scene,session)=>sendLibraryScene(scene,undefined,session)}
+            library={()=>{setPage('library');setLibraryFilter('lighting');setLibrarySource('saved');}}/>}
+          {tr(!showDesign && !showAirPaint && (page === "studio" && !nativeOnly || page === "offline" || page === "game") && (
             <Studio
               key={draftSession}
-              mode={page === "game" ? "game" : page === "offline" || studioMode==='ai-lighting' ? "paint" : studioMode}
+              mode={page === "game" ? "game" : page === "offline" || studioMode==='ai-lighting' || studioMode==='air-paint' ? "paint" : studioMode}
               layout={layout}
               state={state}
               connectionDisplay={connectionDisplay}

@@ -10,11 +10,14 @@ type NativePress = {code?:string; modified?:boolean; timeMs?:number; aliasKeyCod
   factorySearch?:{commandTimeMs:number; spaceTimeMs:number}};
 type PreviewWindow = Window & {
   nuphyFactorySearchLightActive?: boolean;
+  nuphyISOLightActive?: boolean;
   webkit?: {messageHandlers?: {typingLightPreview?: {postMessage: (value: {active:boolean}) => Promise<unknown>}}};
 };
 const functionKey = /^F(?:[1-9]|1[0-2])$/;
 export const isFunctionLightKey = (code?: string) => Boolean(code && functionKey.test(code));
-const nativeKey = (code: string) => isFunctionLightKey(code) || code === 'LaunchCalculator';
+const nativePositions = new Set(['LaunchCalculator', 'NonConvert', 'Convert', 'KanaMode']);
+const nativeKey = (code: string) => isFunctionLightKey(code) || nativePositions.has(code);
+const isoSessionCodes: Readonly<Record<string, number>> = {Backquote:50, IntlBackslash:10};
 const extendedPosition: Readonly<Record<string, number>> = {
   F13:105, PrintScreen:105, F14:107, ScrollLock:107, F15:113, Pause:113,
 };
@@ -50,6 +53,8 @@ export function watchLightingKeys(layout: Key[], receive: (code: string, press: 
   const factoryAliases: Sample[] = [], factoryDelivered: Sample[] = [];
   const factoryPending: (Sample & {timer:number; deliver:()=>void})[] = [];
   let factorySearchActive = (window as PreviewWindow).nuphyFactorySearchLightActive === true;
+  const isoLayout = layout.some(key => key.code === 'IntlBackslash');
+  let isoActive = isoLayout && (window as PreviewWindow).nuphyISOLightActive === true;
   let observing = false;
   const clearFactory = (deliver:boolean) => {
     factoryAliases.length = factoryDelivered.length = 0;
@@ -59,7 +64,9 @@ export function watchLightingKeys(layout: Key[], receive: (code: string, press: 
     }
   };
   const onCalibration = (event:Event) => {
-    factorySearchActive = (event as CustomEvent<{active:boolean}>).detail?.active === true;
+    const calibration = (event as CustomEvent<{active:boolean; iso?:boolean}>).detail;
+    factorySearchActive = calibration?.active === true;
+    isoActive = isoLayout && calibration?.iso === true;
     if (!factorySearchActive) clearFactory(true);
   };
   const forget = () => {
@@ -85,7 +92,7 @@ export function watchLightingKeys(layout: Key[], receive: (code: string, press: 
     if (!raw) return;
     const position = resolveTypingKeyCode(raw, layout);
     const code = raw === configuredCode ? raw : position || (event.key ? resolveTypingKeyCode(event.key, layout) : null);
-    const alias = extendedPosition[raw];
+    const alias = extendedPosition[raw] ?? (isoActive ? isoSessionCodes[raw] : undefined);
     if (!code && !alias) return;
     const press = {target:event.target, modified:event.altKey || event.ctrlKey || event.metaKey || event.shiftKey, composing:event.isComposing};
     const time = event.timeStamp > 0 && Number.isFinite(window.performance.timeOrigin)
@@ -129,7 +136,7 @@ export function watchLightingKeys(layout: Key[], receive: (code: string, press: 
   };
   const onNative = (event: Event) => {
     const press = (event as CustomEvent<NativePress>).detail;
-    if (!observing || !press?.code || !nativeKey(press.code)) return;
+    if (!observing || !press?.code || !(nativeKey(press.code) || (isoActive && isoSessionCodes[press.code]))) return;
     const code = press.code === configuredCode ? press.code : resolveTypingKeyCode(press.code, layout);
     if (!code) return;
     if (code === 'F4' && press.factorySearch) {

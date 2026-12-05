@@ -19,7 +19,11 @@ export function presentConnectionDisplay(display: ConnectionDisplay): Connection
 
 // The approved 01–03 native boards use shorter surface copy than the shared
 // state contract. Keep that presentation choice separate from state selection.
-export function connectionHeader(display: ConnectionDisplay): string {
+export function connectionHeader(display: ConnectionDisplay, region?: string|null): string {
+  if (display.freshUsb && (region === 'de' || region === 'fr' || region === 'uk')) {
+    const names = {de:{zh:'德配',en:'DE'},fr:{zh:'法配',en:'FR'},uk:{zh:'英配',en:'UK'}};
+    return connectionCopy(display.header).replace('Air75 V3 ISO', 'Air75 V3 ISO ('+connectionCopy(names[region])+')');
+  }
   return display.reasonId === 'multipleUsb'
     ? connectionCopy({zh: '连接需处理 · 多 USB', en: 'USB conflict'})
     : connectionCopy(display.header);

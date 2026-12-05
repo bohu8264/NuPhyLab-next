@@ -74,10 +74,8 @@ test('whole preview follows sole, selected or explicit task without silently sel
 test('presentation accepts only a current committed source receipt and rejects protected output',()=>{
   for(const source of ['codex','claude']) {
     const own=state(source);assert.equal(resolveAgentLightingView(source,own).showing,true);
-    for(const mode of ['static','animation','paused','audio'])
+    for(const mode of ['static','animation','paused','audio','game','trigger'])
       assert.equal(resolveAgentLightingView(source,{...own,playback:{mode}}).ownsOutput,true,'committed overlay on '+mode);
-    for(const mode of ['game','trigger'])
-      assert.equal(resolveAgentLightingView(source,{...own,playback:{mode}}).ownsOutput,false,'protected '+mode);
     assert.equal(resolveAgentLightingView(source,{...own,settings:{...own.settings,agentSource:source==='codex'?'claude':'codex'}}).ownsOutput,false);
     assert.equal(resolveAgentLightingView(source,{...own,settings:{...own.settings,[`${source}Enabled`]:false}}).ownsOutput,false);
     for(const patch of [{connected:false},{armed:false},{capabilities:{perKey:false}},{readOnly:true}])
@@ -86,7 +84,7 @@ test('presentation accepts only a current committed source receipt and rejects p
     assert.equal(resolveAgentLightingView(source,own,{serviceUnknown:true}).ownsOutput,false);
     const sleeping=resolveAgentLightingView(source,{...own,lightPower:{sleeping:true}});
     assert.equal(sleeping.ownsOutput,true);assert.equal(sleeping.showing,true);assert.equal(sleeping.sleeping,false);assert.equal(sleeping.backgroundSleeping,true);
-    for(const patch of [{ownsOutput:false},{outputOwner:null},{pausedReason:'recording'},{pausedReason:'waitingOutput'},
+    for(const patch of [{zone:'side'},{ownsOutput:false},{outputOwner:null},{pausedReason:'recording'},{pausedReason:'waitingOutput'},
       {outputOwner:{...own[source].lighting.outputOwner,source:source==='codex'?'claude':'codex'}},
       {outputOwner:{...own[source].lighting.outputOwner,connectionSessionId:'old-session'}},
       {outputOwner:{...own[source].lighting.outputOwner,mode:'whole'}},

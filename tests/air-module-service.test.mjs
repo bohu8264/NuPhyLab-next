@@ -68,6 +68,7 @@ test("Air module API rejects invalid values before changing the preference or ha
 
 test('Air module-only changes preserve static, paused, agent and paused-game output, artwork and calibration',async t=>{
   const service=await calibratedService(t);
+  await service.addFeature('game');
   await ok(service,{op:'saveScene',scene:{name:'Keep source artwork',colors,animation:{effect:'frames',hueShift:22,brightness:41,speed:4,loop:true,frames:[{colors,duration:400}]}}});
   const setups=[
     ['static',async()=>{await ok(service,{op:'settings',settings:{codexEnabled:false}});await ok(service,{op:'preview',colors});}],
