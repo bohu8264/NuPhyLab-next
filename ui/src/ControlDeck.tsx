@@ -1,3 +1,5 @@
+import { rangeStyle } from "./rangeStyle";
+import { GlassLens } from "./third-party/liquid-glass/glass-lens";
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {AudioLines,BookOpen,Check,ChevronRight,Command,Grid2X2,Keyboard,Layers,Mic,Monitor,MousePointer2,Music,PanelTop,Play,Plus,Search,Settings2,Sparkles,Square,Star,Undo2,Volume2,Workflow} from 'lucide-react';
 import {useLanguage} from './i18n';
@@ -99,7 +101,7 @@ export function ControlDeckSettings({entry,onModels}:{entry:{kind:string;serial:
       <div className="deck-actions"><button className="deck-primary" onClick={()=>void act('confirm',{id:state.pending!.id})}><Check/>{t('确认应用','Apply changes')}</button><button onClick={()=>void act('discard')}>{t('取消','Cancel')}</button></div></section>
       :state.notice&&<div className={'deck-feedback'+(state.error?' deck-error':'')} role="status"><b>{state.notice}</b>
       {state.rows.length>0&&<><ul>{state.rows.map((r,i)=><li key={i}>{r}</li>)}</ul>{state.history[0]&&<button onClick={()=>void act('undo',{id:state.history[0].id})}><Undo2/>{t('撤销本次配置','Undo this change')}</button>}</>}</div>}
-    <nav className="deck-tabs" aria-label={t('控制台栏目','Control Deck sections')}>{tabs.map(([id,l])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>selectTab(id)}>{l}</button>)}</nav>
+    <nav className="deck-tabs lab-segments" aria-label={t('控制台栏目','Control Deck sections')}><GlassLens value={tab}/>{tabs.map(([id,l])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>selectTab(id)}>{l}</button>)}</nav>
     {(tab==='cards'||tab==='library')&&<><div className="deck-row deck-filters">
       <label className="deck-search"><Search size={16}/><input aria-label={t('搜索功能','Search actions')} placeholder={t('搜索功能或键位','Search actions or keys')} value={search} onChange={e=>setSearch(e.target.value)}/></label>
       {tab==='cards'?<><select aria-label={t('卡片筛选','Card filter')} value={filter} onChange={e=>setFilter(e.target.value)}>{Object.entries({all:t('全部卡片','All cards'),scene:t('当前场景','Current scene'),fav:t('收藏','Favorites'),recent:t('最近使用','Recent')}).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
@@ -113,7 +115,7 @@ export function ControlDeckSettings({entry,onModels}:{entry:{kind:string;serial:
         <button className="deck-text" onClick={()=>setEditor({id,initial:c})}>{cardName(id,c,catalog,en)}</button>
         <small>{state.states[c.action]||state.labels[id]}</small>{state.issues[id]&&<small className="deck-warn">{state.issues[id]}</small>}
         {['play','musicInfo'].includes(c.action)&&state.artwork&&<img className="deck-cover" alt={t('当前曲目封面','Current track artwork')} src={state.artwork}/>}
-        {['volumeUp','volumeDown'].includes(c.action)&&state.states[c.action]&&<input type="range" min="0" max="100" aria-label={t('设置输出音量','Set output volume')} disabled={!state.enabled} value={Number.parseInt(state.states[c.action],10)} onChange={e=>void act('setVolume',{id,value:Number(e.target.value)/100})}/>}
+        {['volumeUp','volumeDown'].includes(c.action)&&state.states[c.action]&&<input type="range" style={rangeStyle(Number.parseInt(state.states[c.action],10))} min="0" max="100" aria-label={t('设置输出音量','Set output volume')} disabled={!state.enabled} value={Number.parseInt(state.states[c.action],10)} onChange={e=>void act('setVolume',{id,value:Number(e.target.value)/100})}/>}
         <div className="deck-row"><button className="deck-link" onClick={()=>setEditor({id,initial:c})}>{t('编辑绑定','Edit binding')}</button><button className="deck-icon" title={t('执行功能','Run action')} disabled={!state.enabled||!!state.issues[id]} onClick={()=>void act('run',{id})}><Play size={15}/></button></div></article>})}</div>
         :<div className="deck-box">{actions.map(a=>{const Icon=categoryIcons[a.category as keyof typeof categoryIcons]||BookOpen;return <button className="deck-catalog-item" key={a.id} onClick={()=>newCard(a.id)}><Icon size={17}/><span>{a[en?'en':'zh']}</span><small>{categoryNames[a.category]?.[en?1:0]}</small><ChevronRight size={15}/></button>})}</div>}
       {!(tab==='cards'?selectedCards:actions).length&&<small>{t('没有匹配的功能。','No matching actions.')}</small>}</>}

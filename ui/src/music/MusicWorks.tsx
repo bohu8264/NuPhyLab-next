@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {Music2,Play,Square,Copy,Pencil,Trash2,RotateCcw,Download,Upload,Plus,Eye} from 'lucide-react';
 import {useLanguage,dateLocale} from '../i18n';
 import {Button,Modal} from '../primitives';
@@ -12,7 +12,7 @@ import type {WorkMeta} from './LibraryView';
 import type {MusicEntry} from './MusicLab';
 
 export type WorkSource='saved'|'presets'|'deleted';
-export function MusicWorks({source,search,visible,blocked=false,showTools,added,onEdit,onCount}:{source:WorkSource;search:string;visible:boolean;blocked?:boolean;showTools:boolean;added:boolean;onEdit:(entry:MusicEntry)=>void|Promise<void>;onCount:(count:number)=>void}) {
+export function MusicWorks({source,search,visible,blocked=false,renderActions,added,onEdit,onCount}:{source:WorkSource;search:string;visible:boolean;blocked?:boolean;renderActions?:(actions:ReactNode)=>ReactNode;added:boolean;onEdit:(entry:MusicEntry)=>void|Promise<void>;onCount:(count:number)=>void}) {
   const en=useLanguage()==='en';
   const [works,setWorks]=useState<WorkMeta[]>([]),[deleted,setDeleted]=useState<WorkMeta[]>([]),[ready,setReady]=useState(false),[error,setError]=useState(''),[working,setBusy]=useState(false);
   const busy=working||blocked;
@@ -29,7 +29,9 @@ export function MusicWorks({source,search,visible,blocked=false,showTools,added,
   const query=search.trim().toLowerCase();
   const mine=(source==='deleted'?deleted:works).filter(work=>work.name.toLowerCase().includes(query));
   const presets=songPresets.filter(p=>[mt(p.name),mt(p.description)].join(' ').toLowerCase().includes(query));
-  useEffect(()=>{onCount(source==='presets'?presets.length:mine.length);},[source,presets.length,mine.length,onCount]);
+  // An import can refresh the list after a source switch. Publish the total before that frame paints.
+  const visibleCount=source==='presets'?presets.length:mine.length;
+  useLayoutEffect(()=>{onCount(visibleCount);},[visibleCount,onCount]);
   // All library mutations wait for the editor's final save before admission.
   // Tracking starts afterwards so flushMusic never waits on itself.
   async function act(operation:()=>Promise<void>,tracked=true,readOnly=false){if(lock.current||blocked)return;const attempt=epoch.current;lock.current=true;setBusy(true);setError('');try{if(!readOnly)await prepareMusicLibraryAction();if(!alive.current||attempt!==epoch.current)return;if(tracked)await trackMusicEdit(operation);else await operation();}catch(e){if(alive.current)setError(musicError((e as Error).message));}finally{lock.current=false;if(alive.current)setBusy(false);}}
@@ -45,7 +47,11 @@ export function MusicWorks({source,search,visible,blocked=false,showTools,added,
   return <section className="unified-music-items" hidden={!visible} aria-label={en?'Music works':'演奏作品'}>
     {error&&<div className="unified-message" role="alert"><span>{musicError(error)}</span><Button disabled={busy} onClick={()=>void act(refresh,false,true)}>{en?'Retry':'重试'}</Button></div>}
     {!ready&&!error&&<p className="unified-message">{en?'Loading music…':'正在读取演奏作品…'}</p>}
-    {showTools&&<div className="unified-music-tools"><span>{en?'Full projects · notes, drums and clips':'完整工程 · 音符、鼓机与声音片段'}</span><input hidden ref={fileInput} type="file" accept=".nuphy-music,.json" onChange={e=>{const file=e.target.files?.[0];if(file)void importWork(file);e.target.value='';}}/><Button disabled={busy||!ready} icon={<Upload size={15}/>} onClick={()=>fileInput.current?.click()}>{en?'Import music':'导入演奏'}</Button><Button disabled={busy||!ready} icon={<Plus size={15}/>} onClick={()=>void act(()=>edit({session:withNewId({...initialSession(),name:mt('我的演奏')})}),false)}>{en?'New music':'新建演奏'}</Button></div>}
+    {renderActions?.(<div className="lab-library-actions">
+      <input hidden ref={fileInput} type="file" accept=".nuphy-music,.json" onChange={e=>{const file=e.target.files?.[0];if(file)void importWork(file);e.target.value='';}}/>
+      <Button kind="ghost" title={en?'Import music':'导入演奏'} disabled={busy||!ready} icon={<Upload size={15}/>} onClick={()=>fileInput.current?.click()}><span>{en?'Import music':'导入演奏'}</span></Button>
+      <Button glass="action" kind="primary" disabled={busy||!ready} icon={<Plus size={15}/>} onClick={()=>void act(()=>edit({session:withNewId({...initialSession(),name:mt('我的演奏')})}),false)}>{en?'New music':'新建演奏'}</Button>
+    </div>)}
     {source==='presets'?presets.map(p=><article className="lab-library-item music-work-card" key={p.id}><button className="lab-library-art music-work-art" disabled={busy} onClick={()=>void previewSession(p.id,async()=>presetSession(p))} aria-label={(en?'Preview ':'试听')+mt(p.name)}><Music2 size={46} strokeWidth={1}/><span>{p.bpm} BPM · {p.bars}{en?' bars':' 小节'}</span></button><div className="lab-library-item-info"><div className="lab-library-item-meta"><span className="unified-kind">{en?'Music preset':'演奏预设'}</span><h3>{mt(p.name)}</h3><p>{mt(p.description)}</p></div><div className="lab-library-item-actions"><Button disabled={busy} onClick={()=>void previewSession(p.id,async()=>presetSession(p))} icon={preview===p.id?<Square size={14}/>:<Play size={14}/>}>{preview===p.id?mt('停止'):mt('试听')}</Button><Button disabled={busy} onClick={()=>void act(()=>edit({session:withNewId({...presetSession(p),name:mt(p.name)+mt(' · 我的改编')})}),false)}>{mt('以此创作')}</Button></div></div></article>):mine.map(work=><article className="lab-library-item music-work-card" key={work.id}>
       <button className="lab-library-art music-work-art" onClick={()=>setInspect(work)} aria-label={(en?'View ':'查看')+work.name}><MusicRoll work={work}/><span className="roll-label"><Music2 size={12}/>{work.bpm} BPM · {work.bars}{en?' bars':' 小节'}</span></button>
       <div className="lab-library-item-info"><div className="lab-library-item-meta"><span className="unified-kind">{en?'Music':'演奏'}</span><h3 translate="no">{work.name}</h3><p>{mt(instruments.find(i=>i[0]===work.instrument)?.[1]??work.instrument)} · {work.eventCount}{en?' events':' 个事件'} · {new Date(work.updatedAt).toLocaleDateString(dateLocale(),{month:'numeric',day:'numeric'})}</p></div>

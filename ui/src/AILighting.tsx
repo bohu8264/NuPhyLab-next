@@ -61,7 +61,7 @@ type Props = {
   command:Command;play:(scene:Scene,session:string)=>Promise<void>;settings:()=>void;library:()=>void;
 };
 export function AILighting({value,setValue,modelId,connected,playSession,available,command,play,settings,library}:Props) {
-  useLanguage();
+  const en=useLanguage()==='en';
   const model = connected ? modelId : value.previewModel ?? modelId;
   const {result,prompt} = value;
   const scene = useMemo(() => result ? renderLightingRecipe(result.recipe,model) : null,[result?.recipe,model]);
@@ -157,16 +157,33 @@ export function AILighting({value,setValue,modelId,connected,playSession,availab
     finally {finish(id);}
   }
   const playing = Boolean(playSession && sent?.id===result?.id && sent?.session===playSession);
+  const examples=en ? [
+    ['Breathing','Make the entire keyboard slowly breathe in red.'],
+    ['Wave','Move a gradient of blue and violet from left to right.'],
+    ['Heart','Draw a pink heart in the middle of the keyboard on a dark background.'],
+  ] : [
+    ['呼吸','整把键盘亮红色，像呼吸一样缓慢明暗交替。'],
+    ['波浪','从左到右流动的波浪，颜色从蓝色渐变到紫色。'],
+    ['爱心','在键盘中央画一颗粉色爱心，其他灯保持熄灭。'],
+  ];
   return <section className="ai-lighting" aria-label={tr("AI 灯效")}>
     <div className="ai-lighting-compose">
-      <label htmlFor="lighting-prompt">{tr("描述你的灯效")}</label>
+      <div className="ai-prompt-heading">
+        <label htmlFor="lighting-prompt">{tr("描述你的灯效")}</label>
+        {!prompt&&!busy&&<div role="group" aria-label={en?'Example prompts':'示例描述'}>
+          {examples.map(([label,text])=><button type="button" key={label} title={text} onClick={()=>{
+            setIssue('');setRetryHint(null);setValue({...value,prompt:text});
+            document.getElementById('lighting-prompt')?.focus();
+          }}>{label}</button>)}
+        </div>}
+      </div>
       <textarea id="lighting-prompt" rows={2} maxLength={2000} value={prompt} disabled={!!busy}
         placeholder={tr("例如，整把键盘亮红色，像呼吸一样慢慢明暗变化")}
         onChange={e=>{setRetryHint(null);setIssue('');setValue({...value,prompt:e.target.value});}}/>
-      <div className="ai-lighting-actions"><button type="button" className="text-button" onClick={settings} disabled={!!busy}>
-        {service?.model ? tr("模型")+' · '+service.model : tr("设置模型与 API")}</button>
+      <div className="ai-lighting-actions"><button type="button" className="text-button" data-configured={Boolean(service?.scope)} onClick={settings} disabled={!!busy}>
+        {service?.scope && service.model ? tr("模型")+' · '+service.model : tr("设置模型与 API")}</button>
         <div>{busy==='generate' && <Button kind="ghost" onClick={cancel}>{tr("取消")}</Button>}
-          <Button kind="primary" icon={<Sparkles size={15}/>} busy={busy==='generate'} disabled={!!busy||!available||!prompt.trim()||!service?.scope} onClick={()=>void generate()}>
+          <Button glass="action" kind="primary" icon={<Sparkles size={15}/>} busy={busy==='generate'} disabled={!!busy||!available||!prompt.trim()||!service?.scope} onClick={()=>void generate()}>
             {busy==='generate'?tr("正在生成…"):tr("生成灯效")}</Button></div></div>
       {issue && name===null && <p className="overlay-error ai-lighting-feedback" role="alert">{issue}</p>}
     </div>

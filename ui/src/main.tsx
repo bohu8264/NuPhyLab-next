@@ -4,4 +4,7 @@ import "./styles.css";
 import "./lab-v5.css";
 import "./overlays-v6.css";
 import "./semantic-text-v7.css";
+import "./mac-workspace.css";
+import "./liquid-glass.css";
+import "./control-motion.css";
 createRoot(document.getElementById("root")!).render(<App />);

@@ -1,3 +1,4 @@
+import {rangeStyle} from '../../ui/src/rangeStyle.ts';
 import * as originalPalettes from "../../ui/src/originalEffectPalette.ts";
 import {loadEffectColors} from './effect-colors-fixture.mjs';
 import * as agentCohort from '../../shared/agent-cohort.mjs';
@@ -78,7 +79,13 @@ export function createVMEnvironment(modules={},options={}){
   const globals={console,TextEncoder,TextDecoder,setInterval:timer,clearInterval:id=>timers.delete(id),structuredClone,JSON,Error,TypeError,SyntaxError,RangeError,URL,Blob,AbortSignal,Promise,Date,performance:{now:()=>1000},crypto:{randomUUID:()=>`vm-scene-${++nextUUID}`},window,document,localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,String(value)),removeItem:key=>storage.delete(key)},setTimeout:timer,clearTimeout:id=>timers.delete(id),fetch:()=>{throw new Error('Network disabled in source-only QA.');},CustomEvent:class{constructor(type,options){this.type=type;this.detail=options?.detail;}},Element:class{},HTMLElement:class{}};
   Object.assign(globals,options.globals??{});
   globals.sessionStorage={getItem:key=>sessionStorage.get(key)??null,setItem:(key,value)=>sessionStorage.set(key,String(value)),removeItem:key=>sessionStorage.delete(key)};
-  const dependencies={'./originalEffectPalette':originalPalettes,'../../shared/agent-cohort.mjs':agentCohort,'./selection-actions':selectionActions,'../../shared/preset-names.mjs':presetNames,'./selection-languages':{translationLanguages},'./keyboardPermissions':{keyboardPermissions},'./i18n':{t:value=>translate(document.documentElement.lang,value),useLanguage:()=>document.documentElement.lang},'../../shared/layout.mjs':layouts,'../../shared/keyboard-models.mjs':keyboardModels,'./keyboard-geometry':{keyboardGeometry},react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},...modules};
+  const dependencies={
+    // The source VM has no layout or compositor. Real motion is exercised in browser QA.
+    './control-motion':{installControlMotion:()=>{}},
+    './third-party/liquid-glass/glass-lens':{GlassLens:()=>null},
+    '../third-party/liquid-glass/glass-lens':{GlassLens:()=>null},
+    './rangeStyle':{rangeStyle},'../rangeStyle':{rangeStyle},
+    './originalEffectPalette':originalPalettes,'../../shared/agent-cohort.mjs':agentCohort,'./selection-actions':selectionActions,'../../shared/preset-names.mjs':presetNames,'./selection-languages':{translationLanguages},'./keyboardPermissions':{keyboardPermissions},'./i18n':{t:value=>translate(document.documentElement.lang,value),useLanguage:()=>document.documentElement.lang},'../../shared/layout.mjs':layouts,'../../shared/keyboard-models.mjs':keyboardModels,'./keyboard-geometry':{keyboardGeometry},react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},...modules};
   const load=async(path)=>{
     const source=await readFile(path,'utf8');
     const module={exports:{}};

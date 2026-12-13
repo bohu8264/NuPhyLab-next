@@ -1,5 +1,6 @@
 import {isKeyboardModel} from '../../shared/keyboard-models.mjs';
 import {getLayoutModel} from '../../shared/layout.mjs';
+import {targetsKeyboardOutput} from '../../shared/device-status.mjs';
 import {friendlyConnectionError} from './KeyRecoveryPanel';
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppState, Key, Notify } from "./types";
@@ -95,18 +96,22 @@ export function useAirApi(notify: Notify, showLiveFrames = true) {
     const id = ++refreshId.current;
     try {
       const previous = latestState.current;
-      const revision = previous?.scenesRevision;
-      let next = await request(revision ? "/api/state?scenesRevision=" + encodeURIComponent(revision) : "/api/state");
-      if (next.scenesRevision && next.scenes === undefined) {
-        // A command refresh may overtake a poll. Reuse only the snapshot that
-        // supplied this request's revision, including an empty collection.
-        if (revision === next.scenesRevision && Array.isArray(previous?.scenes)) next.scenes = previous.scenes;
-        else next = await readAppState();
-      }
+      const works = Array.isArray(previous?.scenes) && previous.scenesRevision;
+      const keys = Array.isArray(previous?.layout) && previous.layoutRevision;
+      const query = [];
+      if (works) query.push("scenesRevision=" + encodeURIComponent(works));
+      if (keys) query.push("layoutRevision=" + encodeURIComponent(keys));
+      let next = await request(query.length ? "/api/state?" + query.join("&") : "/api/state");
+      // An overlapping refresh may have installed a different model already.
+      // Reuse only the snapshot whose revision was sent with this request.
+      if (works && next.scenesRevision === works && next.scenes === undefined) next.scenes = previous.scenes;
+      if (keys && next.layoutRevision === keys && next.layout === undefined) next.layout = previous.layout;
+      if ((next.scenesRevision && next.scenes === undefined) ||
+          (next.layoutRevision && next.layout === undefined)) next = await readAppState();
       if (mounted.current && !window.__AIR_EXITING__ && id > appliedRefresh.current) {
         appliedRefresh.current = id;
+        if (Array.isArray(next.layout) && next.layout !== latestState.current?.layout) applyLayout(next.layout, next.device);
         latestState.current = next;
-        if (Array.isArray(next.layout)) applyLayout(next.layout, next.device);
         setState(next);
         setServiceError("");
         void keyConfig.submit(next.codex?.keys);
@@ -179,10 +184,15 @@ export function useAirApi(notify: Notify, showLiveFrames = true) {
       clearTimeout(timer);
     };
   }, [applyLayout]);
+  // Capture at render time. Looking up the latest board after an async save,
+  // debounce or audio flush would redirect that action to the replacement.
+  const session = state?.device.connectionSessionId;
   const command = useCallback(
     async (body: Record<string, unknown>, options?: {silent?:boolean}) => {
       try {
-        const value = await request("/api/command", body);
+        const scoped = session && targetsKeyboardOutput(body.op) && body.connectionSessionId === undefined
+          ? {...body, connectionSessionId:session} : body;
+        const value = await request("/api/command", scoped);
         await refresh();
         return value.result;
       } catch (error) {
@@ -190,7 +200,7 @@ export function useAirApi(notify: Notify, showLiveFrames = true) {
         throw error;
       }
     },
-    [notify, refresh],
+    [notify, refresh, session],
   );
   return { state, layout, serviceError, command, refresh, readState:readAppState, exiting };
 }

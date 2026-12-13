@@ -1,3 +1,4 @@
+import { GlassLens } from "./third-party/liquid-glass/glass-lens";
 import {AmbientLightingPreferences} from './AmbientLightingPreferences';
 import {SelectionAPISettings, SelectionPermissionSettings} from "./SelectionLab";
 import { useEffect, useRef, useState } from "react";
@@ -182,7 +183,7 @@ export function Settings({ state, command, initialTab = "general", display, onNa
   useEffect(() => { setTab(normalizeTab(initialTab)); }, [initialTab]);
   const tabs: [SettingsTab,string][] = [["general",copy("通用", "General")],["ai",copy("模型与 API","Models & API")],["lighting",copy("灯光与休眠", "Lighting and sleep")],["permissions",copy("权限", "Permissions")],["about",copy("关于与更新", "About & updates")]];
   return <section className="lab-settings-page">
-    <div className="lab-settings-tabs" role="tablist" aria-label={copy("设置分类", "Settings categories")}>{tabs.map(([id,label]) => <button key={id} id={`settings-tab-${id}`} role="tab" aria-selected={tab === id} aria-controls={`settings-panel-${id}`} onClick={() => setTab(id)}>{label}{id==='about'&&availableFirmwareUpdate(state)&&<i className="settings-update-dot" aria-label={copy('键盘固件有可用更新','Keyboard firmware update available')}/>}</button>)}</div>
+    <div className="lab-settings-tabs lab-segments" role="tablist" aria-label={copy("设置分类", "Settings categories")}><GlassLens value={tab}/>{tabs.map(([id,label]) => <button key={id} id={`settings-tab-${id}`} role="tab" aria-selected={tab === id} aria-controls={`settings-panel-${id}`} onClick={() => setTab(id)}>{label}{id==='about'&&availableFirmwareUpdate(state)&&<i className="settings-update-dot" aria-label={copy('键盘固件有可用更新','Keyboard firmware update available')}/>}</button>)}</div>
     <div className="lab-settings-content" id={`settings-panel-${tab}`} role="tabpanel" aria-labelledby={`settings-tab-${tab}`}>
       {tab === "ai" && <SelectionAPISettings/>}
       {tab === "general" && <div className="lab-setting-panel lab-general-panel"><div className="lab-setting-row"><h3>{copy("语言 / Language", "Language")}</h3><select aria-label={copy("Language / 语言", "Language")} disabled={!state} value={state?.settings.languagePreference ?? "system"} onChange={event => run(command({op: "settings", settings: {language:event.target.value}}))}><option value="system">{copy("跟随系统", "Follow System")}</option><option value="zh-CN">简体中文</option><option value="en">English</option></select></div><div className="lab-setting-row"><Switch label={copy("插线后自动连接", "Connect automatically when plugged in")} disabled={!state} checked={Boolean(state?.settings.autoConnect)} onChange={autoConnect => run(command({op:"settings",settings:{autoConnect}}))}/></div></div>}

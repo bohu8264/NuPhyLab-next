@@ -1,3 +1,4 @@
+import { GlassLens } from "./third-party/liquid-glass/glass-lens";
 import {useState} from 'react';
 import {Plus, Minus} from 'lucide-react';
 import {DEFAULT_EFFECT_PALETTE} from '../../shared/effect-palette.mjs';
@@ -52,7 +53,7 @@ export function EffectColorEditor({value, fallbackColor, onChange, onRestore, re
     ? {colorMode,color:single} : {colorMode,palette:[...(value.palette??initialPalette())]});
   const label=en?'Color mode':'配色模式';
   return <div className="effect-colors">
-    <div className="effect-color-modes" role="group" aria-label={label}>
+    <div className="effect-color-modes lab-segments" role="group" aria-label={label}><GlassLens value={mode ?? null}/>
       <button type="button" aria-pressed={mode==='single'} onClick={()=>choose('single')}>{en?'Single color':'单色'}</button>
       <button type="button" aria-pressed={mode==='colorful'} onClick={()=>choose('colorful')}>{en?'Multicolor':'彩色'}</button>
     </div>

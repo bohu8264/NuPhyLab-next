@@ -3,6 +3,20 @@ import Carbon
 import IOKit.hid
 import Darwin
 
+// Both the host (keymap strings) and the HID bridge (A1 bytes) use this
+// family. F4 still needs the physical factory position and a unique mapping.
+enum AirLinkLightingFamily {
+    static func matches(major: UInt8, revision: UInt8) -> Bool {
+        major == 2 && revision >= 7
+    }
+    static func matches(_ version: String?) -> Bool {
+        guard let parts = version?.split(separator: ".", omittingEmptySubsequences: false),
+              parts.count == 4 else { return false }
+        let bytes = parts.compactMap { UInt8($0) }
+        return bytes.count == 4 && matches(major: bytes[0], revision: bytes[3])
+    }
+}
+
 // Factory Mac F4 on Air75 V3 can send Left Command + Space as a normal
 // keyboard report. Only the calibrated device can provide this visual hint.
 struct LightingFactorySearch {
@@ -94,7 +108,7 @@ final class LightingFunctionRow {
             let f4 = 4
             let version = map["firmwareVersion"] as? String
             let knownSearch = [0x1028, 0x1029, 0x102a].contains(product) &&
-                (version == "2.0.0.7" || (product == 0x102a && version == "2.0.2.8"))
+                AirLinkLightingFamily.matches(version)
             // Factory Windows layer gives the physical reference: below Esc
             // is matrix 16, between left Shift and Z is matrix 65.
             let isoUsages: Set<Int> = [0x35, 0x64]

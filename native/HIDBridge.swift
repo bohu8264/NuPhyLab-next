@@ -396,9 +396,7 @@ enum USBKeyboardModel: String, CaseIterable {
     var isAir75Family: Bool { self == .air75 || self == .air75ISO || self == .air75JIS }
     var globalPalette: Bool { !isAir75Family }
     func usesAirLinkPalette(_ firmware: [UInt8]) -> Bool {
-        guard isAir75Family else { return false }
-        if S4.isAirLinkFirmware(firmware) { return true }
-        return self == .air75ISO && firmware.count == 8 && Array(firmware.prefix(6)) == [2,0,2,170,8,0]
+        isAir75Family && S4.isAirLinkLighting(firmware)
     }
     var protocolName: String { self == .air75 ? "air75-s4" : rawValue + "-s4" }
     var sideModeLimit: UInt8 { sideCount == 5 ? 3 : 4 }
@@ -415,10 +413,18 @@ enum USBKeyboardModel: String, CaseIterable {
     var minimumFirmware: String { self == .air75 ? "1.0.16.6" : isAir75Family ? "2.0.0.7" : qualifiedFirmware }
     func hasQualifiedFirmware(_ firmware:[UInt8]) -> Bool {
         guard firmware.count == 8,firmware[3] == 0xaa,firmware[5] == 0 else { return false }
-        return S4.firmwareVersion(firmware) == qualifiedFirmware || usesAirLinkPalette(firmware)
+        // Automatic wake and sleep leases have a separate qualification gate.
+        // A compatible RGB probe is not evidence for F3/F5.
+        return S4.firmwareVersion(firmware) == qualifiedFirmware || (isAir75Family && S4.isAirLinkFirmware(firmware))
     }
     func supportsFunctionKeyAdaptation(_ firmware:[UInt8]) -> Bool {
         self != .air65 && S4.supportsPerKey(firmware,model:self)
+    }
+    func supportsWakeAnimation(_ firmware:[UInt8]) -> Bool {
+        // Automatic RGB at connection is opt-in per tested build. It does
+        // not confer permission to change sleep settings or recover old F4.
+        hasQualifiedFirmware(firmware) ||
+            (self == .air75 && S4.isAirLinkLighting(firmware) && S4.firmwareVersion(firmware) == "2.0.2.8")
     }
     func supportsBoardSleep(_ firmware:[UInt8]) -> Bool {
         // F3/F5 have been checked independently for these exact firmwares.
@@ -440,31 +446,50 @@ enum S4 {
     // NuPhyIO's Air75 V3 capability table: per-key mode starts at 1.0.16.6;
     // preset shapes extend D5/D6 from 17 to 22 bytes at 1.0.17.6. Keep minor
     // releases open, but require the same protocol family and read-only probes.
-    // AIRLINK changes the wireless transport and USB serial, not these S4 USB
-    // routes. Exact 2.0.0.7 only: official binary + live read/write qualification.
+    // Only the reviewed upgrade may claim a historical F4 recovery record.
     static func isAirLinkFirmware(_ firmware:[UInt8]) -> Bool {
         firmware.count == 8 && Array(firmware.prefix(6)) == [0,0,2,170,7,0]
+    }
+    static func hasS4Header(_ firmware:[UInt8]) -> Bool {
+        firmware.count == 8 && firmware[3] == 0xaa && firmware[5] == 0
+    }
+    // A1 supplies [patch, minor, major, signature, revision, high, ...].
+    // This selects a candidate USB packet layout, never write permission.
+    // connect() still requires A0 geometry, D1 count, D5 fields, all D2
+    // segments and an unchanged A1 identity/session before granting control.
+    static func isAirLinkLighting(_ firmware:[UInt8]) -> Bool {
+        hasS4Header(firmware) && AirLinkLightingFamily.matches(major: firmware[2], revision: firmware[4])
     }
     static func hasAirPresetAliases(_ firmware:[UInt8], model: USBKeyboardModel) -> Bool {
         (model == .air75 && Array(firmware.prefix(6)) == [23,0,1,170,6,0]) || model.usesAirLinkPalette(firmware)
     }
     static func stateLength(_ firmware: [UInt8], model: USBKeyboardModel = .air75) -> Int? {
+        guard hasS4Header(firmware) else { return nil }
         if model.usesAirLinkPalette(firmware) {return 22}
-        if model != .air75 && model != .kick75 { return model.hasQualifiedFirmware(firmware) ? 17 : nil }
+        // The Node uses its own 17-byte global palette, including on AIRLINK.
+        if model == .node75LP && isAirLinkLighting(firmware) { return 17 }
+        guard firmware[4] == 6 else { return nil }
         if model == .kick75 {
-            guard firmware.count == 8, firmware[3] == 0xaa, firmware[2] == 4, firmware[1] == 0, [UInt8(15),18].contains(firmware[0]), firmware[4] == 6, firmware[5] == 0 else { return nil }
-            return 17
+            return firmware[2] == 4 && (firmware[1] > 0 || firmware[0] >= 15) ? 17 : nil
         }
-        guard firmware.count == 8, firmware[3] == 0xaa,
-              firmware[2] == 1, firmware[4] == 6, firmware[5] == 0 else { return nil }
-        return firmware[1] > 0 || firmware[0] >= 17 ? 22 : 17
+        guard firmware[2] == 1 else { return nil }
+        let minimumPatch: UInt8
+        switch model {
+        case .air75: return firmware[1] > 0 || firmware[0] >= 17 ? 22 : 17
+        case .node75LP, .node75HP: minimumPatch = 10
+        case .air65: minimumPatch = 5
+        case .air100: minimumPatch = 6
+        case .node100LP, .node100HP: minimumPatch = 7
+        default: return nil
+        }
+        return firmware[1] > 0 || firmware[0] >= minimumPatch ? 17 : nil
     }
     static func supportsPerKey(_ firmware: [UInt8], model: USBKeyboardModel = .air75) -> Bool {
-        // Official 4.0.18.6 adds D8 and mode 21; 4.0.15.6 dispatches
-        // D8 to UNKNOWN_COMMAND. Keep this independently qualified version
-        // exact until another Kick firmware has been inspected and tested.
-        if model != .air75 { return model.hasQualifiedFirmware(firmware) }
-        return isAirLinkFirmware(firmware) || (stateLength(firmware, model: model) != nil && (firmware[1] > 0 || firmware[0] >= 16))
+        guard stateLength(firmware, model: model) != nil else { return false }
+        // D5 and D2 are readable even before D8 was introduced.
+        if model == .kick75 { return firmware[1] > 0 || firmware[0] >= 18 }
+        if model == .air75 { return isAirLinkLighting(firmware) || firmware[1] > 0 || firmware[0] >= 16 }
+        return true
     }
     static func renderedCustomByte(_ value: UInt8, index: Int, firmware: [UInt8], model: USBKeyboardModel = .air75) -> UInt8 {
         guard model.isAir75Family, stateLength(firmware, model: model) == 22 else { return value }
@@ -614,7 +639,7 @@ enum S4 {
         // The six additional qualified S4 firmwares allocate 17 bytes for D5
         // but never fill offsets 5/13; both D6 tables skip those entries.
         // They are heap residue, not configuration. Other bytes stay exact.
-        let qualifiedAdditional = !model.isAir75Family && model != .kick75 && model.hasQualifiedFirmware(firmware)
+        let qualifiedAdditional = !model.isAir75Family && model != .kick75 && length == 17
         let unusedPaletteSlots = (model == .air75 && Array(firmware.prefix(6)) == [0x10, 0, 1, 0xaa, 6, 0]) || qualifiedAdditional
         // 1.0.23.6 D5 now mirrors shape at offset 5, but still never populates
         // offset 13. Its D6 dispatch table skips 13 (official binary 0x44424).
@@ -1615,7 +1640,7 @@ final class Air75Device {
     }
     private var supportsConnectionWake: Bool {
         connected && protocolReady && ledCount == model.totalCount &&
-            model.hasQualifiedFirmware(firmware) && S4.supportsPerKey(firmware,model:model)
+            model.supportsWakeAnimation(firmware) && S4.supportsPerKey(firmware,model:model)
     }
     private func requireBoardSleepSupport(refreshIdentity: Bool = false) throws {
         try requireConnected()
@@ -5297,7 +5322,11 @@ func testAirLinkColorGuard(_ check:@escaping (Bool,String)throws->Void) throws {
 }
 
 func testAirLinkCustomTakeover(_ check: @escaping (Bool,String) throws -> Void, model: USBKeyboardModel = .air75) throws {
-    let fw: [UInt8] = model == .air75ISO ? [2,0,2,170,8,0,0,0] : [0,0,2,170,7,0,0,0]
+    for fw: [UInt8] in [[0,0,2,170,7,0,0,0], [2,0,2,170,8,0,227,227]] {
+        try testAirLinkCustomTakeover(check,model:model,fw:fw)
+    }
+}
+func testAirLinkCustomTakeover(_ check: @escaping (Bool,String) throws -> Void, model: USBKeyboardModel, fw:[UInt8]) throws {
     let keyBytes = model.keyCount * 3
     for scenario in ["direct", "brightnessLast", "restart", "roundingRecovery", "interruptedCapture", "unstable", "otherProfile", "unrepresentable"] {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("nuphylab-custom-\(UUID().uuidString)")
@@ -5494,7 +5523,11 @@ func testAirLinkKeyRecovery(_ check:@escaping (Bool,String)throws->Void) throws 
         continue
     }
     if scenario == "futureFirmware" {
-        try check(connected["protocolReady"] as? Bool == false && (try Data(contentsOf:journal)) == data,"unreviewed future AIRLINK firmware stays read-only with history retained")
+        let preview = try device.previewFunctionKeyRecovery()
+        try check(connected["protocolReady"] as? Bool == true &&
+                  (connected["capabilities"] as? [String:Any])?["perKey"] as? Bool == true &&
+                  preview["canConfirm"] as? Bool == false && writes == before &&
+                  (try Data(contentsOf:journal)) == data,"compatible lighting must not widen legacy F4 recovery eligibility")
         continue
     }
     try check(connected["protocolReady"] as? Bool == true && (connected["capabilities"] as? [String:Any])?["perKey"] as? Bool == true,"AIRLINK \(scenario): exact reviewed firmware passes read-only probes")
@@ -5547,7 +5580,15 @@ func testAirLinkKeyRecovery(_ check:@escaping (Bool,String)throws->Void) throws 
     }
     let fw:[UInt8]=[0,0,2,170,7,0,0,0]
     try check(S4.stateLength(fw)==22 && S4.supportsPerKey(fw) && USBKeyboardModel.air75.supportsBoardSleep(fw),"reviewed AIRLINK state/colour/sleep capabilities")
-    for unknown:[UInt8] in [[1,0,2,170,7,0,0,0],[0,1,2,170,7,0,0,0],[0,0,2,170,8,0,0,0],[0,0,2,170,7,1,0,0]] {
+    try check(USBKeyboardModel.air75.supportsWakeAnimation([2,0,2,170,8,0,227,227]) &&
+              !USBKeyboardModel.air75.supportsWakeAnimation([3,0,2,170,8,0,227,227]),"automatic wake is independent of manual lighting")
+    for next:[UInt8] in [[1,0,2,170,7,0,0,0],[0,1,2,170,7,0,0,0],[2,0,2,170,8,0,227,227],[1,1,2,170,9,0,0,0]] {
+        for model in [USBKeyboardModel.air75, .air75ISO, .air75JIS] {
+            try check(S4.stateLength(next,model:model)==22 && S4.supportsPerKey(next,model:model) &&
+                      !model.supportsBoardSleep(next),"AIRLINK lighting revisions do not grant sleep writes")
+        }
+    }
+    for unknown:[UInt8] in [[2,0,3,170,8,0,0,0],[0,1,2,170,6,0,0,0],[0,0,2,0,8,0,0,0],[0,0,2,170,7,1,0,0]] {
         try check(S4.stateLength(unknown)==nil && !S4.supportsPerKey(unknown) && !USBKeyboardModel.air75.hasQualifiedFirmware(unknown),"future AIRLINK variants are not implicitly qualified")
     }
     var a:[UInt8]=[6,25,2,0,0,2,0,0,0,4,60,2,1,17,255,0,0,2,255,0,0,94],b=a
@@ -5722,7 +5763,7 @@ func testConnectionRecoveryProbes(_ check: (Bool, String) throws -> Void) throws
                     if fault == "geometry" && !injected {payload[4]=99;injected=true}
                 case 0xd5:
                     payload=[1,100,0,0,0,0,0,0,0,2,65,0,0,0,19,51,68]
-                    if S4.isAirLinkFirmware(firmware) { payload += [0,0,0,0,0] }
+                    if S4.isAirLinkLighting(firmware) { payload += [0,0,0,0,0] }
                     if fault == "state" && !injected {payload[1]=255;injected=true}
                 case 0xd2:
                     if fault == "rgb" && !injected {injected=true;throw failure("HID_TIMEOUT","simulated transient RGB read timeout")}
@@ -5741,7 +5782,7 @@ func testConnectionRecoveryProbes(_ check: (Bool, String) throws -> Void) throws
                 try check(state["readOnly"] as? Bool == true && identityReads == (fault == "persistent" ? 3 : 1),"permanent failure remains guarded with bounded retries")
             } else if fault == "updated" || fault == "updatedReady" {
                 if fault == "updatedReady" { clock += 5 }
-                firmware = model == .kick75 ? [18,0,4,170,6,0,0,0] : [0,0,2,170,7,0,0,0]
+                firmware = model == .kick75 ? [19,0,4,170,6,0,0,0] : [2,0,2,170,8,0,227,227]
                 commands.removeAll()
                 let pending = try device.status()
                 try check(pending["protocolReady"] as? Bool == false && commands == [0xa1], "same-handle firmware change retires old capabilities before D5")
@@ -7046,13 +7087,26 @@ func testAdditionalModelLifecycles(_ check: (Bool,String) throws -> Void) throws
         board.profile=0;_ = try device.status();_ = try device.restore()
         try check(board.state==originalState && board.colors==originalColors && !device.recoveryPending,"\(model) exact state and palette restored")
         _ = try device.disconnect()
-        for versionDelta:UInt8 in [255,1] {
-            let unqualified=Board(model);unqualified.firmware[0] &+= versionDelta
+        var revisions = [board.firmware, board.firmware]
+        revisions[0][0] -= 1
+        revisions[1][0] += 1
+        if model == .node75LP { revisions.append([3,0,2,170,8,0,0,0]) }
+        for (i, revision) in revisions.enumerated() {
+            let unqualified=Board(model);unqualified.firmware=revision
             let reader=Air75Device(backupURL:dir.appendingPathComponent("unknown.json"),testModel:model,testExchange:unqualified.exchange)
             let status=try reader.connect()
-            try check(status["readOnly"] as? Bool == true,"\(model) unqualified older/future firmware stays read-only")
+            let features=status["capabilities"] as? [String:Any]
+            try check(status["readOnly"] as? Bool == (i==0) && features?["perKey"] as? Bool == (i>0),
+                      "\(model) respect protocol minimum and allow probed successors")
             do {_ = try reader.armConnectionWake();throw failure("SELF_TEST","unknown firmware armed")}
             catch let error as BridgeError {try check(error.code=="CONNECTION_WAKE_UNSUPPORTED" && unqualified.writes==0,"\(model) no unknown-firmware writes")}
+            if i>0 {
+                _ = try reader.arm()
+                _ = try reader.paint(paint,verify:true)
+                _ = try reader.restore()
+                try check(unqualified.colors==originalColors && unqualified.state==originalState && !reader.recoveryPending,
+                          "\(model) compatible successor paints and restores on explicit request")
+            }
             _ = try reader.disconnect()
         }
     }
@@ -7378,9 +7432,16 @@ func selfTest() throws {
     let searchMap: [String:Any] = ["readOnly":true, "geometryVerified":true, "locationId":9, "productId":0x1028,
                                      "mode":0, "firmwareVersion":"2.0.0.7", "defaults":[factoryMac,factoryWin], "active":factoryMac]
     try check(LightingFunctionRow.ExtendedRow(searchMap)?.factorySearch == true, "reviewed Air75 factory search is eligible on Mac")
+    for product in [0x1028,0x1029,0x102a] {
+        for version in ["2.0.2.8","2.1.1.9"] {
+            var map=searchMap
+            map["productId"]=product; map["firmwareVersion"]=version
+            try check(LightingFunctionRow.ExtendedRow(map)?.factorySearch == true, "factory F4 follows the AIRLINK family on all Air75 layouts")
+        }
+    }
     var standardSearch = factoryMac; standardSearch[4] = 61
     var ambiguous = factoryMac; ambiguous[8] = 0x7e07
-    for change: [String:Any] in [["mode":1], ["firmwareVersion":"1.0.23.6"], ["productId":0x1026], ["readOnly":false],
+    for change: [String:Any] in [["mode":1], ["firmwareVersion":"1.0.23.6"], ["firmwareVersion":"2..2.8"], ["firmwareVersion":"3.0.0.8"], ["productId":0x1026], ["readOnly":false],
         ["geometryVerified":false], ["locationId":0], ["active":standardSearch], ["active":ambiguous], ["defaults":[standardSearch,factoryWin]]] {
         try check(LightingFunctionRow.ExtendedRow(searchMap.merging(change){_,new in new})?.factorySearch != true,
                   "custom, ambiguous, old or unverified F4 maps cannot interpret a search chord")

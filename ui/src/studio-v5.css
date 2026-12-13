@@ -25,7 +25,6 @@
 .studio-v5 .v5-history .button { width:28px; min-width:28px; padding:0; background:none; }
 .studio-v5 .v5-history .button:disabled { opacity:.35; }
 .studio-v5 .v5-canvas-tools .switch-field { margin-left:auto; font-size:11.5px; color:var(--studio-muted); display:flex; align-items:center; justify-content:space-between; flex:1; gap:12px; white-space:nowrap; }
-.studio-v5 .v5-canvas-tools .switch { flex:0 0 32px; }
 .studio-v5 .v5-keyboard { width:100%; min-width:0; outline:none; }
 .studio-v5 .v5-keyboard:focus-visible { outline:2px solid #202020; outline-offset:4px; border-radius:12px; }
 .studio-v5 .v5-helper { color:var(--studio-muted); font-size:11.5px; }

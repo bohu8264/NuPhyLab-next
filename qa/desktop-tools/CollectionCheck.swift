@@ -67,5 +67,38 @@ import AppKit
         check("missing directory yields actionable status",await DesktopToolsChecks.wait(2, {tools.watcher.status == "unavailable"}))
         try tools.configureCollection(["enabled":false])
         check("all collection gestures leave the UI hidden",!tools.panel.visible)
+
+        let original = store.activeID
+        let name = store.active.name
+        try tools.configureCollection(["source":"custom","enabled":true],customPath:source.path)
+        slow.signal()
+        guard await DesktopToolsChecks.wait(3,{tools.watcher.status == "ready"}) else { throw ShelfFailure.invalid }
+        tools.action("closeShelf",selected:[])
+        let closed = tools.snapshot()["collection"] as? [String:Any]
+        check("closing the destination pauses the watch and reports the unavailable shelf",
+              tools.watcher.status == "off" && closed?["targetClosed"] as? Bool == true &&
+              closed?["target"] as? String == original.uuidString)
+        try tools.configureCollection(["source":"custom"],customPath:source.path)
+        check("changing the source never redirects collection to an unrelated shelf",
+              tools.loadCollection().rules.first?.shelf == original && tools.watcher.status == "off")
+        tools.action("restore",selected:[])
+        slow.signal()
+        check("restoring the shelf resumes collection with its saved identity",
+              await DesktopToolsChecks.wait(3,{tools.watcher.status == "ready"}) &&
+              tools.lastRules.first?.shelf == original && store.activeID == original)
+        try tools.configureCollection(["enabled":false])
+        let choices = tools.snapshot()["shelves"] as? [[String:String]] ?? []
+        check("both same-name shelves have distinct destinations without renaming stored data",
+              choices.count == 2 && Set(choices.compactMap{$0["id"]}).count == 2 &&
+              Set(choices.compactMap{$0["name"]}).count == 2 && store.shelves.allSatisfy{$0.name == name})
+        do { try store.create(String(repeating:"x",count:81)) } catch ShelfFailure.invalid {}
+        check("invalid names do not leave a partly created shelf",store.shelves.count == 2 && store.activeID == original)
+
+        var oversize = try DesktopShelfStore.referenceItem(source.appendingPathComponent("existing.txt"))
+        oversize.bookmark = Data(count:24_000_000)
+        do { try store.appendCollected([oversize],to:original) } catch ShelfFailure.quota {}
+        let reopened = try? DesktopShelfStore(directory:root.appendingPathComponent("database"),defaultName:name)
+        check("a rejected over-limit index leaves the original collection readable",
+              store.active.items.count == 1 && reopened?.active.items.map(\.id) == store.active.items.map(\.id))
     }
 }

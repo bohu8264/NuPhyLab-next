@@ -49,12 +49,128 @@ try {
    names => names.length === 4, 'fresh sidebar'
  );
  assert.deepEqual(sidebarNames, ['灯光创作','键盘搭子','AI 助手','作品库']);
+ // Check the window surfaces, not the colour wheel or the user's artwork.
+ const checkSurfaces = async () => {
+   const colors = await evaluate(`['.app-shell', '.sidebar', '.app-shell main'].map(selector => {
+     const node = document.querySelector(selector);
+     const images = [null, '::before', '::after'].map(part => getComputedStyle(node, part).backgroundImage);
+     return [getComputedStyle(node).backgroundColor, ...images.filter(image => image !== 'none')];
+   })`);
+   assert.deepEqual(colors, [['rgb(255, 255, 255)'], ['rgb(245, 245, 247)'], ['rgb(255, 255, 255)']]);
+ };
+ await checkSurfaces();
+ // Losing the glass layer must never replace a button, intercept its hit area,
+ // or change a draft. This run deliberately allows a software-only browser.
+ const hitTest = () => evaluate(`(() => {
+   const b = document.querySelector('.v7-keyboard-action button[data-optic="action"]');
+   const bead = b?.querySelector('[data-glass-drop]');
+   if (!bead || bead.getAttribute('aria-hidden') !== 'true') return false;
+   return [b.querySelector('.lab-action-label'), bead].every(part => {
+     const box = part.getBoundingClientRect();
+     return box.width > 0 && document.elementFromPoint(box.x + box.width/2, box.y + box.height/2)?.closest('button') === b;
+   });
+ })()`);
+ const keyColors = () => evaluate(`Array.from(document.querySelectorAll('.v5-keyboard .keyboard-matrix .key'),
+   k => getComputedStyle(k).getPropertyValue('--key-color'))`);
+ await until(hitTest, Boolean, 'label and bead share one playback button');
+ const initialKeyColors = await keyColors();
+ // Real pointer events cover capture, a synthesized click after dragging and
+ // delayed confirmation. These run against the test service only.
+ const center = (selector, i, ratio=.5) => evaluate(`(() => {
+   const box = document.querySelectorAll('${selector}')[${i}].getBoundingClientRect();
+   return {x:box.left + box.width * ${ratio}, y:box.top + box.height/2};
+ })()`);
+ const dragControl = async (from,to,held) => {
+   const mouse=(type,point,buttons)=>send('Input.dispatchMouseEvent',
+     {type,...point,buttons,button:'left',clickCount:type==='mouseMoved'?0:1});
+   await mouse('mousePressed',from,1);
+   try {
+     for(const part of [.25,.5,.75,1])await mouse('mouseMoved',
+       {x:from.x+(to.x-from.x)*part,y:from.y+(to.y-from.y)*part},1);
+     await held();
+   } finally { await mouse('mouseReleased',to,0); }
+ };
+ const toolAt=()=>evaluate("Array.from(document.querySelectorAll('.v5-tool-group button')).findIndex(b=>b.matches('.active,[aria-pressed=true]'))");
+ const changeTool=async(from,to)=>{
+   const at=i=>center('.v5-tool-group button',i);
+   await dragControl(await at(from),await at(to),async()=>assert.equal(await toolAt(),from));
+   await until(toolAt,i=>i===to,'drag selects the destination tool only on release');
+ };
+ await changeTool(0,2);
+ const range='.studio-brightness input';
+ const values=()=>evaluate("Array.from(document.querySelectorAll('.studio-brightness input'),e=>+e.value)");
+ await evaluate("document.querySelector('.studio-brightness input').scrollIntoView({block:'center',behavior:'instant'})");
+ await settle();
+ const [work,keyboard]=await values();
+ assert.equal(work,100);
+ await dragControl(await center(range,0,.96),await center(range,0,.45),async()=>{
+   const [live,output]=await values();
+   assert(live>25 && live<65);
+   assert.equal(output,keyboard);
+ });
+ await dragControl(await center(range,0,.45),await center(range,0,.99),async()=>{});
+ await until(values,([v,output])=>v===work&&output===keyboard,'range round trip');
+ await evaluate("document.querySelector('.v5-tool-group').scrollIntoView({block:'center',behavior:'instant'})");
+ await settle();
+ assert.deepEqual(await keyColors(),initialKeyColors);
+ checks.push('Segmented tool selection commits on release and brightness changes stay independent');
+ assert(initialKeyColors.length > 0 && initialKeyColors.some(Boolean));
+ await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+ await until(()=>evaluate("!document.querySelector('[data-glass-host] canvas')"),Boolean,'reduced motion');
+ await changeTool(2,0);
+ assert(await hitTest());
+ assert.deepEqual(await keyColors(), initialKeyColors);
+ await send('Emulation.setEmulatedMedia',{features:[]});
+ checks.push('Play label and bead share one hit area with and without motion, retaining all draft colors');
+ await click('侧边栏');
+ await until(()=>evaluate("document.querySelector('.app-shell').dataset.sidebar"),v=>v==='icons','collapsed sidebar');
+ assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.feature-sidebar-nav button'), b=>b.getAttribute('aria-label'))"), sidebarNames);
+ await checkSurfaces();
+ checks.push('Expanded and compact windows keep a plain light sidebar and white workspace');
  await click('键盘搭子');await page('key-buddy');
+ await click('侧边栏');
+ await until(()=>evaluate("document.querySelector('.app-shell').dataset.sidebar"),v=>v==='full','expanded sidebar');
+ checks.push('Collapsed navigation retains accessible names and opens the selected feature');
  checks.push('Four default entries appear in the requested order and Key Buddy opens');
  const collection=()=>evaluate("document.querySelector('.unified-source button[aria-pressed=true]')?.textContent.trim()");
  await click('作品库');await page('library');
  assert.equal(await collection(),'默认预设');
  assert.equal(await evaluate("document.querySelector('.unified-source button').textContent.trim()"),'默认预设');
+ const checkLibraryPositions = async (width,height) => {
+   await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+   await settle();
+   const positions=await evaluate(`(async()=>{
+     const samples=[];
+     const frame=()=>new Promise(requestAnimationFrame);
+     for(const index of [0,1,2,0,1,0]){
+       document.querySelectorAll('.unified-filter button')[index].click();
+       for(let i=0;i<3;i++){
+         await frame();
+         const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+         const count=document.querySelector('.library-work-count[role=status]');
+         const collection=rect('.unified-source'), search=rect('.unified-search');
+         const first=rect('.unified-work-grid article');
+         samples.push({
+           coords:[search.left, search.top, search.width, collection.top, first.left, first.top, window.scrollY],
+           counted:Number.parseInt(count.textContent,10)===Array.from(document.querySelectorAll('.unified-work-grid article.lab-library-item')).filter(card=>card.getClientRects().length).length,
+           separate:!count.closest('.lab-segments, button, [role=button], [tabindex]') &&
+             count.getBoundingClientRect().left>collection.right && getComputedStyle(count).cursor!=='pointer',
+           toolbar:rect('.unified-actions .primary').right<=rect('.unified-library').right+1 &&
+             !document.querySelector('.unified-work-grid .lab-library-actions') && document.documentElement.scrollWidth<=innerWidth
+         });
+       }
+     }
+     return samples;
+   })()`);
+   for(const sample of positions){
+     assert(sample.counted,'visible works and count disagree at '+width);
+     assert(sample.separate && sample.toolbar,'work count and actions stay outside the filter controls at '+width);
+     assert.deepEqual(sample.coords,positions[0].coords,'library moved at '+width);
+   }
+ };
+ await checkLibraryPositions(1080,720);
+ await send('Emulation.setDeviceMetricsOverride',{width:1120,height:820,deviceScaleFactor:1,mobile:false});
+ checks.push('Library search, collection and first result stay put between all work types. Count is a separate status.');
  for(const category of ['灯光','灯光','演奏','全部']){
    await click('我的作品');assert.equal(await collection(),'我的作品');
    await click(category,"document.querySelector('.unified-filter')");assert.equal(await collection(),'默认预设');
@@ -62,7 +178,7 @@ try {
  assert.equal(await evaluate("document.querySelector('.library-lighting-filters button[aria-pressed=true]')"),null);
  await click('全部灯效',"document.querySelector('.library-lighting-filters')");
  assert.equal(await evaluate("document.querySelector('.unified-filter button[aria-pressed=true]').textContent"),'灯光');
- assert.equal(await evaluate("document.querySelector('.unified-source span').textContent"),catalog.length+' 个作品');
+ assert.equal(await evaluate("document.querySelector('.library-work-count').textContent"),catalog.length+' 个作品');
  await click('全部',"document.querySelector('.unified-filter')");
  const labels={trigger:'按键触发',audio:'音乐律动',normal:'普通灯效'};
  const expectedSaved={trigger:'Saved echoes',audio:'Saved bass',normal:'Evening Glow'};
@@ -73,7 +189,7 @@ try {
    const wanted=catalog.filter(p=>lightingPresetKind(p)===kind).map(p=>p.name);
    await until(lightingCards,names=>names.length===wanted.length,label+' presets');
    assert.deepEqual((await lightingCards()).sort(),wanted.sort());
-   assert.equal(await evaluate("document.querySelector('.unified-source span').textContent"),wanted.length+' 个作品');
+   assert.equal(await evaluate("document.querySelector('.library-work-count').textContent"),wanted.length+' 个作品');
    if(kind!=='normal')await shot('library-'+kind+'-zh');
    await click('我的作品');
    await until(lightingCards,names=>names.length===1&&names[0]===expectedSaved[kind],label+' saved');
@@ -86,7 +202,7 @@ try {
  }
  const setSearch=async text=>evaluate(`(()=>{const input=document.querySelector('.unified-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(text)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
  await setSearch('不存在的灯效');await until(()=>evaluate("document.querySelector('.unified-empty h2')?.textContent"),label=>label==='没有找到匹配的作品','empty filtered library');
- assert.equal(await evaluate("document.querySelector('.unified-source span').textContent"),'0 个作品');
+ assert.equal(await evaluate("document.querySelector('.library-work-count').textContent"),'0 个作品');
  await click('清除筛选');
  checks.push('Lighting kind and search filters work across both collections, with matching counts, saved audio previews and no music works leaking in');
  await click('全部灯效',"document.querySelector('.library-lighting-filters')");
@@ -130,6 +246,15 @@ try {
  await click('作品库');await until(()=>service.state(),state=>!state.playback.editorId,'editor releases artwork priority');
  checks.push('Presets first on every category click; confirmed open starts the selected animation, editor shows Pause and paint defaults to Current pattern');
  await click('功能中心');await page('features');await until(()=>evaluate(`document.querySelectorAll('.feature-card').length`),n=>n===FEATURE_IDS.length,'feature cards');await shot('feature-center-zh');
+ const cardCount = expected => until(()=>evaluate("document.querySelectorAll('.feature-card').length"),n=>n===expected,'feature count '+expected);
+ await click('已添加 · 4');await cardCount(4);
+ await click('全部功能');await cardCount(FEATURE_IDS.length);
+ await evaluate("document.querySelector('.feature-search input').focus()");
+ await send('Input.insertText',{text:'AI 与输入'});await cardCount(4);
+ assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.feature-card'),el=>el.dataset.feature).sort()"),['codex','screen-awareness','selection-question','voice-input']);
+ for(const type of ['keyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape'});
+ await cardCount(FEATURE_IDS.length);
+ checks.push('Feature Center filters pinned tools, searches group names and clears with Escape');
  await click('添加键盘口袋');await until(()=>service.state(),s=>s.settings.sidebarFeatures.includes('keyboard-pocket'),'add pocket');
  await click('移除灯光创作');await until(()=>service.state(),s=>!s.settings.sidebarFeatures.includes('studio'),'remove default');await send('Page.reload');await page('features');await settle();if(await evaluate(`Array.from(document.querySelectorAll('[role=dialog] button')).some(b=>b.textContent.trim()==='稍后')`))await click('稍后');
  assert(!(await service.state()).settings.sidebarFeatures.includes('studio'));checks.push('add/remove and restart persistence');
@@ -148,6 +273,9 @@ try {
  await click('查看作品Renamed music');await click('移到最近删除');await click('移到最近删除',`document.querySelector('[role="dialog"]')`);await until(()=>musicRequest('works?deleted=1'),x=>x.works.some(w=>w.id===chosen.id),'delete');await click('最近删除');await click('恢复作品');await until(()=>musicRequest('works'),x=>x.works.some(w=>w.id===chosen.id),'restore');
  await click('我的作品');await settle();await click('继续编辑');await page('music');await until(()=>evaluate(`document.querySelector('input[aria-label="演奏名称"]')?.disabled`),v=>v===false,'restored editor');checks.push('duplicate/rename/delete/restore keep full project and subsequent editor works');
  await click('作品库',`document.querySelector('.ml-tabs')`);await page('library');await service.command({op:'settings',settings:{language:'en'}});await until(()=>evaluate(`document.documentElement.lang`),value=>value==='en','English');await click('All');await shot('unified-library-en');
+ for(const width of [720,920,1080,1120])await checkLibraryPositions(width,720);
+ await send('Emulation.setDeviceMetricsOverride',{width:1120,height:820,deviceScaleFactor:1,mobile:false});
+ checks.push('English gallery stays aligned from the minimum window through desktop widths');
  const libraryText=await evaluate(`(()=>{const copy=document.querySelector('.unified-library').cloneNode(true);copy.querySelectorAll('[translate=no]').forEach(n=>n.remove());return copy.textContent;})()`);assert.doesNotMatch(libraryText,/[\u3400-\u9fff]/);await click('Feature Center');await page('features');assert.doesNotMatch(await evaluate(`document.querySelector('.feature-center').innerText`),/[\u3400-\u9fff]/);await shot('feature-center-en');
  await send('Emulation.setDeviceMetricsOverride',{width:900,height:660,deviceScaleFactor:1,mobile:false});await shot('feature-center-small-en');assert.equal(await evaluate(`document.documentElement.scrollWidth>innerWidth`),false);checks.push('Chinese/English + 900px viewport without horizontal overflow');
 
@@ -157,9 +285,9 @@ try {
  await page('selection-question');
  for (const [width,height] of [[720,520],[1080,708],[1440,900],[1920,1080]]) {
    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-   for (const tab of ['first-child','last-child']) {
+   for (const tab of ['first-of-type','last-of-type']) {
      await evaluate("document.querySelector('.mc-tabs button:"+tab+"').click()");
-     await until(()=>evaluate("Boolean(document.querySelector('.my-selection-commands'))"),shown=>shown===(tab==='last-child'),'Smart Selection tab');
+     await until(()=>evaluate("Boolean(document.querySelector('.my-selection-commands'))"),shown=>shown===(tab==='last-of-type'),'Smart Selection tab');
      const bounds=await evaluate(`(() => {
        const header=document.querySelector('.lab-page-header').getBoundingClientRect();
        const card=document.querySelector('.sl-settings-card').getBoundingClientRect();

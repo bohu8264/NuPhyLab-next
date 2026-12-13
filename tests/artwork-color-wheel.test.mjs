@@ -192,7 +192,7 @@ async function studioFixture(mode){
     if(name==='../../shared/layout.mjs')return modelLayouts;
     if(name==='./keyboard-geometry')return {keyboardGeometry};
     if(name==='react')return react;if(name==='react/jsx-runtime')return{jsx,jsxs:jsx,Fragment:Symbol.for('fixture.Fragment')};if(name.endsWith('.css'))return{};
-    if(name==='lucide-react')return new Proxy({},{get:(_t,key)=>component(String(key))});if(name==='./i18n')return{t:v=>v};
+    if(name==='lucide-react')return new Proxy({},{get:(_t,key)=>component(String(key))});if(name==='./i18n')return{t:v=>v,useLanguage:()=> 'zh-CN'};
     if(name==='./rangeStyle')return{rangeStyle:()=>({})};if(name==='../../shared/render-animation.mjs')return appearance;if(name==='../../shared/trigger.mjs')return triggers;if(name==='../../shared/typing-cross.mjs')return typingCross;if(name==='../../shared/aurora-bloom.mjs')return auroraBloom;
     if(name==='./useWorkspaceLayout')return{useWorkspaceLayout:()=>({mode:'flow',style:{},headerRef:{},gridRef:{},stageRef:{},keyboardRef:{},auxiliaryRef:{},returnToKeyboard(){}})};
     if(name==='./connection-copy-v7')return{canvasCaption:()=>'',connectionCopy:v=>v?.zh??'',keyboardActionHint:()=>''};
@@ -201,15 +201,17 @@ async function studioFixture(mode){
     if(name==='./types')return{blankColors:blank};if(name==='./primitives')return{Button:component('Button'),Switch:component('Switch'),run:track};
     return new Proxy({},{get:(_t,key)=>component(String(key))});
   };
-  const window={matchMedia:()=>({matches:false,addEventListener(){},removeEventListener(){}}),setInterval(){return 0;},clearInterval(){}};
+  const intervals = new Set(), document = new EventTarget();
+  document.querySelector = () => null;
+  const window={matchMedia:()=>({matches:false,addEventListener(){},removeEventListener(){}}),setInterval(fn){intervals.add(fn);return fn;},clearInterval(fn){intervals.delete(fn);}};
   const source=await readFile(new URL('../ui/src/Studio.tsx',import.meta.url),'utf8');
-  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,require,window,document:{querySelector:()=>null},crypto:globalThis.crypto,structuredClone,performance:{now:()=>0},setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id),Math,Number,Object,Array,String,Boolean,JSON,Set});
+  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,require,window,document,crypto:globalThis.crypto,structuredClone,performance:{now:()=>0},setTimeout:fn=>{timers.set(++timerId,fn);return timerId;},clearTimeout:id=>timers.delete(id),Math,Number,Object,Array,String,Boolean,JSON,Set});
   const walk=(node,out=[])=>{if(Array.isArray(node))node.forEach(n=>walk(n,out));else if(node&&typeof node==='object'&&'type'in node){out.push(node);walk(node.props.children,out);}return out;};
   const text=node=>node==null||typeof node==='boolean'?'':typeof node==='string'||typeof node==='number'?String(node):Array.isArray(node)?node.map(text).join(''):text(node.props?.children);
   const render=()=>{let attempts=0;do{if(++attempts>30)throw Error('Studio fixture render loop');cursor=0;dirty=false;tree=exports.Studio(props);for(const effect of effects.splice(0))effect();}while(dirty);return tree;};
   const flush=async()=>{for(let i=0;i<20;i++){if(dirty)render();if(pending.size)await Promise.all([...pending]);await Promise.resolve();}render();};
   const button=label=>walk(tree).find(n=>n.props.onClick&&text(n)===label),patch=animation=>{const node=walk(tree).find(n=>['AnimationProperties','AnimationPalette','AnimationControls'].includes(n.type?.name));assert.ok(node);node.props.setAnimation(animation);render();};
-  render();return{props,state,commands,render,flush,patch,button,walk,get tree(){return tree;},async click(label){const node=button(label);assert.ok(node,'Missing Studio action '+label);node.props.onClick();await flush();},async timers(){const work=[...timers.values()];timers.clear();for(const fn of work)fn();await flush();},unmount(){for(const hook of hooks)hook.cleanup?.();timers.clear();}};
+  render();return{props,state,commands,render,flush,patch,button,walk,document,intervals,get tree(){return tree;},async click(label){const node=button(label);assert.ok(node,'Missing Studio action '+label);node.props.onClick();await flush();},async timers(){const work=[...timers.values()];timers.clear();for(const fn of work)fn();await flush();},unmount(){for(const hook of hooks)hook.cleanup?.();timers.clear();}};
 }
 
 test('paint starts on Current pattern; an unchanged HEX field preserves multiple colors until a color is chosen',async()=>{
@@ -272,9 +274,29 @@ test('actual Studio frame thumbnails reflect selected colour and retain legacy r
   f.props.draft={...f.props.draft,animation:{...baseAnimation,effect:'frames',frames,hueShift:120,colorOverride:'#20c080',brightness:50}};f.render();
   const thumbnails=()=>f.walk(f.tree).filter(n=>String(n.props.className).startsWith('v5-frame-chip')).map(chip=>f.walk(chip).find(n=>n.type?.displayName==='Keyboard'));
   let views=thumbnails();assert.equal(views.length,2);assert.equal(views[0].props.colors[31],'#106040');assert.equal(views[0].props.colors[0],'#000000');assert.equal(views[1].props.colors[12],'#106040');
+  f.render();
+  assert.equal(thumbnails()[0],views[0],'unrelated preview ticks reuse the same thumbnail elements');
+  f.props.layout = [...f.props.layout];
+  f.render();
+  assert.notEqual(thumbnails()[0],views[0],'new keyboard geometry refreshes the strip');
   assert.deepEqual(first,raw());assert.equal(second[12],'#71958b');assert.deepEqual(frames.map(frame=>frame.duration),[200,400]);
   f.props.draft={...f.props.draft,animation:{...f.props.draft.animation,colorOverride:undefined}};f.render();views=thumbnails();
   assert.equal(views[0].props.colors,first,'without a new override, the preexisting raw frame-thumbnail behavior stays exact');assert.equal(views[1].props.colors,second);assert.equal(f.props.draft.animation.hueShift,120);f.unmount();
+});
+
+test('animation preview suspends its timer while hidden and releases it on exit',async()=>{
+  const f=await studioFixture('animation');
+  const hide=value=>{f.document.hidden=value;f.document.dispatchEvent(new Event('visibilitychange'));};
+  try {
+    await f.click('预览动画');
+    assert.equal(f.intervals.size,1);
+    hide(true);assert.equal(f.intervals.size,0);
+    hide(false);hide(false);assert.equal(f.intervals.size,1);
+    await f.click('停止预览');
+    hide(true);hide(false);assert.equal(f.intervals.size,0);
+    assert.equal(f.commands.length,0);
+  } finally { f.unmount(); }
+  hide(false);assert.equal(f.intervals.size,0);
 });
 
 // Render the production stateless control sections inside the controlled Studio

@@ -191,7 +191,8 @@ private final class ShelfDirectoryWatch {
         if let newPath = customPath { settings.customPath = newPath }
         let open = store.shelves.filter { $0.closed == nil }
         let previous = settings.rules.first
-        let previousTarget = previous.flatMap { rule in open.first { $0.id == rule.shelf }?.id } ?? store.activeID
+        // A closed destination stays selected until explicitly replaced or reopened.
+        let previousTarget = previous?.shelf ?? store.activeID
         let filter = body["filter"] as? String ?? previous?.filter ?? "all"
         guard ["all", "images", "documents", "media"].contains(filter) else { throw ShelfFailure.invalid }
         if let kind = body["source"] as? String {
@@ -215,7 +216,9 @@ private final class ShelfDirectoryWatch {
 
     func refreshCollection() {
         let settings = loadCollection()
-        let rules = settings.enabled && shelfEnabled && sessionAvailable ? settings.rules : []
+        let open = Set(store?.shelves.filter { $0.closed == nil }.map(\.id) ?? [])
+        let rules = settings.enabled && shelfEnabled && sessionAvailable
+            ? settings.rules.filter { open.contains($0.shelf) } : []
         guard rules != lastRules else { return }
         lastRules = rules
         watcher.start(rules)

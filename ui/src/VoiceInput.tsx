@@ -1,3 +1,4 @@
+import { GlassLens } from "./third-party/liquid-glass/glass-lens";
 import {useEffect,useRef,useState} from 'react';
 import {Mic,Copy,Square,Settings2,RefreshCw,ExternalLink,Keyboard,BookOpen,Plus,X,FileText} from 'lucide-react';
 import {useLanguage} from './i18n';
@@ -70,7 +71,7 @@ export function VoiceInput(){
  const status=state?.blockedReason||state?.message||copy('正在载入…','Loading…');
  return <section className="voice-input">
   <div className="vi-intro"><div><h2>{copy('把说的话，变成写好的话','Speak naturally. Write clearly.')}</h2><p>{copy('按一次快捷键说话，选好输入框后再按一次；Esc 可取消。','Press your shortcut to speak. Select a text field and press again; Esc cancels.')}</p></div><button role="switch" aria-checked={!!state?.enabled} aria-label={copy('启用语音输入','Enable Voice Input')} data-voice-control="voice-input" className={'vi-switch '+(state?.enabled?'is-on':'')} disabled={!state||locked||pending} onClick={()=>void request('enabled',{enabled:!state?.enabled})}><span/></button></div>
-  <div className="vi-tabs" role="tablist"><button role="tab" aria-selected={tab==='voice'} onClick={()=>setTab('voice')}><Mic size={16}/>{copy('语音输入','Voice Input')}</button><button role="tab" aria-selected={tab==='settings'} onClick={()=>setTab('settings')}><Settings2 size={16}/>{copy('AI 服务与权限','AI Service & Permissions')}</button></div>
+  <div className="vi-tabs lab-segments" role="tablist"><GlassLens value={tab}/><button role="tab" aria-selected={tab==='voice'} onClick={()=>setTab('voice')}><Mic size={16}/>{copy('语音输入','Voice Input')}</button><button role="tab" aria-selected={tab==='settings'} onClick={()=>setTab('settings')}><Settings2 size={16}/>{copy('AI 服务与权限','AI Service & Permissions')}</button></div>
   {error&&<p role="alert" className="vi-error">{error}</p>}{notice&&<p role="status" className="vi-notice">{notice}</p>}
   {tab==='voice'?<>
    <div className="vi-card">

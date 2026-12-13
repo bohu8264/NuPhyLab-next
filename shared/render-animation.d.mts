@@ -29,4 +29,4 @@ export function renderAnimation(
   keyboardLayout?: readonly { index: number; x: number; y: number; w: number }[],
 ): string[];
 
-export function animationDuration(animation: AnimationDefinition): number;
+export function animationDuration(animation: AnimationDefinition, keyboardLayout?: readonly LayoutKey[]): number;

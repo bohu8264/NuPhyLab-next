@@ -181,7 +181,14 @@ import Carbon
         if presentedPanel?.visible == true { presentedPanel?.refresh() }
         settingsChanged()
     }
-    func select(_ id: UUID) { do { try store?.select(id); panel.markSelection([]) } catch { feedback(message(error)) } }
+    func select(_ id: UUID) {
+        do {
+            try store?.select(id)
+            refreshCollection()
+            panel.markSelection([])
+            settingsChanged()
+        } catch { feedback(message(error)) }
+    }
     func mandatoryStore() throws -> DesktopShelfStore {
         guard shelfEnabled, sessionAvailable, let store else { throw ShelfFailure.missing }
         return store
@@ -231,9 +238,12 @@ import Carbon
     func snapshot() -> [String: Any] {
         let settings = loadCollection()
         let rules = settings.rules
+        let choices = store?.openShelfChoices ?? []
+        let open = Set(choices.map { $0.shelf.id })
         let source = rules.count > 1 ? "legacy" : (rules.first?.kind ?? "screenshots")
         let collection: [String: Any] = [
             "enabled":settings.enabled, "source":source, "path":settings.customPath ?? "",
+            "targetClosed":store != nil && rules.contains { !open.contains($0.shelf) },
             "target":Set(rules.map(\.shelf)).count > 1 ? "mixed" : (rules.first?.shelf ?? store?.activeID)?.uuidString ?? "",
             "filter":Set(rules.map(\.filter)).count > 1 ? "mixed" : rules.first?.filter ?? "all", "status":watcher.status,
             "sources":rules.map(\.kind)
@@ -244,7 +254,7 @@ import Carbon
         ]
         return ["enabled":shelfEnabled, "ready":store != nil, "loading":loading, "keys":keys.mapValues { $0.status(english:english) },
                 "options":options, "accessibility":AXIsProcessTrusted(), "storage":store?.used ?? 0, "notice":notice,
-                "shelves":store?.shelves.filter { $0.closed == nil }.map { ["id":$0.id.uuidString,"name":$0.name] } ?? [],
+                "shelves":choices.map { ["id":$0.shelf.id.uuidString,"name":$0.title] },
                 "collection":collection]
     }
 

@@ -82,7 +82,7 @@ test('online latest version never grants missing device capabilities', async () 
   assert.equal(next.status, 'newer');
   assert.equal(next.compatible, true);
   assert.equal(next.stateBytes, 22);
-  assert.equal(next.verifiedVersion, '2.0.0.7', 'future protocol support must not claim future-firmware hardware testing');
+  assert.equal(next.verifiedVersion, '2.0.2.8', 'future protocol support must not claim future-firmware hardware testing');
 });
 
 const kickManifest = (version = "4.0.18.6", changes = {}) => manifest(version, { businessId: "1930094363885735938", ...changes });
@@ -327,4 +327,41 @@ test('qualified AIRLINK firmware preserves older qualification and relies on nat
  const old=checker.snapshot(device('1.0.23.6'));assert.equal(old.latestSupported,true);assert.equal(old.upgradeRecommended,true);
  const current=checker.snapshot(device('2.0.0.7'));assert.equal(current.latestSupported,true);assert.equal(current.upgradeRecommended,false);
  assert.equal(checker.snapshot({...device('2.0.0.7'),capabilities:{perKey:false,functionKeyAdaptation:false}}).compatible,false);
+});
+
+test('a live probe qualifies only this connected revision, without recommending an untested upgrade',async t=>{
+  const checker=new FirmwareChecker({fetchImpl:async()=>Response.json(manifest('2.1.4.9'))});
+  t.after(()=>checker.close());
+  await checker.refresh();
+  const connected={...device('2.1.4.9'),modelId:'air75-v3',protocolReady:true,readOnly:false,
+    capabilities:{perKey:true,readProbeVerified:true,functionKeyAdaptation:true}};
+  const live=checker.snapshot(connected);
+  assert.equal(live.latestSupported,true);
+  assert.equal(live.compatible,true);
+  assert.equal(live.verifiedVersion,'2.0.2.8');
+  for(const diff of [{connected:false},{protocolReady:false},{readOnly:true},
+    {capabilities:{...connected.capabilities,readProbeVerified:false}}]){
+    const denied=checker.snapshot({...connected,...diff});
+    assert.equal(denied.compatible,false);
+    assert.equal(denied.functionKeysReady,false);
+    assert.equal(denied.latestSupported,false);
+  }
+  const prior=checker.snapshot({...connected,firmware:'2.0.2.8'});
+  assert.equal(prior.latestSupported,false);
+  assert.equal(prior.upgradeRecommended,false);
+  assert.equal(prior.compatible,true);
+});
+
+test('the 2.0.2.8 release keeps working older Air75 lighting available offline and online',async t=>{
+  const checker=new FirmwareChecker({fetchImpl:async()=>Response.json(manifest('2.0.2.8'))});
+  t.after(()=>checker.close());
+  for(const online of [false,true]){
+    if(online)await checker.refresh();
+    for(const version of ['1.0.16.6','1.0.23.6','2.0.0.7','2.0.2.8']){
+      const status=checker.snapshot(device(version));
+      assert.equal(status.compatible,true);
+      assert.equal(status.updateRequired,false);
+      assert.equal(status.upgradeRecommended,online && version!=='2.0.2.8');
+    }
+  }
 });

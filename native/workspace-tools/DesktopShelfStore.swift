@@ -51,8 +51,23 @@ final class DesktopShelfStore {
     var maxBytes:Int64=512*1024*1024
     var days=7
     static let maxItems=1200, maxShelves=32
+    private static let maxManifestBytes = 32_000_000
     var shelves:[DesktopShelf]{model.shelves}
     var activeID:UUID{model.active}
+    // NSPopUpButton replaces an existing item with the same title. Keep the
+    // user's stored names and disambiguate only the two destination pickers.
+    var openShelfChoices: [(shelf: DesktopShelf, title: String)] {
+        var used = Set<String>()
+        return model.shelves.filter { $0.closed == nil }.map { shelf in
+            var title = shelf.name
+            var suffix = 2
+            while !used.insert(title).inserted {
+                title = "\(shelf.name) (\(suffix))"
+                suffix += 1
+            }
+            return (shelf, title)
+        }
+    }
     var active:DesktopShelf{model.shelves.first{$0.id==model.active}!}
     var used:Int64{model.shelves.flatMap(\.items).reduce(0){$0+$1.bytes}}
     init(directory:URL, defaultName:String) throws {
@@ -63,7 +78,7 @@ final class DesktopShelfStore {
                   try url.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink != true else{throw ShelfFailure.invalid}
         }
         if fm.fileExists(atPath:manifest.path) {
-            let data=try Data(contentsOf:manifest);guard data.count<=32_000_000 else{throw ShelfFailure.quota}
+            let data=try Data(contentsOf:manifest);guard data.count<=Self.maxManifestBytes else{throw ShelfFailure.quota}
             model=try JSONDecoder().decode(ShelfManifest.self,from:data)
             let all=model.shelves.flatMap(\.items)
             guard model.version==1,model.shelves.count<=Self.maxShelves,all.count<=Self.maxItems,
@@ -76,19 +91,32 @@ final class DesktopShelfStore {
         !name.isEmpty && name != "." && name != ".." && name != ".owner" && !name.contains("/") && !name.contains("\0") && !name.contains(":") && name.utf8.count<=240
     }
     private func save(_ next:ShelfManifest)throws {
-        let data=try JSONEncoder().encode(next);try data.write(to:manifest,options:.atomic);model=next
+        let data = try JSONEncoder().encode(next)
+        guard data.count <= Self.maxManifestBytes else { throw ShelfFailure.quota }
+        try data.write(to:manifest,options:.atomic)
+        model = next
     }
     private func update(_ id:UUID, _ block:(inout DesktopShelf)throws->Void)throws {
         var next=model;guard let n=next.shelves.firstIndex(where:{$0.id==id && $0.closed==nil}) else{throw ShelfFailure.changed}
         try block(&next.shelves[n]);try save(next)
     }
-    func create(_ name:String)throws {
+    private static func validName(_ name: String) throws -> String {
+        let label = name.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !label.isEmpty, label.count <= 80 else { throw ShelfFailure.invalid }
+        return label
+    }
+    func create(_ name:String, color:String = "graphite", symbol:String = "tray")throws {
         guard model.shelves.count<Self.maxShelves else{throw ShelfFailure.quota}
-        var next=model;let s=DesktopShelf(name:String(name.prefix(80)));next.shelves.append(s);next.active=s.id;try save(next)
+        let shelf = DesktopShelf(name:try Self.validName(name),color:color,symbol:symbol)
+        var next = model
+        next.shelves.append(shelf)
+        next.active = shelf.id
+        try save(next)
     }
     func select(_ id:UUID)throws {var n=model;guard let i=n.shelves.firstIndex(where:{$0.id==id}) else{throw ShelfFailure.missing};n.shelves[i].closed=nil;n.active=id;try save(n)}
     func customize(name:String,color:String,symbol:String,pinned:Bool)throws {
-        try update(activeID){s in let n=name.trimmingCharacters(in:.whitespacesAndNewlines);guard !n.isEmpty,n.count<=80 else{throw ShelfFailure.invalid};s.name=n;s.color=color;s.symbol=symbol;s.pinned=pinned}
+        let label = try Self.validName(name)
+        try update(activeID){s in s.name=label;s.color=color;s.symbol=symbol;s.pinned=pinned}
     }
     func closeActive(defaultName:String)throws {
         var n=model

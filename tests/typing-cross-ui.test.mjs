@@ -43,7 +43,7 @@ async function fixture(draft=scene()){
   let now=1000,nextFrame=1,draftWrites=0,prevented=0;
   const frames=new Map(),commands=[],notices=[];
   const env=createVMEnvironment({
-    './i18n':{t:value=>value},
+    './i18n':{t:value=>value,useLanguage:()=> 'zh-CN'},
     'lucide-react':new Proxy({},{get:(_object,key)=>'Icon:'+String(key)}),
     './rangeStyle':{rangeStyle:()=>({})},
     './ColorWheel':{ColorWheel:'FixtureColorWheel'},

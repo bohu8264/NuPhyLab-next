@@ -334,12 +334,12 @@ export function GamePanel({
         </label>
       {inProgress(game) && <span className="v5-game-switch-hint">{tr("结束本局后可切换")}</span>}
         <div data-voice-game-state={game?.status??'idle'} className={`game-controls ${finished(game)?"v6-game-terminal-controls":""}`}>
-          <Button data-voice-action="game-play"
+          <Button data-voice-action="game-play" glass="action"
             kind="primary"
             aria-describedby={!canStart?"game-start-unavailable":undefined}
             disabled={!state?.device.connected || state?.firmware?.compatible === false || state?.device.capabilities?.perKey === false}
             busy={busy}
-            icon={finished(game)?undefined:active ? <Pause size={15} /> : <Play size={15} />}
+            icon={active ? <Pause size={15} /> : <Play size={15} />}
             onClick={() =>
               run(
                 action(() =>

@@ -1,3 +1,4 @@
+import { GlassLens } from "./third-party/liquid-glass/glass-lens";
 import {originalScenePalette} from './originalEffectPalette';
 import {displayPresetName} from '../../shared/preset-names.mjs';
 import {getKeyboardProfile} from '../../shared/keyboard-models.mjs';
@@ -9,7 +10,7 @@ import './library-play-edit-v8.css';
 import {lightingUnavailableMessage} from '../../shared/device-status.mjs';
 import type {ConnectionDisplay} from '../../shared/connection-display.mjs';
 import {connectionCopy} from './connection-copy-v7';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CircleAlert,
   Download,
@@ -69,20 +70,22 @@ export function thumbnailColors(scene: Scene | Preset, layout: Key[]) {
   if (isTypingTrigger(scene.trigger)) return typingEffectThumbnail(layout, triggerPlaybackConfig(scene.trigger, scene.animation));
   return applyArtworkAppearance(scene.colors, scene.animation, layout);
 }
+const filterLabels = {all:'All effects', trigger:'Key press', audio:'Music sync', normal:'Standard'};
+
 export function LightingFilters({kind, onKind, style, onStyle, presets}: {
   kind: LightingFilter | null; onKind: (kind: LightingFilter) => void;
   style: PresetStyle; onStyle: (style: PresetStyle) => void; presets: boolean;
 }) {
   const en=useLanguage()==='en';
   return <div className="library-lighting-filters">
-    <div className="lab-library-categories" role="group" aria-label={en?'Lighting type':'灯效类型'}>
+    <div className="lab-library-categories lab-segments" role="group" aria-label={en?'Lighting type':'灯效类型'}><GlassLens value={kind}/>
       {(['all','trigger','audio','normal'] as const).map(value =>
-        <button key={value} type="button" aria-pressed={kind===value} onClick={()=>onKind(value)}>{lightingKindLabel(value,en)}</button>)}
+        <button key={value} type="button" aria-pressed={kind===value} onClick={()=>onKind(value)}>{en?filterLabels[value]:lightingKindLabel(value,false)}</button>)}
     </div>
     {presets && (kind==='all' || kind==='normal') && <select aria-label={en?'Preset style':'预设样式'} value={style} onChange={event=>onStyle(event.target.value as PresetStyle)}>
       <option value="all">{en?'All styles':'全部样式'}</option>
-      <option value="pattern">{tr('动态图形')}</option>
-      <option value="motion">{tr('氛围灯效')}</option>
+      <option value="pattern">{en?'Shapes':tr('动态图形')}</option>
+      <option value="motion">{en?'Ambient':tr('氛围灯效')}</option>
     </select>}
   </div>;
 }
@@ -99,7 +102,7 @@ export function Library({
   command,
   notify,
 }: {
-  embedded?: {source:"saved"|"presets";search:string;onSearch:(value:string)=>void;onSource:(value:"saved"|"presets")=>void;showTools?:boolean;hideEmpty?:boolean;kind?:LightingFilter;style?:PresetStyle;catalog?:Preset[];onResetFilters?:()=>void};
+  embedded?: {source:"saved"|"presets";search:string;onSearch:(value:string)=>void;onSource:(value:"saved"|"presets")=>void;renderActions?:(actions:ReactNode)=>ReactNode;hideEmpty?:boolean;kind?:LightingFilter;style?:PresetStyle;catalog?:Preset[];onResetFilters?:()=>void};
   editLabel?: string;
   playLabel?: string;
   onInspect?: (scene:Scene)=>void;
@@ -286,16 +289,23 @@ export function Library({
     catch(error){setFormError(tr('作品尚未删除，请重试。')+(error instanceof Error?` ${tr(error.message)}`:''));}
     finally{busyLock.current=false;setBusy(false);}
   };
+  const actions=(
+    <div className="lab-library-actions">
+      <Button kind="ghost" title={tr("导入")} icon={<Import size={16}/>} disabled={busy} onClick={() => fileInput.current?.click()}><span>{tr("导入")}</span></Button>
+      <Button kind="ghost" title={embedded?(en?"Export lighting":"导出灯光"):tr("导出全部")} icon={<Download size={16}/>} disabled={!scenes.length} onClick={() => requestExport(scenes,tr("NuPhy Lab-作品.json"))}><span>{embedded?(en?"Export lighting":"导出灯光"):tr("导出全部")}</span></Button>
+      <Button glass="action" kind="primary" icon={<Plus size={16}/>} disabled={transitionBlocked} onClick={onNew}>{embedded?(en?"New lighting":"新建灯光"):tr("新建作品")}</Button>
+    </div>
+  );
   return (
     <section className={"lab-library-page library-play-edit-v8"+(embedded?" unified-lighting-items":"")}>
-      {!embedded&&<div className="lab-library-tabs" role="tablist" aria-label={tr("作品来源")}>
+      {!embedded&&<div className="lab-library-tabs lab-segments" role="tablist" aria-label={tr("作品来源")}><GlassLens value={source}/>
         <button role="tab" aria-selected={source === "presets"} onClick={() => {setSource("presets"); setSearch("");}}>{tr("默认预设")}</button>
         <button role="tab" aria-selected={source === "saved"} onClick={() => {setSource("saved"); setSearch("");}}>{tr("我的作品")}</button>
       </div>}
       <input ref={fileInput} type="file" aria-label={tr("导入")} accept=".json,application/json" className="visually-hidden" onChange={event => run(importFile(event.target.files?.[0]))}/>
-      {(!embedded||embedded.showTools)&&<div className="lab-library-toolbar">
+      {embedded ? embedded.renderActions?.(actions) : <div className="lab-library-toolbar">
         <label className="lab-library-search"><input ref={searchInput} aria-label={tr(source === "presets" ? "搜索预设" : "搜索作品")} placeholder={tr(source === "presets" ? "搜索图案或灯效" : "搜索作品名称")} value={search} onChange={event => setSearch(event.target.value)}/><Search size={16} strokeWidth={1.5}/></label>
-        <div className="lab-library-actions"><Button kind="ghost" icon={<Import size={16}/>} disabled={busy} onClick={() => fileInput.current?.click()}>{tr("导入")}</Button><Button kind="ghost" icon={<Download size={16}/>} disabled={!scenes.length} onClick={() => requestExport(scenes,tr("NuPhy Lab-作品.json"))}>{embedded?(en?"Export lighting":"导出灯光"):tr("导出全部")}</Button><Button kind="primary" icon={<Plus size={16}/>} disabled={transitionBlocked} onClick={onNew}>{embedded?(en?"New lighting":"新建灯光"):tr("新建作品")}</Button></div>
+        {actions}
       </div>}
       {!embedded&&<LightingFilters kind={kind} onKind={value=>{setLocalKind(value);setLocalStyle('all');}} style={style} onStyle={setLocalStyle} presets={source==='presets'}/>}
       {source === "presets" ? <section className="lab-preset-library" aria-label={tr("默认预设")}>
@@ -306,13 +316,15 @@ export function Library({
           {isTypingTrigger(preset.trigger)
             ? <div className="lab-library-art lab-library-reactive-art"><PresetKeyboard preset={preset} layout={layout} active={previewId === preset.id}/></div>
             : <button className="lab-library-art" disabled={transitionBlocked} aria-label={preset.audio ? (en?'Preview ':'预览')+tr(preset.name) : tr(`打开预设 ${tr(preset.name)}`)} onClick={() => preset.audio ? setPreviewId(previewId === preset.id ? undefined : preset.id) : openPreset(preset)}><PresetKeyboard preset={preset} layout={layout} active={previewId === preset.id}/></button>}
-          <div className="lab-library-item-info"><div className="lab-library-item-meta"><h3>{tr(preset.name)}</h3><p>{lightingKindLabel(lightingPresetKind(preset),en)}{!preset.audio&&!preset.trigger&&' · '+tr(effectNames[preset.animation.effect] || preset.animation.effect)}</p></div><div className="lab-library-item-actions"><button className="lab-library-preview" aria-pressed={previewId === preset.id} aria-label={tr(`${previewId === preset.id ? "停止页面预览" : "仅页面预览"} ${tr(preset.name)}`)} onClick={() => setPreviewId(previewId === preset.id ? undefined : preset.id)}>{previewId === preset.id ? <Pause size={14}/> : <Eye size={14}/>}<span>{tr(previewId === preset.id ? "停止页面预览" : "仅页面预览")}</span></button><Button kind="ghost" disabled={transitionBlocked} onClick={() => openPreset(preset)} aria-label={preset.audio ? (en?'Rhythm settings for ':'律动设置 · ')+tr(preset.name) : tr(`使用预设 ${tr(preset.name)}`)}>{preset.audio?(en?'Rhythm settings':'律动设置'):tr("打开编辑")}</Button><Button className="lab-library-play-v8" icon={<Play size={14}/>} disabled={outputBlocked||transitionBlocked||Boolean(reason)} aria-describedby={outputReason?"library-play-reason":reason?`library-trigger-reason-${preset.id}`:undefined} onClick={()=>openPreset(preset,true)} aria-label={preset.audio ? (en?'Start rhythm for ':'开始律动 · ')+tr(preset.name) : tr(preset.trigger?`启用预设 ${tr(preset.name)} 的按键触发`:`播放预设 ${tr(preset.name)} 到键盘`)}>{playLabel??(preset.audio?(en?'Start rhythm':'开始律动'):tr(preset.trigger?"启用按键触发":"播放到键盘"))}</Button></div></div>
-          {isTypingTrigger(preset.trigger) && <p className="lab-library-reactive-hint">{preset.trigger?.effect === 'prism-chase'
+          <div className="lab-library-item-info"><div className="lab-library-item-meta"><h3>{tr(preset.name)}</h3><p>{lightingKindLabel(lightingPresetKind(preset),en)}{!preset.audio&&!preset.trigger&&' · '+tr(effectNames[preset.animation.effect] || preset.animation.effect)}</p></div><div className="lab-library-item-actions"><button className="lab-library-preview" title={tr(previewId === preset.id ? "停止页面预览" : "仅页面预览")} aria-pressed={previewId === preset.id} aria-label={tr(`${previewId === preset.id ? "停止页面预览" : "仅页面预览"} ${tr(preset.name)}`)} onClick={() => setPreviewId(previewId === preset.id ? undefined : preset.id)}>{previewId === preset.id ? <Pause size={14}/> : <Eye size={14}/>}<span>{previewId === preset.id ? (en?'Stop preview':'停止预览') : (en?'Preview':'预览')}</span></button><Button kind="ghost" disabled={transitionBlocked} onClick={() => openPreset(preset)} aria-label={preset.audio ? (en?'Rhythm settings for ':'律动设置 · ')+tr(preset.name) : tr(`使用预设 ${tr(preset.name)}`)}>{preset.audio?(en?'Rhythm settings':'律动设置'):tr("打开编辑")}</Button><Button className="lab-library-play-v8" icon={<Play size={14}/>} disabled={outputBlocked||transitionBlocked||Boolean(reason)} aria-describedby={outputReason?"library-play-reason":reason?`library-trigger-reason-${preset.id}`:undefined} onClick={()=>openPreset(preset,true)} aria-label={preset.audio ? (en?'Start rhythm for ':'开始律动 · ')+tr(preset.name) : tr(preset.trigger?`启用预设 ${tr(preset.name)} 的按键触发`:`播放预设 ${tr(preset.name)} 到键盘`)}>{playLabel??(preset.audio?(en?'Start rhythm':'开始律动'):tr(preset.trigger?"启用按键触发":"播放到键盘"))}</Button></div></div>
+          {isTypingTrigger(preset.trigger) && (preset.trigger?.effect==='prism-chase'||previewId===preset.id) && <p className="lab-library-reactive-hint">{preset.trigger?.effect === 'prism-chase'
             ? tr('点中一个亮键让它换位，再点中任一亮键触发折光。')
             : en?'Click a key to try this effect.':'点一个键，预览它的灯效。'}</p>}
           {preset.audio && previewId===preset.id && <p className="lab-library-reactive-hint">{en?'Previewing a sample beat':'正在用模拟节拍预览'}</p>}
+          <div className="library-options">
           {colorPanel((colorEdits[editKey(preset.id)]?catalog.find(base=>base.id===preset.id):preset)??preset,preset,true)}
           <details className="lab-preset-description"><summary>{tr("效果说明")}</summary><p>{tr(preset.description)}</p></details>
+          </div>
           {reason&&<p id={`library-trigger-reason-${preset.id}`} className="lab-library-play-reason-v8">{reason}</p>}
         </article>;})}</div> : embedded?.hideEmpty?null:<div className="lab-library-empty-v6"><Empty title={tr("没有匹配的预设")} actions={<Button kind="primary" onClick={clearSearch}>{tr("清空搜索")}</Button>}>{tr("换个关键词或分类试试。")}</Empty></div>}
         <p className="lab-library-footnote">{tr(previewEffect === 'aurora-bloom'
@@ -335,7 +347,7 @@ export function Library({
         {colorPanel(base,scene)}
         {reason&&<p id={`library-trigger-reason-${scene.id}`} className="lab-library-play-reason-v8">{reason}</p>}
       </article>;})}</div><p className="lab-library-footnote">{tr(`${filtered.length} 个作品`)} · {getKeyboardProfile(getLayoutModel()).name}</p></> : embedded?.hideEmpty?null:<div className="lab-library-empty-v6"><Empty title={tr(search ? "没有找到作品" : "还没有保存的作品")} actions={search ? <Button kind="primary" onClick={clearSearch}>{tr("清空搜索")}</Button> : <Button kind="primary" disabled={transitionBlocked} onClick={onNew}>{tr("新建作品")}</Button>}>{tr(search ? "换一个名称，或清空搜索。" : "在「灯光创作」保存作品后，会显示在这里。")}</Empty></div>}
-      {outputReason&&<p id="library-play-reason" className={embedded&&!embedded.showTools?"visually-hidden":"lab-library-play-reason-v8"} role="status">{outputReason}</p>}
+      {outputReason&&<p id="library-play-reason" className={embedded&&!embedded.renderActions?"visually-hidden":"lab-library-play-reason-v8"} role="status">{outputReason}</p>}
       {colorSave&&<Modal title={colorSave.copy?(en?'Save to my works':'存入我的作品'):(en?'Save colors':'保存配色')} width={424} busy={busy}
         initialFocus="input" returnFocus={dialogAnchor.current} onClose={()=>setColorSave(null)} footer={<>
           <Button kind="ghost" disabled={busy} onClick={()=>setColorSave(null)}>{tr('取消')}</Button>

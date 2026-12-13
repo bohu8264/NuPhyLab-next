@@ -7,7 +7,8 @@ import {
   overlayCodex,
   animationDuration,
 } from "../server/engine.mjs";
-import { blank, layout } from "../shared/layout.mjs";
+import { blank, layout, getLayoutForModel } from "../shared/layout.mjs";
+import { KEYBOARD_MODEL_IDS } from "../shared/keyboard-models.mjs";
 import {
   renderAnimation as renderPreview,
   animationDuration as previewDuration,
@@ -18,6 +19,38 @@ test("preview and keyboard playback use the same animation renderer", () => {
   assert.equal(renderPreview, renderAnimation);
   assert.equal(previewDuration, animationDuration);
   assert.equal(scalePreviewColor, scaleColor);
+});
+
+for (const model of KEYBOARD_MODEL_IDS) test(model + " moves the full canvas without clipping or wrapping the first frame", () => {
+  const keys = getLayoutForModel(model), colors = blank(model);
+  for (const key of keys) colors[key.index] = "#" + (0x125400 + key.index).toString(16);
+  for (const direction of ["left","right","up","down"]) {
+    const animation = {effect:"move",direction,speed:2,loop:false};
+    const end = animationDuration(animation, keys);
+    const vertical = direction === "up" || direction === "down";
+    const width = Math.max(...keys.map(key=>key.x+key.w));
+    assert.equal(end, (vertical ? 6 : Math.max(17,Math.ceil(width))) * 500);
+    assert.deepEqual(renderAnimation(colors, animation, 0, keys), colors);
+    assert.deepEqual(renderAnimation(colors, animation, end, keys), blank(model));
+    const loop = {...animation,loop:true};
+    assert.deepEqual(renderAnimation(colors, loop, 0, keys), colors);
+    assert.deepEqual(renderAnimation(colors, loop, end, keys), colors);
+  }
+});
+
+test("a moving light reaches and leaves the number pad on the same schedule as the preview", () => {
+  for (const model of ["air100-v3","node100-lp","node100-hp"]) {
+    const keys = getLayoutForModel(model), colors = blank(model);
+    const index = code => keys.find(key=>key.code===code).index;
+    const right = {effect:"move",direction:"right",speed:1,loop:false};
+    colors[index("Numpad8")] = "#00aabb";
+    const next = renderAnimation(colors, right, 1000, keys);
+    assert.equal(next[index("Numpad9")],"#00aabb");
+    assert.equal(next.filter(c=>c!=="#000000").length,1);
+    assert.deepEqual(renderAnimation(next,{...right,direction:"left"},1000,keys),colors);
+    colors[index("Numpad8")] = "#ff1000";
+    assert.equal(renderAnimation(colors,right,1000,keys)[index("Numpad9")],"#ff1000");
+  }
 });
 
 test("a one-key image moves right onto the next physical key then wraps", () => {

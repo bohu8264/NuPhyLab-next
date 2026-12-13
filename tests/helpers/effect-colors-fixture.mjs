@@ -9,7 +9,7 @@ import * as audio from '../../shared/audio-effects.mjs';
 const source=readFileSync(new URL('../../ui/src/EffectColors.tsx',import.meta.url),'utf8');
 const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
 export function loadEffectColors(resolve) {
-  const modules={'../../shared/effect-palette.mjs':palette,'../../shared/trigger.mjs':trigger,'../../shared/audio-effects.mjs':audio};
+  const modules={'./third-party/liquid-glass/glass-lens':{GlassLens:()=>null},'../../shared/effect-palette.mjs':palette,'../../shared/trigger.mjs':trigger,'../../shared/audio-effects.mjs':audio};
   const exports={};
   vm.runInNewContext(compiled,{exports,require:id=>id.endsWith('.css')?{}:modules[id]??resolve(id)});
   return exports;

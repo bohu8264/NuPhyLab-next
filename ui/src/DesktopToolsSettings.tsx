@@ -6,7 +6,7 @@ import './screen-replay.css';
 
 type Choice = readonly [id: string, zh: string, en: string];
 type Shortcut = {shortcutLabel: string; shortcutIssue: string};
-type Collection = {enabled: boolean; source: string; sources: string[]; path: string; target: string; filter: string; status: string};
+type Collection = {enabled: boolean; source: string; sources: string[]; path: string; target: string; targetClosed?: boolean; filter: string; status: string};
 type ShelfState = {
   enabled: boolean; ready: boolean; loading: boolean; keys: Record<string, Shortcut>; options: Record<string, unknown>;
   accessibility: boolean; storage: number; notice: string; shelves: {id: string; name: string}[]; collection: Collection;
@@ -85,25 +85,26 @@ export function DesktopToolsSettings() {
   return <section className="screen-replay desktop-shelf" aria-label={title}>
     <div className="replay-controls">
       <div className="replay-head"><Switch voiceId="desktop-shelf" label={title} checked={!!state?.enabled} disabled={busy} onChange={value => void act('enable', {value})}/></div>
-      <p className="shelf-intro">{t('把素材拖到屏幕顶部，出现提示后松手收下。打开暂存台即可取用。','Drag items to the top of the display and release when the drop target appears. Open the shelf to use them.')}</p>
+      <p className="shelf-intro">{t('将素材拖至暂存台，看到提示再松手。','Drag items to the shelf and release when the drop target appears.')}</p>
       {row(t('当前暂存台','Current shelf'), <Button kind="primary" disabled={collectionDisabled} onClick={() => void act('open')}>{t('打开或收起','Show or hide')}</Button>)}
       {bindings.map(([id, zh, english]) => row(t(zh, english), <>
         <button className="replay-key" disabled={busy} onClick={() => void act('record', {key:id}, 'record-' + id)}>{pending === 'record-' + id ? t('按下快捷键…','Press shortcut…') : (state?.keys[id]?.shortcutLabel || t('设置快捷键','Set shortcut'))}</button>
         <button aria-label={t('清除 ','Clear ') + t(zh, english)} className="replay-clear" disabled={busy || !state?.keys[id]?.shortcutLabel} onClick={() => void act('clear', {key:id})}><X size={14}/></button>
       </>, state?.keys[id]?.shortcutIssue))}
+      {pick('batchOp','批处理快捷键动作','Batch shortcut action',[['zip','打包 ZIP','Create ZIP'],['compress','压缩图片','Compress images'],['ocr','识别文字','OCR'],['merge','合并文字','Merge text'],['pdf','图片转 PDF','Images to PDF'],['montage','拼图','Collage'],['ai','询问 AI','Ask AI']])}
     </div>
-    <div className="replay-controls">
+    <details className="replay-controls shelf-options">
+      <summary>{t('唤出与显示','Open & display')}</summary>
       {toggle('notch','拖到刘海或顶部中央唤出','Show at the notch or top center')}
       {pick('edge','拖到屏幕边缘唤出','Show at screen edge',[['off','关闭','Off'],['left','左','Left'],['right','右','Right'],['top','上','Top'],['bottom','下','Bottom']])}
       {pick('placement','快捷键唤出位置','Shortcut opens at',[['notch','刘海或顶部中央','Notch or top center'],['free','自由悬浮','Floating'],['left','左侧','Left'],['right','右侧','Right'],['bottom','底部','Bottom']])}
       {toggle('collapse','离开后自动收起','Hide when the pointer leaves')}{toggle('thumb','显示缩略图','Show thumbnails')}
-      {pick('batchOp','批处理快捷键动作','Batch shortcut action',[['zip','打包 ZIP','Create ZIP'],['compress','压缩图片','Compress images'],['ocr','识别文字','OCR'],['merge','合并文字','Merge text'],['pdf','图片转 PDF','Images to PDF'],['montage','拼图','Collage'],['ai','询问 AI','Ask AI']])}
-    </div>
-    <div className="replay-controls">
+    </details>
+    <details className="replay-controls shelf-options">
+      <summary>{t('储存空间与保留时间','Storage & retention')}<span>{((state?.storage ?? 0) / 1048576).toFixed(1)} MB</span></summary>
       {number('days','未固定素材保留天数','Keep unpinned items for (days)',1,365)}
       {number('mb','暂存空间上限（MB）','Temporary storage limit (MB)',32,4096)}
-      {row(t('暂存文件已用空间','Temporary files on disk'), <span>{((state?.storage ?? 0) / 1048576).toFixed(1)} MB</span>)}
-    </div>
+    </details>
     <div className="replay-controls shelf-collection">
       <div className="replay-head"><Switch label={t('自动收集','Auto-collect')} checked={!!collecting?.enabled} disabled={collectionDisabled} onChange={enabled => collection({enabled})}/></div>
       {row(t('收集来源','Source'), <select className="shelf-source" aria-label={t('收集来源','Source')} disabled={collectionDisabled} value={collecting?.source ?? 'screenshots'} onChange={e => chooseSource(e.target.value)}>
@@ -112,7 +113,9 @@ export function DesktopToolsSettings() {
       {collecting?.source === 'custom' && row(t('文件夹','Folder'), <Button kind="ghost" disabled={collectionDisabled} onClick={() => collection({source:'custom', chooseFolder:true})}>{t('选择文件夹…','Choose folder…')}</Button>, collecting.path)}
       {row(t('收集到','Destination'), <select aria-label={t('目标暂存台','Destination shelf')} disabled={collectionDisabled} value={collecting?.target || state?.shelves[0]?.id || ''} onChange={e => collection({target:e.target.value})}>
         {collecting?.target === 'mixed' && <option value="mixed">{t('按来源分别保存','Saved per source')}</option>}
+        {collecting?.targetClosed && collecting.target !== 'mixed' && <option value={collecting.target} disabled>{t('暂存台已关闭','Closed shelf')}</option>}
         {state?.shelves.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}</select>)}
+      {collecting?.targetClosed && <p className="shelf-intro" role="status">{t('收集到已关闭暂存台的任务已暂停。请恢复该暂存台或选择新的目标。','Collection to closed shelves is paused. Reopen the shelf or choose another destination.')}</p>}
       {row(t('文件类型','File type'), <select aria-label={t('文件类型','File type')} disabled={collectionDisabled} value={collecting?.filter ?? 'all'} onChange={e => collection({filter:e.target.value})}>
         {collecting?.filter === 'mixed' && <option value="mixed">{t('按来源分别筛选','Filtered per source')}</option>}{choices(filters)}</select>)}
       {collecting?.status === 'starting' && <p className="shelf-intro" role="status">{t('正在准备所选来源…','Preparing the selected source…')}</p>}

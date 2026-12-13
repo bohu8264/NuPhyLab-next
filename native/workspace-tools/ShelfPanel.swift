@@ -193,7 +193,13 @@ private final class ShelfTable:NSTableView {
             return
         }
         let s=store.active
-        popup.removeAllItems();for sh in store.shelves where sh.closed==nil{popup.addItem(withTitle:sh.name);popup.lastItem?.representedObject=sh.id;popup.lastItem?.image=NSImage(systemSymbolName:sh.symbol,accessibilityDescription:nil);if sh.id==s.id{popup.select(popup.lastItem)}}
+        popup.removeAllItems()
+        for (sh,title) in store.openShelfChoices {
+            popup.addItem(withTitle:title)
+            popup.lastItem?.representedObject = sh.id
+            popup.lastItem?.image = NSImage(systemSymbolName:sh.symbol,accessibilityDescription:nil)
+            if sh.id == s.id { popup.select(popup.lastItem) }
+        }
         count.stringValue=t("\(s.items.count) 项 · 已选 \(selected.count)","\(s.items.count) items · \(selected.count) selected")
         note.stringValue=tools.notice.isEmpty ? t("拖入素材，选中后拖到目标应用。","Drop items here. Select and drag them to another app."):tools.notice
         pinButton.image=NSImage(systemSymbolName:s.pinned ? "pin.fill":"pin",accessibilityDescription:t("固定暂存台","Pin shelf"))

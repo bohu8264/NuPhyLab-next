@@ -3,6 +3,16 @@ import {overlayMessages} from "./ui-overlays-i18n.mjs";
 import {KEY_EFFECT_PRESETS} from './key-effects.mjs';
 import {PRISM_CHASE} from './prism-chase.mjs';
 export const messages = {
+  "开始后，在键盘上移动鼠标试画。": "After starting, move the pointer over the keyboard to draw.",
+  "回放保留画笔移动和停顿的节奏。": "Playback follows your strokes and pauses.",
+  "点按重新检查，确认框选权限。": "Check again to verify Smart Selection permissions.",
+  "所有作品和 AI 状态灯": "All works and AI lights",
+  "随作品保存": "Saved with this work",
+  "调节键盘和 AI 状态灯的亮度，不影响已保存的作品。": "Adjusts key and AI status lights without changing saved works.",
+  "调整已亮的键。全黑时调整全部按键。": "Changes lit keys, or all keys if none are lit.",
+  "键盘正在播放其他灯效": "Another effect is playing on the keyboard",
+  "当前仅预览": "Preview only",
+  "已同步到键盘": "Synced to keyboard",
   "空中光绘": "Air Painting",
   "输入方式": "Input",
   "摄像头": "Camera",
@@ -118,6 +128,8 @@ export const messages = {
   "发送": "Send",
   "普通 / 极速模式": "Standard / Fast mode",
   "普通 / 极速": "Standard / Fast",
+  "批准": "Approve",
+  "拒绝": "Decline",
   "命令键已准备，请退出并重新打开 Codex；软件会自动检查。": "Command keys are prepared. Quit and reopen Codex; NuPhy Lab will check automatically.",
   "动画设置": "Animation settings",
   "作品亮度设置": "Artwork brightness settings",

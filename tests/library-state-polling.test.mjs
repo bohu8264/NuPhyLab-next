@@ -49,6 +49,24 @@ test('native background controls keep their settings without fetching artwork an
   assert.equal((await service.state()).playback.mode,before);
 });
 
+test('a queued action for another keyboard cannot interrupt the current output',async t=>{
+  const service=await fakeService(t,{firmwareOffline:true});
+  const current=(await service.state()).device.connectionSessionId;
+  assert.ok(current);
+  const colors=Array(84).fill('#123456');
+  assert.equal((await service.command({op:'preview',colors,connectionSessionId:current})).ok,true);
+  const before=await service.state();
+  assert.ok(before.colors.some(color=>color!=='#000000'));
+  for(const op of ['stop','pause','triggerStop','triggerArm','nativeLighting','restore','audioStart','audioStop','gameInput','play','preview']){
+    const reply=await service.command({op,colors,connectionSessionId:'old-board'});
+    assert.equal(reply.ok,false,op);
+    assert.match(reply.error,/键盘连接已更改/,op);
+  }
+  const after=await service.state();
+  assert.equal(after.playback.mode,'static');
+  assert.deepEqual(after.colors,before.colors);
+});
+
 test('state polls omit unchanged animation frames and resend works after each library edit',async t=>{
   const service=await fakeService(t,{skipInitialConnect:true});
   const read=async revision=>{

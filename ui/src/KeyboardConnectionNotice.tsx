@@ -47,6 +47,10 @@ export function KeyboardConnectionNotice({state,command,openDevice,onDevice}:{st
   else if (firmware.updateRequired) message=copy(`已装 ${version}，请在 NuPhyIO 更新此配列的固件。`,`Update firmware ${version} for this layout in NuPhyIO.`);
   else if (firmware.error || firmware.stale || ['unavailable','unknown'].includes(firmware.status)) message=copy(`已装固件 ${version}，暂时无法确认官方最新版。`,`Installed firmware ${version}. The latest official version is unconfirmed.`);
   const unknown=device.modelId==='air75-v3-iso' && !device.keycaps?.region;
+  // Keep the version in Device. A successful check needs no banner on every page.
+  const verified=firmware.latestConfirmed && (firmware.status==='current' || firmware.status==='newer');
+  if (!unknown && verified && !firmware.updateRequired && !firmware.updateAvailable
+      && !firmware.error && !firmware.stale && !firmwarePrompt(state)) return null;
   return <div className="keyboard-connection-notice">
     <div className="keyboard-connection-line"><span role="status"><strong>{isKeyboardModel(device.modelId)?getKeyboardProfile(device.modelId).name:device.model}</strong> · {message}</span>
       {firmwarePrompt(state)&&<Button kind="ghost" onClick={showFirmwareGuide}>{copy('更新固件','Update firmware')}</Button>}

@@ -92,6 +92,61 @@ function blendColors(left, right, amount) {
   return '#' + rgb.toString(16).padStart(6,'0');
 }
 
+// The original 17-by-6 animation cycle includes a gap on the compact boards.
+// Keep that timing, but never fold a full-size board's numpad onto its left edge.
+const movementLayouts = new WeakMap();
+function movementLayout(keys) {
+  let value = movementLayouts.get(keys);
+  if (!value) {
+    let width = 17, height = 6;
+    for (const key of keys) {
+      width = Math.max(width, Math.ceil(key.x + key.w));
+      height = Math.max(height, Math.floor(key.y) + 1);
+    }
+    value = {width, height, steps:new Map()};
+    movementLayouts.set(keys, value);
+  }
+  return value;
+}
+
+// Only the integer displacement changes where each switch lands. Cache indices,
+// never colours, so editing or previewing a second artwork reuses the geometry.
+function moveColors(colors, keys, direction, step, loop) {
+  const output = Array(colors.length).fill("#000000");
+  const {width, height, steps} = movementLayout(keys);
+  const vertical = direction === "up" || direction === "down";
+  const extent = vertical ? height : width;
+  if (!Number.isFinite(step) || (!loop && Math.abs(step) >= extent)) return output;
+  const delta = (direction === "left" || direction === "up" ? -1 : 1) * (step % extent);
+  const id = (vertical ? "y" : "x") + (loop ? "wrap" : "once") + delta;
+  let targets = steps.get(id);
+  if (!targets) {
+    targets = keys.map(source => {
+      const x = source.x + source.w / 2;
+      let pos = (vertical ? source.y : x) + delta;
+      if (loop) pos = ((pos % extent) + extent) % extent;
+      if (pos < 0 || pos >= extent) return -1;
+      let best = -1, distance = 0.7;
+      for (const key of keys) {
+        const cx = key.x + key.w / 2;
+        if (vertical ? Math.abs(cx - x) >= 0.7 : key.y !== source.y) continue;
+        const d = Math.abs((vertical ? key.y : cx) - pos);
+        if (d < distance) {
+          best = key.index;
+          distance = d;
+        }
+      }
+      return best;
+    });
+    steps.set(id, targets);
+  }
+  for (let i = 0; i < keys.length; i++) {
+    const source = colors[keys[i].index];
+    if (targets[i] >= 0 && source !== "#000000") output[targets[i]] = source;
+  }
+  return output;
+}
+
 function renderUnshiftedAnimation(colors, animation, elapsed, keyboardLayout = layout, color) {
   const speed = animation.speed ?? 4,
     t = elapsed / 1000,
@@ -146,46 +201,20 @@ function renderUnshiftedAnimation(colors, animation, elapsed, keyboardLayout = l
     return output;
   }
   if (effect === "move") {
-    const output = Array(colors.length).fill("#000000"),
-      vertical = ["up", "down"].includes(animation.direction),
-      extent = vertical ? 6 : 17;
-    const step = Math.floor(t * speed),
-      delta = (["left", "up"].includes(animation.direction) ? -1 : 1) * step;
-    for (const source of keyboardLayout) {
-      if (colors[source.index] === "#000000") continue;
-      let pos = (vertical ? source.y : source.x + source.w / 2) + delta;
-      if (animation.loop) pos = ((pos % extent) + extent) % extent;
-      if (pos < 0 || pos >= extent) continue;
-      const candidates = keyboardLayout.filter((k) =>
-        vertical
-          ? Math.abs(k.x + k.w / 2 - (source.x + source.w / 2)) < 0.7
-          : k.y === source.y,
-      );
-      let best = null,
-        distance = Infinity;
-      for (const k of candidates) {
-        const d = Math.abs((vertical ? k.y : k.x + k.w / 2) - pos);
-        if (d < distance) {
-          best = k;
-          distance = d;
-        }
-      }
-      if (best && distance < 0.7) output[best.index] = colors[source.index];
-    }
-    return output;
+    return moveColors(colors, keyboardLayout, animation.direction, Math.floor(t * speed), animation.loop);
   }
   return [...colors];
 }
-export function animationDuration(a) {
+export function animationDuration(a, keyboardLayout = layout) {
   if (a.loop || a.effect === "static") return Infinity;
   if (a.effect === "frames")
     return (
       (a.frames ?? []).reduce((n, f) => n + f.duration, 0) /
       ((a.speed ?? 4) / 4)
     );
-  if (a.effect === "move")
-    return (
-      ((["up", "down"].includes(a.direction) ? 6 : 17) / (a.speed || 4)) * 1000
-    );
+  if (a.effect === "move") {
+    const {width, height} = movementLayout(keyboardLayout);
+    return (["up", "down"].includes(a.direction) ? height : width) * 1000 / (a.speed || 4);
+  }
   return ((2 * Math.PI) / ((a.speed || 4) * 0.9)) * 1000;
 }

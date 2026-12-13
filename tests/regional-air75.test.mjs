@@ -112,8 +112,17 @@ test('real service updates the ISO canvas and suppresses side writes during key-
   assert.equal(initial.device.capabilities.sideWholeZone,false);
   assert.equal((await service.operations()).some(e=>e.op==='armConnectionWake'),true);
   assert.equal(initial.device.keycaps.region,null);
+  const poll=async revision=>{
+    const url=new URL('/api/state',service.url);
+    url.searchParams.set('layoutRevision',revision);
+    return (await fetch(url,{headers:{'X-Air-Token':service.token}})).json();
+  };
+  assert.ok(initial.layoutRevision);
+  assert.equal(Object.hasOwn(await poll(initial.layoutRevision),'layout'),false);
   assert.equal((await service.command({op:'setKeycapRegion',connectionSessionId:session,region:'de'})).ok,true);
-  const next=await service.state();
+  const next=await poll(initial.layoutRevision);
+  assert.notEqual(next.layoutRevision,initial.layoutRevision);
+  assert.equal(Object.hasOwn(await poll(next.layoutRevision),'layout'),false);
   assert.deepEqual(next.device.keycaps,{region:'de',source:'saved'});
   assert.equal(next.layout.find(k=>k.code==='KeyY').label,'Z');
   assert.deepEqual(next.scenes,initial.scenes);assert.deepEqual(next.settings,initial.settings);

@@ -23,7 +23,9 @@ export async function voiceFixture({language='zh-CN',onRequest}={}){
  const host={webkit:{messageHandlers:{voiceInput:{postMessage}}},addEventListener:(type,fn)=>events.set(type,fn),removeEventListener:type=>events.delete(type)};
  const jsx=(type,props)=>({type,props:props??{}}),exports={};
  const source=await readFile(new URL('../../ui/src/VoiceInput.tsx',import.meta.url),'utf8');
- vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,window:host,URL,Error,console,require(name){if(name==='react')return react;if(name==='react/jsx-runtime')return{jsx,jsxs:jsx,Fragment:'fragment'};if(name==='./i18n')return{useLanguage:()=>language};if(name==='lucide-react')return new Proxy({},{get:(_,key)=>'icon-'+String(key)});if(name.endsWith('.css'))return{};throw Error(name);}});
+ vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,window:host,URL,Error,console,require(name){
+   if(name==='./third-party/liquid-glass/glass-lens')return {GlassLens:()=>null};
+   if(name==='react')return react;if(name==='react/jsx-runtime')return{jsx,jsxs:jsx,Fragment:'fragment'};if(name==='./i18n')return{useLanguage:()=>language};if(name==='lucide-react')return new Proxy({},{get:(_,key)=>'icon-'+String(key)});if(name.endsWith('.css'))return{};throw Error(name);}});
  async function flush(){for(let i=0;i<50;i++){if(dirty&&!disposed){cursor=0;dirty=false;tree=exports.VoiceInput();for(const fn of effects.splice(0))fn();}await Promise.resolve();}if(dirty)throw Error('UI did not settle');}
  function walk(n,list=[]){if(Array.isArray(n))for(const c of n)walk(c,list);else if(n&&typeof n==='object'&&'type'in n){list.push(n);walk(n.props.children,list);}return list;}
  const text=n=>n==null||typeof n==='boolean'?'':typeof n==='string'||typeof n==='number'?String(n):Array.isArray(n)?n.map(text).join(''):text(n.props?.children);

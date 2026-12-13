@@ -230,7 +230,7 @@ export function AirPainting({model,available,session,value,change,command,play,l
     };
   },[syncRun,session,model]);
   const status=phase==='opening'?'正在打开摄像头…':phase==='waiting'?(source==='camera'?'抬起食指，在镜头前移动即可开始。':'将鼠标移入键盘画板开始。')
-    :phase==='drawing'?'正在记录光迹':preview?'正在预览':value.clip?'光绘已就绪':'移动食指，在键盘上绘制光迹。';
+    :phase==='drawing'?'正在记录光迹':preview?'正在预览':value.clip?'光绘已就绪':source==='camera'?'移动食指，在键盘上绘制光迹。':'开始后，在键盘上移动鼠标试画。';
   return <section className="air-paint" aria-label={t('空中光绘')}>
     <div className="air-paint-toolbar"><div className="air-paint-options">
       <label>{t('输入方式')} <select value={source} disabled={drawing||!!busy} onChange={e=>{setSource(e.target.value as Source);setIssue('');}}>
@@ -241,7 +241,7 @@ export function AirPainting({model,available,session,value,change,command,play,l
         onChange={e=>{setPreview(false);change({...value,color:e.target.value});}}/></label>
       <Switch label="实时同步到键盘" checked={!!session && syncSession===session}
         disabled={!session||!available||!!busy} onChange={on=>{setSyncIssue('');setSyncSession(on && session ? session : null);}}/></div>
-      <Button kind="primary" icon={drawing?<Square size={14}/>:<Camera size={15}/>} disabled={!available||!!busy}
+      <Button glass="action" kind="primary" icon={drawing?<Square size={14}/>:<Camera size={15}/>} disabled={!available||!!busy}
         onClick={()=>drawing?stop():begin()}>{t(drawing?'结束录制':'开始光绘')}</Button></div>
     <div className="air-paint-surface" onPointerMove={e=>{
       if(active.current?.source!=='pointer')return;
@@ -251,9 +251,9 @@ export function AirPainting({model,available,session,value,change,command,play,l
       <Keyboard layout={canvas.keys} modelId={model} colors={colors} lightPreview lightPreviewPeak={255}/>
     </div>
     <div className="air-paint-state"><span role="status">{t(status)}{phase==='drawing'?' · '+Math.floor(time/60000)+':'+String(Math.floor(time/1000)%60).padStart(2,'0'):''}</span>
-      <small>{t('结束录制后，播放和保存的作品都会保留笔迹与停顿的节奏。')}</small></div>
-    <small className="air-paint-sync-status" role="status">{t(syncIssue || (syncing?'正在同步到键盘':!session
-      ?'连接支持逐键灯光的 USB 键盘即可实时同步。':syncSession===session?'开始光绘后，光迹会实时显示在键盘上。':'开启实时同步，边画边看键盘上的光迹。'))}</small>
+      {value.clip&&!drawing&&<small>{t('回放保留画笔移动和停顿的节奏。')}</small>}</div>
+    {(syncIssue||syncing||!session||syncSession===session)&&<small className="air-paint-sync-status" role="status">{t(syncIssue || (syncing?'正在同步到键盘':!session
+      ?'连接支持逐键灯光的 USB 键盘即可实时同步。':'开始光绘后，光迹会实时显示在键盘上。'))}</small>}
     {issue && name===null && <div className="air-paint-error" role="alert">{t(errors[issue]??issue)}
       {issue==='denied'&&<button className="text-button" onClick={()=>void bridge()?.postMessage({op:'privacy'}).catch(()=>{})}>{t('打开摄像头设置')}</button>}</div>}
     {compiled&&!drawing&&<div className="air-paint-actions">

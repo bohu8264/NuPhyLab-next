@@ -1,3 +1,11 @@
+// Checked at the point of dispatch and again inside the serialized command queue.
+const outputCommands = new Set([
+  'preview', 'play', 'pause', 'stop', 'restore', 'nativeLighting',
+  'triggerArm', 'triggerStop', 'triggerKey', 'triggerFire', 'audioStart', 'audioStop',
+  'gameSelect', 'gameStart', 'gameRestart', 'gameInput', 'gamePause', 'gameStop',
+]);
+export function targetsKeyboardOutput(op) { return outputCommands.has(op); }
+
 export function nativeLightingOnly(state) {
   const device=state?.device;
   return device?.connected===true && device.modelId==='kick75' && device.readOnly!==true &&

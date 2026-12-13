@@ -88,6 +88,25 @@ These settings deep links are undocumented and may behave differently across mac
 
 ## Connection and verification
 
+### Lighting after a firmware update
+
+For each supported USB model the local bridge selects a candidate S4 packet
+layout. Air75 V3 ANSI keeps its 1.x revision 6 split at 1.0.17.6, with per-key
+support starting at 1.0.16.6. ANSI, ISO and JIS use the 22-byte layout on
+AIRLINK 2.x revision 7 and later, including 2.0.0.7 and 2.0.2.8. ISO remains
+main-only. NODE75 LP uses its own 17-byte layout on AIRLINK. The non-Air75
+1.x revision 6 models retain their model-specific minimum versions.
+
+Before enabling output, verify the A1 identity, A0 matrix, D1 LED count, D5
+fields, the complete D2 buffer and the final A1 session. Verify the first D8
+frame against the rendered D2 values. A failed handshake grants no writes.
+Firmware changes invalidate the prior session and its recovery records cannot
+be replayed as current settings. Matching the lighting family alone never
+grants automatic wake, F3/F5 sleep control or historical F4 recovery.
+An online release listing can suggest updates but cannot enable hardware.
+
+### Air75 V3 ANSI transport
+
 Discovery requires exactly one `19f5:1028` interface with primary usage page `1`, usage `0`, and maximum input/output report sizes `64`. Other NuPhy products and protected typing interfaces are not tried. A per-user advisory lock prevents two copies of this helper from using the device simultaneously. NuPhyIO and unrelated HID clients do not honor that lock and must release the keyboard before the bridge runs.
 
 Connection is read-only: `A1` derives the existing XOR key from the constant firmware marker, `D1` confirms 104 LEDs, and `D5` reads the state. There is no `EE` handshake, opcode scan, invalid-checksum flush, or automatic firmware update. Replies must have the expected marker, opcode, report length, routing and checksum. Both documented plaintext and XORed response routes are accepted.
@@ -315,7 +334,8 @@ D8 accepts `[index,R,G,B]` records and mode 21 renders the global raw RGB palett
 The D2 callback reads the same raw buffer, with no AIR value-200 or final-channel
 scaling. This version is qualified by official-firmware inspection and simulated
 lifecycle checks; physical 4.0.18.6 validation remains separate from 4.0.15.6 tests.
-Other Kick firmware versions fail closed until their protocol is qualified.
+Kick 4.x revision 6 can probe the native lighting route from 4.0.15.6.
+Per-key mode still requires at least 4.0.18.6 and passing local probes.
 The application never flashes firmware or changes the firmware session key.
 
 `capabilities.mainWholeZone` and `stockEffects` expose native Kick lighting even
@@ -363,8 +383,8 @@ and the active B2 base layer, verifies A0 before/after, and returns `modelId`,
 `productId`, `matrixKeyCount`, `keymapKeyCount`, `protocol: "kick75-s4-keymap"`,
 `readOnly: true`, `geometryVerified: true`, `functionKeyLeaseSupported`, and the
 existing `functionKeyLease` active flag. No keymap writes occur on this read.
-`functionKeyAdaptation` is enabled only for the qualified Kick firmware; a newer
-online firmware version does not grant it automatically.
+`functionKeyAdaptation` requires the supported Kick lighting path and the
+keymap checks still apply before any key change.
 
 USB UserKeyMapping targets only services at the identified keyboard location,
 with supported PID 1028/1026/1027. Source routing uses collection conformance,

@@ -49,6 +49,8 @@ export async function appDraftFixture(options={}){
   const persistence=compile(helperSource,name=>name==='./types'?types:name==='../../shared/trigger.mjs'?{validateTrigger}:sharedImport(name)??(()=>{throw Error('Unexpected persistence import '+name);})());
   const audioStore=createAudioPendingStore();
   const requireApp=name=>{
+    if(name==="./control-motion")return {installControlMotion:()=>{}};
+    if(name==="./third-party/liquid-glass/glass-lens")return {GlassLens:()=>null};
     if(name==='./audioPending')return {audioPending:audioStore};
     if(name==='../../shared/preset-names.mjs')return presetNames;
     if(sharedImport(name))return sharedImport(name);

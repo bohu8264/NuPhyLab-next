@@ -1,3 +1,4 @@
+import { GlassLens } from "./third-party/liquid-glass/glass-lens";
 import {originalScenePalette} from './originalEffectPalette';
 import {displayPresetName} from '../../shared/preset-names.mjs';
 import {keyboardGeometry} from './keyboard-geometry';
@@ -6,7 +7,7 @@ import { rangeStyle } from "./rangeStyle";
 import {lightingUnavailableMessage} from '../../shared/device-status.mjs';
 import type {ConnectionDisplay} from '../../shared/connection-display.mjs';
 import {canvasCaption,connectionCopy,keyboardActionHint} from './connection-copy-v7';
-import { t as tr } from "./i18n";
+import { t as tr, useLanguage } from "./i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Eye,
@@ -405,6 +406,19 @@ export function Studio({
       ? state?.colors || draft.colors
       : draft.colors;
   const frames = draft.animation.frames || [];
+  const language = useLanguage();
+  const model = getLayoutModel();
+  const showStrip = tab === "animation" && draft.animation.effect === "frames" && !frameEditor;
+  // Live colours only affect the large preview. Reusing the thumbnail elements
+  // keeps up to 120 other keyboards out of the frame-by-frame render path.
+  const thumbnails = useMemo(() => {
+    if (!showStrip) return [];
+    const animation = draft.animation;
+    return (animation.frames ?? []).map((frame, index) =>
+      <Keyboard key={index} modelId={model} layout={layout} mini
+        colors={animation.colorOverride !== undefined || animation.colorMode
+          ? applyArtworkAppearance(frame.colors, animation, layout) : frame.colors} />);
+  }, [showStrip, draft.animation, layout, model, language]);
   const savedScene = draft.id ? state?.scenes.find(scene => scene.id === draft.id) : undefined;
   const draftSaved = useMemo(() => savedScene ? sceneContent(savedScene) === sceneContent(draft) : false, [savedScene, draft]);
   const selectedFrame = frames[Math.min(frameIndex, Math.max(0, frames.length - 1))];
@@ -419,12 +433,23 @@ export function Studio({
     const update = () => {
       const elapsed = performance.now() - start;
       setPreviewColors(renderPageAnimation(draft.colors, draft.animation, elapsed, layout));
-      if (elapsed >= animationDuration(draft.animation)) setPagePreview(false);
+      if (elapsed >= animationDuration(draft.animation, layout)) setPagePreview(false);
     };
-    update();
-    if (reducedMotion) return;
-    const timer = window.setInterval(update, draft.animation.airPaint || draft.animation.frameBlend ? 33 : 50);
-    return () => window.clearInterval(timer);
+    if (reducedMotion) { update(); return; }
+    let timer: number | undefined;
+    const sync = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      // Keep elapsed time in sync with playback, without rendering a hidden page.
+      update();
+      timer = window.setInterval(update, draft.animation.airPaint || draft.animation.frameBlend ? 33 : 50);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      window.clearInterval(timer);
+    };
   }, [pagePreview, tab, frameEditor, draft.colors, draft.animation, layout, reducedMotion]);
   const beginFrame = (index: number) => {
     const frame = frames[index];
@@ -470,7 +495,7 @@ export function Studio({
   const scopeHelp = colorScope === 'brush' ? '只改变之后绘制的颜色。'
     : colorScope === 'all' ? '改色会立即应用到全部可上色按键。'
     : selected.length ? `已选 ${selected.length} 个键；改色会立即生效。`
-    : '未选键时改已亮键；全黑时改全部键。';
+    : '调整已亮的键。全黑时调整全部按键。';
   // Service colors already include global output brightness, but not the
   // device-only correction. Compare in that same logical color space.
   const paintOutput = tab === "paint" && state?.device.connected && state.device.armed && perKeySupported
@@ -480,9 +505,10 @@ export function Studio({
     && state.colors.every((color, index) => color.toLowerCase() === paintOutput[index].toLowerCase()));
   const paintStatus = connectionDisplay?.stateId === "serviceUnknown" ? "同步状态未确认：本地服务未响应。"
     : state?.lightPower?.sleeping ? "灯光已休眠"
-    : syncHoldReason || (currentPaintShown ? "当前画布已同步到键盘"
-      : state?.device.connected && state.device.armed && state.playback.mode !== "idle" ? "正在显示其他输出；当前画布待应用"
-      : "当前画布待应用到键盘");
+    : syncHoldReason || (currentPaintShown ? "已同步到键盘"
+      : state?.device.connected && state.device.armed && state.playback.mode !== "idle" ? "键盘正在播放其他灯效"
+      : "当前仅预览");
+  const inlinePreview = tab === "paint" && !frameEditor && connectionDisplay?.stateId === "usbReady" && paintStatus === "当前仅预览";
   const status = tab === "paint" ? paintStatus : state?.lightPower?.sleeping ? "灯光已休眠" : !state?.device.connected ? "连接 USB 后即可播放到键盘"
     : tab === "trigger" ? triggerArmed ? state?.trigger?.config.effect === 'prism-chase'
       ? state.trigger.flashing ? "折光回信播放中" : "按亮键接力"
@@ -517,7 +543,7 @@ export function Studio({
   const paintPanel = (
     <aside className="v5-properties v5-paint-properties">
       {tab === "animation" && !frameEditor && <AnimationControls draft={draft} setAnimation={setAnimation}/>}
-      {!frameEditor && <ArtworkBrightness animation={draft.animation} setAnimation={setAnimation}/>}
+      {tab !== "paint" && !frameEditor && <ArtworkBrightness animation={draft.animation} setAnimation={setAnimation}/>}
       <h3>{tr("画笔颜色")}</h3>
       {(Boolean(draft.animation.hueShift) || draft.animation.colorOverride !== undefined || draft.animation.colorMode || (draft.animation.brightness ?? 100) !== 100) && <p className="v8-palette-help">{tr("这里编辑原始颜色；整体配色与亮度在预览和播放时统一应用。")}</p>}
       <div className="v7-color-scope-field">
@@ -529,7 +555,6 @@ export function Studio({
       </select>
       <p id="studio-color-scope-help" className="v7-scope-help">{tr(scopeHelp)}</p>
       </div>
-      {state?.settings.codexEnabled && !(state.bluetooth?.connected && !state.device.connected) && <div className="v5-color-ownership"><span>{tr("AI 状态灯使用独立配色")}</span><button type="button" onClick={onEditCodexColors}>{tr("设置状态颜色")}</button></div>}
       <ColorWheel color={color} onChange={changeColor} memory={colorMemory}
         onChangeStart={() => { colorGesture.current = { active: true, recorded: false }; }}
         onChangeEnd={() => { colorGesture.current.active = false; }}
@@ -543,6 +568,7 @@ export function Studio({
         <Button onClick={() => { const next = draftRef.current.colors.slice(); selected.forEach(index => next[index] = color); commit(next); }}>{tr("应用当前颜色")}</Button>
         <button onClick={() => { const next = draftRef.current.colors.slice(); selected.forEach(index => next[index] = "#000000"); commit(next); }}>{tr("熄灭选中按键")}</button>
       </div>}
+      {state?.settings.codexEnabled && !(state.bluetooth?.connected && !state.device.connected) && <div className="v5-color-ownership"><span>{tr("AI 状态灯使用独立配色")}</span><button type="button" onClick={onEditCodexColors}>{tr("设置状态颜色")}</button></div>}
       <section className="v5-quick-patterns"><h4>{tr("快速图案")}</h4>
         <div><Button icon={<Heart size={16} />} onClick={() => commit(heartColors(layout, color))}>{tr("爱心")}</Button></div>
         <button className="text-button" onClick={onBrowsePresets}><Folder size={16} />{tr("从作品库选择")}</button>
@@ -557,14 +583,16 @@ export function Studio({
       <div className="v5-work-identity">
         {frameEditor ? <><button className="text-button" onClick={() => finishFrame(false)}><ArrowLeft size={16} />{tr("返回动画")}</button><h2>{tr(`正在编辑第 ${frameEditor.index + 1} 帧`)}</h2></> : <>
           <label className="v5-work-name"><input aria-label={tr("当前作品名称")} title={tr("点击修改作品名称")} value={displayPresetName(draft.name,tr)} onChange={event => setDraft({ ...draft, name: event.target.value })} maxLength={80} /><Pencil size={12} /></label>
-          <span>{tr(draftSaved ? "已保存到本机" : draft.id ? "有未保存修改" : "新作品 · 未保存")}</span>
+          <span>{tr(draftSaved ? "已保存到本机" : draft.id ? "有未保存修改" : "新作品 · 未保存")}
+            {inlinePreview&&<span role="status"> · {tr(paintStatus)}</span>}
+          </span>
         </>}
       </div>
       <div className="v5-work-actions">
         {workspace.previewAway&&<Button kind="ghost" className="v5-workspace-return" data-workspace-navigation onClick={workspace.returnToKeyboard}><ArrowUp size={14}/>{tr('回到键盘')}</Button>}
         {frameEditor ? <><Button kind="ghost" onClick={() => finishFrame(false)}>{tr("取消")}</Button><Button kind="primary" icon={<Check size={16} />} onClick={() => finishFrame(true)}>{tr(`应用到第 ${frameEditor.index + 1} 帧`)}</Button></> : <>
-          <Button onClick={onSave}>{tr("保存作品")}</Button>
-          <div className="v7-keyboard-action">{tab === "trigger" ? <Button kind="primary" icon={triggerArmed ? <Square size={16} /> : <Play size={16} />} busy={playBusy} disabled={!perKeySupported || !state?.device.connected || state?.firmware?.compatible === false || (!triggerArmed && !triggerHasPattern)} onClick={() => run(triggerAction())}>{tr(triggerArmed ? "关闭按键触发" : "启用按键触发")}</Button> : <Button kind="primary" icon={togglePlayback && hardwarePlaying ? <Pause size={16} /> : <Play size={16} />} busy={playBusy} disabled={!perKeySupported || !state?.device.connected || state?.firmware?.compatible === false} onClick={() => run(togglePlayback ? command({ op: "pause" }) : play())}>{tr(tab === "paint" ? "播放到键盘" : animationNeedsApply ? paused ? "更新并播放" : "更新播放" : hardwarePlaying ? "暂停播放" : paused ? "继续播放" : "播放到键盘")}</Button>}{connectionDisplay && keyboardActionHint(connectionDisplay) && <span className="v7-keyboard-action-hint">{keyboardActionHint(connectionDisplay)}</span>}</div>
+          <Button glass="clear" onClick={onSave}>{tr("保存作品")}</Button>
+          <div className="v7-keyboard-action">{tab === "trigger" ? <Button glass="action" kind="primary" icon={triggerArmed ? <Square size={16} /> : <Play size={16} />} busy={playBusy} disabled={!perKeySupported || !state?.device.connected || state?.firmware?.compatible === false || (!triggerArmed && !triggerHasPattern)} onClick={() => run(triggerAction())}>{tr(triggerArmed ? "关闭按键触发" : "启用按键触发")}</Button> : <Button glass="action" kind="primary" icon={togglePlayback && hardwarePlaying ? <Pause size={16} /> : <Play size={16} />} busy={playBusy} disabled={!perKeySupported || !state?.device.connected || state?.firmware?.compatible === false} onClick={() => run(togglePlayback ? command({ op: "pause" }) : play())}>{tr(tab === "paint" ? "播放到键盘" : animationNeedsApply ? paused ? "更新并播放" : "更新播放" : hardwarePlaying ? "暂停播放" : paused ? "继续播放" : "播放到键盘")}</Button>}{connectionDisplay && keyboardActionHint(connectionDisplay) && <span className="v7-keyboard-action-hint">{keyboardActionHint(connectionDisplay)}</span>}</div>
         </>}
       </div>
     </header>
@@ -572,13 +600,19 @@ export function Studio({
     <div ref={workspace.gridRef} className="v5-studio-grid">
       <section className="v5-canvas">
         <div ref={workspace.stageRef} className="v5-workspace-core" tabIndex={-1}>
-        <div className="v5-output-status" role="status">{connectionDisplay && (connectionDisplay.stateId !== 'usbReady' || tab === 'paint') ? <span className="v7-canvas-identity">{tab === "paint" ? tr(status) : canvasCaption(connectionDisplay)}</span> : <><i className={`status-dot ${hardwarePlaying || triggerArmed ? "green" : ""}`} /><span>{tr(status)}</span></>}</div>
+        {!inlinePreview&&<div className="v5-output-status" role="status">{connectionDisplay && (connectionDisplay.stateId !== 'usbReady' || tab === 'paint') ? <span className="v7-canvas-identity">{tab === "paint" && connectionDisplay.stateId === "usbReady" ? (syncHoldReason ? null : tr(status)) : canvasCaption(connectionDisplay)}</span> : <><i className={`status-dot ${hardwarePlaying || triggerArmed ? "green" : ""}`} /><span>{tr(status)}</span></>}</div>}
         {syncHoldReason && <div className="v7-sync-hold" role="status"><p>{tr(syncHoldReason)}</p><p>{tr('同步设置已保留。')}</p></div>}
         <div className="v5-canvas-tools">
           {paintTools ? <>
-            <div className="v5-tool-group">{([
+            <div className="v5-tool-group lab-segments"><GlassLens value={tool}/>{([
               ["paint", "画笔", Paintbrush], ["select", "选择", MousePointer2], ["erase", "橡皮擦", Eraser],
-            ] as const).map(([value, label, Icon]) => <button key={value} className={tool === value ? "active" : ""} onClick={() => setTool(value)} aria-pressed={tool === value}><Icon size={16} /><span>{tr(label)}</span></button>)}</div>
+            ] as const).map(([value, label, Icon]) => <button key={value} aria-label={tr(label)} title={tr(label)} className={tool === value ? "active" : ""} onClick={() => setTool(value)} aria-pressed={tool === value}><Icon size={16} /><span>{tr(label)}</span></button>)}</div>
+            {workspace.mode==='flow'&&<button type="button" className="studio-color-shortcut"
+              title={tr("画笔颜色")} aria-label={tr("画笔颜色")} aria-controls="studio-color-scope"
+              onClick={()=>{
+                const target=document.getElementById('studio-color-scope');
+                target?.scrollIntoView({block:'center'});target?.focus({preventScroll:true});
+              }}><i style={{background:color}}/>{tr("颜色")}</button>}
             <div className="v5-history"><Button kind="ghost" className="icon-button" aria-label={tr("撤销")} title={tr("撤销")} disabled={!undoStack.length} icon={<Undo2 size={16} />} onClick={undo} /><Button kind="ghost" className="icon-button" aria-label={tr("重做")} title={tr("重做")} disabled={!redoStack.length} icon={<Redo2 size={16} />} onClick={redo} /></div>
             {tab === "paint" && <Switch label={tr("绘制时同步到键盘")} checked={live && perKeySupported && Boolean(state?.device.connected)} disabled={!perKeySupported || !state?.device.connected} onChange={value => { if (value) lastPreview.current = ""; setLive(value); }} />}
             {editingPattern && <Button onClick={() => setEditingPattern(false)} icon={<Check size={16} />}>{tr("完成编辑")}</Button>}
@@ -597,8 +631,25 @@ export function Studio({
           : tab === "trigger" ? <div className="v5-canvas-note">{tr(typingDescription ?? `平时熄灭；按下 ${(draft.trigger?.code || "Space").replace(/^(Key|Digit)/, "")} 时显示此图案。`)}</div>
           : tab === "animation" ? <>
             <div className="v5-animation-kind"><h3>{tr(draft.animation.effect === "frames" ? "逐帧动画" : "效果动画")}</h3><button onClick={() => { setPagePreview(false); setAnimation({ effect: draft.animation.effect === "frames" ? "move" : "frames" }); }}>{tr(draft.animation.effect === "frames" ? "切换到效果动画" : "切换到逐帧动画")}</button></div>
-            {draft.animation.effect === "frames" && <div className="v5-frame-strip">{frames.map((frame, index) => <button key={index} className={`v5-frame-chip ${frameIndex === index ? "active" : ""}`} aria-label={tr(`选择第 ${index + 1} 帧`)} onClick={() => { setFrameIndex(index); setPagePreview(false); }}><Keyboard modelId={getLayoutModel()} layout={layout} colors={draft.animation.colorOverride !== undefined || draft.animation.colorMode ? applyArtworkAppearance(frame.colors, draft.animation,layout) : frame.colors} mini /><span><b>{index + 1}</b><span>{frame.duration} ms</span></span></button>)}<button className="v5-add-frame" disabled={frames.length >= 120} onClick={() => { setAnimation({ frames: [...frames, { colors: selectedFrame?.colors.slice() || draft.colors.slice(), duration: 300 }] }); setFrameIndex(frames.length); }}><Plus size={16} />{tr("新建帧")}</button></div>}
-          </> : <div className="v5-canvas-controls v7-output-controls"><span>{tr("逐键输出亮度")}</span><input aria-label={tr("逐键输出亮度")} aria-describedby="studio-output-brightness-help" type="range" min="0" max="100" value={brightness} style={rangeStyle(brightness)} onChange={event => setBrightness(Number(event.target.value))} onPointerUp={() => run(command({ op: "settings", settings: { brightness } }))} onKeyUp={() => run(command({ op: "settings", settings: { brightness } }))} /><span>{brightness}%</span><button className="text-button" onClick={() => run(command({ op: "restore" }))} disabled={!state?.device.connected}><RotateCcw size={16} />{tr("恢复原灯效")}</button><div id="studio-output-brightness-help" className="v7-output-help"><p>{tr('影响所有逐键输出；不改 HEX，不随作品保存。')}</p><p>{tr('AI 状态灯还会叠加此全局亮度。')}</p></div></div>}
+            {showStrip && <div className="v5-frame-strip">
+              {frames.map((frame, index) => <button key={index} className={`v5-frame-chip ${frameIndex === index ? "active" : ""}`}
+                aria-label={tr(`选择第 ${index + 1} 帧`)} onClick={() => { setFrameIndex(index); setPagePreview(false); }}>
+                {thumbnails[index]}<span><b>{index + 1}</b><span>{frame.duration} ms</span></span>
+              </button>)}
+              <button className="v5-add-frame" disabled={frames.length >= 120} onClick={() => {
+                setAnimation({ frames: [...frames, { colors: selectedFrame?.colors.slice() || draft.colors.slice(), duration: 300 }] });
+                setFrameIndex(frames.length);
+              }}><Plus size={16} />{tr("新建帧")}</button>
+            </div>}
+          </> : <div className="studio-brightness">
+            <ArtworkBrightness inline animation={draft.animation} setAnimation={setAnimation}/>
+            <div className="v5-canvas-controls v7-output-controls">
+              <div className="brightness-label"><span>{tr("键盘亮度")}</span>
+                <small id="studio-output-brightness-help" title={tr("调节键盘和 AI 状态灯的亮度，不影响已保存的作品。")}>{tr("所有作品和 AI 状态灯")}</small>
+              </div>
+              <input aria-label={tr("逐键输出亮度")} aria-describedby="studio-output-brightness-help" type="range" min="0" max="100" value={brightness} style={rangeStyle(brightness)} onChange={event => setBrightness(Number(event.target.value))} onPointerUp={() => run(command({ op: "settings", settings: { brightness } }))} onKeyUp={() => run(command({ op: "settings", settings: { brightness } }))} /><span>{brightness}%</span><button className="text-button" onClick={() => run(command({ op: "restore" }))} disabled={!state?.device.connected}><RotateCcw size={16} />{tr("恢复原灯效")}</button>
+            </div>
+          </div>}
         </div>
       </section>
       {paintTools ? paintPanel : tab === "trigger" ? <TriggerPanel state={state} command={command} draft={draft} setDraft={setDraft} layout={layout} notify={notify} onColors={commit} onPreviewColors={setTypingPreviewColors}
@@ -648,12 +699,19 @@ function AnimationControls({draft, setAnimation}: {draft: Scene; setAnimation: (
   </section>;
 }
 
-function ArtworkBrightness({animation, setAnimation}: {animation: Animation; setAnimation: (patch: Partial<Animation>) => void}) {
+function ArtworkBrightness({animation, setAnimation, inline=false}: {animation: Animation; setAnimation: (patch: Partial<Animation>) => void; inline?: boolean}) {
   const value = animation.brightness ?? 100;
+  const slider=<input aria-label={tr("作品亮度")} aria-valuetext={value+"%"} type="range" min="0" max="100" step="1" value={value}
+    style={rangeStyle(value)} onChange={event => setAnimation({brightness: Number(event.target.value)})}/>;
+  const reset=<button type="button" className="text-button" disabled={value===100} onClick={() => setAnimation({brightness: 100})}>{tr("还原亮度")}</button>;
   return <section className="studio-artwork-brightness" aria-label={tr("作品亮度设置")}>
-    <label className="v5-property-field"><span>{tr("作品亮度")}<output>{value}%</output></span><input aria-label={tr("作品亮度")} aria-valuetext={`${value}%`} type="range" min="0" max="100" step="1" value={value} style={rangeStyle(value)} onChange={event => setAnimation({brightness: Number(event.target.value)})}/></label>
-    <button type="button" className="text-button" disabled={value === 100} onClick={() => setAnimation({brightness: 100})}>{tr("还原亮度")}</button>
-    <p className="v8-palette-help">{tr("画布实时预览，随作品保存；原始颜色保留。")}</p>
+    {inline ? <>
+      <div className="brightness-label"><span>{tr("作品亮度")}</span><small>{tr("随作品保存")}</small></div>
+      {slider}<output>{value}%</output>{reset}
+    </> : <>
+      <label className="v5-property-field"><span>{tr("作品亮度")}<output>{value}%</output></span>{slider}</label>
+      <div className="artwork-brightness-caption"><span>{tr("随作品保存")}</span>{reset}</div>
+    </>}
     {value === 0 && <p className="v8-palette-help" role="status">{tr("作品亮度为 0%；应用后该作品熄灭，原始颜色仍保留。")}</p>}
   </section>;
 }

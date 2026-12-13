@@ -192,9 +192,16 @@ final class FixtureModel: URLProtocol {
                 if online {
                     try await wait("document.querySelector('.ai-lighting [role=status]').textContent.includes('"+(en ? "Sent to keyboard" : "已发送到键盘")+"')")
                 } else {
-                    try await wait("document.querySelector('.ai-lighting select')?.options.length===8")
-                    try await evaluate("window.sel=document.querySelector('.ai-lighting select');sel.value='node100-hp';sel.dispatchEvent(new Event('change',{bubbles:true}))")
-                    try await wait("document.querySelectorAll('.ai-lighting .key[aria-label$=\"#ff0000\"]').length>=95")
+                    // Count actual drawn keys, not reserved hardware slots. Ensure every
+                    // model can preview a generated design with no USB connection.
+                    let expected = [("air75-v3",83),("kick75",80),("node75-lp",84),("node75-hp",82),
+                                    ("air65-v3",67),("air100-v3",98),("node100-lp",103),
+                                    ("air75-v3-iso",84),("air75-v3-jis",87),("node100-hp",109)]
+                    try await wait("document.querySelector('.ai-lighting select')?.options.length===\(expected.count)")
+                    for (model, count) in expected {
+                        try await evaluate("window.sel=document.querySelector('.ai-lighting select');sel.value='\(model)';sel.dispatchEvent(new Event('change',{bubbles:true}))")
+                        try await wait("!!document.querySelector('.ai-lighting .model-keyboard.\(model)') && document.querySelectorAll('.ai-lighting .key[aria-label$=\"#ff0000\"]').length===\(count)")
+                    }
                 }
                 try await wait("document.querySelector('.ai-lighting .model-keyboard').getBoundingClientRect().right<=innerWidth")
                 if args[5] != "-" {

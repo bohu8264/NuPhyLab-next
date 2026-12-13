@@ -1,3 +1,5 @@
+import { installControlMotion } from "./control-motion";
+import { GlassLens } from "./third-party/liquid-glass/glass-lens";
 import {displayPresetName} from '../../shared/preset-names.mjs';
 import {getKeyboardProfile,isKeyboardModel} from '../../shared/keyboard-models.mjs';
 import {getLayoutModel} from '../../shared/layout.mjs';
@@ -13,7 +15,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {useCodexKeys,nativeCodexRequest} from './codexKeys';
 import {
   CircleAlert,
-  LayoutGrid,
   ChevronDown,
   ScanLine,
   SquareTerminal,
@@ -22,7 +23,7 @@ import {
   Gamepad2,
   AudioLines,
   Lightbulb,
-  SlidersHorizontal,
+  PanelLeft,
 } from "lucide-react";
 import { useAirApi } from "./api";
 import { FeedbackToast } from "./FeedbackToast";
@@ -36,7 +37,7 @@ import {AirPainting,type AirDrawing} from './AirPainting';
 import { UnifiedLibrary, type LibraryFilter } from './UnifiedLibrary';
 import type { WorkSource } from './music/MusicWorks';
 import {ControlDeckSettings} from "./ControlDeck";
-import { FeatureCenter,features } from './FeatureCenter';
+import { FeatureCenter,features,LabSymbol } from './FeatureCenter';
 import { sidebarFeatures,type FeatureId } from '../../shared/sidebar-features.mjs';
 import type { MusicEntry } from './music/MusicLab';
 import {prepareMusicLibraryAction} from './music/persistence';
@@ -54,7 +55,7 @@ import {KeyboardConnectionNotice} from "./KeyboardConnectionNotice";
 import { KeyboardModuleContext } from "./Keyboard";
 import { StartupGuide } from "./StartupGuide";
 import { useTriggerKeys } from "./TriggerPanel";
-import { Button, Modal, run } from "./primitives";
+import { Button, Modal, run, ModeSymbol } from "./primitives";
 import { presets } from "./presets";
 import { applyArtworkAppearance } from "../../shared/render-animation.mjs";
 import { isTypingTrigger, triggerPlaybackConfig, typingEffectHasLight } from "../../shared/trigger.mjs";
@@ -85,7 +86,41 @@ const sceneSignature = (scene: Scene) => JSON.stringify([
     .map(([key,value])=>[key,key==='color'&&typeof value==='string'?value.toLowerCase():value]) : null,
 ]);
 type LibraryPlayRequest = { id: string; scene: Scene; action: 'open' | 'new'; context: string; generation: number; navigation: number; restoreKey?: string; saved?: boolean };
+// Sidebar rows move vertically within a single scroll region.
+function prepareSelection(event: React.MouseEvent<HTMLDivElement>) {
+  if (!(event.target instanceof Element)) return;
+  const target=event.target.closest('.sidebar nav button');
+  const group=target?.parentElement;
+  if (!(target instanceof HTMLButtonElement) || target.disabled || !group || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const active=group.querySelector(':scope > button.active');
+  if (!active || active===target) return;
+  const from=active.getBoundingClientRect(),to=target.getBoundingClientRect(),clip=group.getBoundingClientRect();
+  if (!from.width || !to.width || from.top<clip.top || from.bottom>clip.bottom) return;
+  target.style.setProperty('--start-y',((from.top+from.bottom-to.top-to.bottom)/2)+'px');
+  target.dataset.glide='';
+  window.setTimeout(()=>{delete target.dataset.glide;},320);
+}
+// Moving focus must not start a tool or change the keyboard output. Return/Space confirms.
+function moveNavigationFocus(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey ||
+      event.nativeEvent.isComposing || !(event.target instanceof HTMLButtonElement)) return;
+  const current=event.target;
+  const region=current.closest<HTMLElement>('.sidebar,.lab-segments');
+  if (!region) return;
+  const vertical=region.classList.contains('sidebar');
+  const offset=event.key===(vertical?'ArrowDown':'ArrowRight') ? 1 :
+    event.key===(vertical?'ArrowUp':'ArrowLeft') ? -1 : 0;
+  if (!offset) return;
+  const items=Array.from(region.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+    .filter(node=>node.getClientRects().length);
+  const at=items.indexOf(current);
+  if (at<0) return;
+  event.preventDefault();
+  items[(at+offset+items.length)%items.length].focus();
+}
+
 export default function App() {
+  useEffect(installControlMotion, []);
   const language=useLanguage();
   const [deckEntry,setDeckEntry]=useState({kind:"cards",serial:0});
   const [draftSession, setDraftSession] = useState(0);
@@ -126,6 +161,8 @@ export default function App() {
     if(next==='library')setLibrarySource('presets');
     commitPage(next);
   }
+  const sidebarNav=useRef<HTMLElement>(null);
+  const [compactSidebar, setCompactSidebar] = useState(false);
   const [page, commitPage] = useState<Page>("studio"),
     [draft, setDraft] = useState<Scene>({
       name: "一颗小心意",
@@ -443,27 +480,39 @@ export default function App() {
     setPage(nativeOnly && id!=='stock' && id!=='ai-lighting' && id!=='air-paint'?'offline':'studio');
   }
   useEffect(()=>{window.scrollTo(0,0);},[page]);
-  const pageTitle = page === 'control-deck' ? (language==='en'?'Control Deck':'控制台') : page === 'key-buddy' ? (language==='en'?'Key Buddy':'键盘搭子') : page === 'desktop-shelf' ? (language==='en'?'Desktop Shelf':'桌面临时暂存台') : page === 'screen-awareness' ? (language==='en'?'Screen Awareness':'AI 屏幕感知') : page === 'smart-clipboard' ? (language==='en'?'Smart Clipboard':'智能剪贴板') : page === 'screen-replay' ? (language==='en'?'Instant Replay':'刚刚怎么了') : page === 'color-picker' ? (language==='en'?'Color Picker':'取色器') : page === 'dock-scenes' ? (language==='en'?'Dock Scenes':'Dock 场景') : page === 'voice-input' ? (language==='en'?'Voice Input':'语音输入') : page === 'features' ? (language==='en'?'Feature Center':'功能中心') : page === 'keyboard-pocket' ? '键盘口袋' : page === 'drag-convert' ? (language === 'en' ? 'Drag Convert' : '拖拽转换') : page === "music" ? "演奏模式" : page === "typing-sounds" ? "模拟声浪" : page === "selection-question" ? "智能框选" : creative ? "灯光创作" : page === "library" ? "作品库" : page === "codex" ? "AI 助手" : page === "game" ? "灯光游戏" : page === "settings" ? "设置" : "设备";
+  useEffect(()=>{
+    // Keep an entry opened from Feature Center visible in a long sidebar.
+    sidebarNav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({block:'nearest'});
+  },[page,compactSidebar]);
+  const pageFeature=features.find(item=>item.id===(creative?'studio':page));
+  const pageTitle=pageFeature ? (language==='en' ? pageFeature.en : pageFeature.zh)
+    : page==='features' ? (language==='en' ? 'Feature Center' : '功能中心')
+    : tr(page==='settings' ? '设置' : '设备');
   return (
     <KeyboardModuleContext.Provider value={state?.settings.airTopRightModule === "keycap" ? "keycap" : "rotary"}>
-    <div className="app-shell lab-v5" data-page={page} data-native={Boolean((window as Window & {webkit?:unknown}).webkit)}>
-      <aside className="sidebar">
+    <div className="app-shell lab-v5" onClickCapture={prepareSelection} onKeyDown={moveNavigationFocus} data-page={page} data-sidebar={compactSidebar?"icons":"full"} data-native={Boolean((window as Window & {webkit?:unknown}).webkit)}>
+      <aside className="sidebar" id="lab-sidebar">
         <div className="window-lights" aria-hidden="true"><i/><i/><i/></div>
         <div className="brand"><img className="brand-symbol" src="/nuphy-studio.png" alt="" width={32} height={32}/><span>NuPhy Lab</span></div>
-        <nav className="feature-sidebar-nav" aria-label={tr("主导航")}>
-          {addedFeatures.map(id=>{const feature=features.find(item=>item.id===id)!;const Icon=feature.icon;const active=id==='studio'?creative:page===id;const label=language==='en'?feature.en:feature.zh;return <button key={id} aria-label={label} title={label} className={active?'active':''} aria-current={active?'page':undefined} onClick={()=>{if(id==='music')setMusicEntry(null);if(id==='library')setLibraryFilter('all');setPage(id);}}><Icon size={18} strokeWidth={1.5}/><span>{label}</span></button>;})}
+        <nav ref={sidebarNav} className="feature-sidebar-nav" aria-label={tr("主导航")}>
+          {addedFeatures.map(id=>{const feature=features.find(item=>item.id===id)!;const active=id==='studio'?creative:page===id;const label=language==='en'?feature.en:feature.zh;return <button key={id} aria-label={label} title={label} className={active?'active':''} aria-current={active?'page':undefined} onClick={()=>{if(id==='music')setMusicEntry(null);if(id==='library')setLibraryFilter('all');setPage(id);}}><LabSymbol name={id}/><span>{label}</span></button>;})}
         </nav>
         <div className="sidebar-bottom">
-          <nav aria-label={language==='en'?'Feature Center':'功能中心'}><button title={language==='en'?'Feature Center':'功能中心'} aria-label={language==='en'?'Feature Center':'功能中心'} className={'feature-center-link '+(page==='features'?'active':'')} aria-current={page==='features'?'page':undefined} onClick={()=>setPage('features')}><LayoutGrid size={18} strokeWidth={1.5}/><span>{language==='en'?'Feature Center':'功能中心'}</span></button></nav>
-          <div className="sidebar-output sidebar-output-v7" role="status" data-connection-state={connectionDisplay.stateId}><span>{connectionCopy({zh:'键盘输出',en:'Keyboard output'})}</span><strong title={connectionSidebar(connectionDisplay)}>{connectionSidebar(connectionDisplay)}</strong></div>
+          <nav aria-label={language==='en'?'Feature Center':'功能中心'}><button title={language==='en'?'Feature Center':'功能中心'} aria-label={language==='en'?'Feature Center':'功能中心'} className={'feature-center-link '+(page==='features'?'active':'')} aria-current={page==='features'?'page':undefined} onClick={()=>setPage('features')}><LabSymbol name="features"/><span>{language==='en'?'Feature Center':'功能中心'}</span></button></nav>
+          <div className="sidebar-output sidebar-output-v7" role="status" data-connection-state={connectionDisplay.stateId}><i className="output-mark" aria-hidden="true"><AudioLines size={16}/></i><span>{connectionCopy({zh:'键盘输出',en:'Keyboard output'})}</span><strong title={connectionSidebar(connectionDisplay)}>{connectionSidebar(connectionDisplay)}</strong></div>
           <nav aria-label={tr("设备与设置")}>
-            <button aria-label={tr("设备")} title={tr("设备")} className={page === "device" ? "active" : ""} aria-current={page === "device" ? "page" : undefined} onClick={()=>setPage("device")}><Keyboard size={18} strokeWidth={1.5}/><span>{tr("设备")}</span></button>
-            <button aria-label={tr("设置")} title={tr("设置")} className={page === "settings" ? "active" : ""} aria-current={page === "settings" ? "page" : undefined} onClick={()=>{if(availableFirmwareUpdate(state))setSettingsTab('updates');setPage("settings");}}><SlidersHorizontal size={18} strokeWidth={1.5}/><span>{tr("设置")}</span>{availableFirmwareUpdate(state)&&<i className="settings-update-dot" aria-label={language==='en'?'Keyboard firmware update available':'键盘固件有可用更新'}/>}</button>
+            <button aria-label={tr("设备")} title={tr("设备")} className={page === "device" ? "active" : ""} aria-current={page === "device" ? "page" : undefined} onClick={()=>setPage("device")}><LabSymbol name="device"/><span>{tr("设备")}</span></button>
+            <button aria-label={tr("设置")} title={tr("设置")} className={page === "settings" ? "active" : ""} aria-current={page === "settings" ? "page" : undefined} onClick={()=>{if(availableFirmwareUpdate(state))setSettingsTab('updates');setPage("settings");}}><LabSymbol name="settings"/><span>{tr("设置")}</span>{availableFirmwareUpdate(state)&&<i className="settings-update-dot" aria-label={language==='en'?'Keyboard firmware update available':'键盘固件有可用更新'}/>}</button>
           </nav>
         </div>
       </aside>
       <main>
-        <header className="lab-page-header"><h1>{tr(pageTitle)}</h1><div className="lab-page-tools"><VoiceControl page={page} unavailable={exiting||!!serviceError||!state} command={command} read={readState} membership={voiceMembership} open={voiceNavigate}/><button className="lab-connection lab-connection-v7" data-connection-state={connectionDisplay.stateId} onClick={()=>setPage("device")}><Keyboard size={16} strokeWidth={1.5}/><span>{connectionHeader(connectionDisplay,state?.device.keycaps?.region)}</span></button></div></header>
+        <header className="lab-page-header">
+          <button type="button" className="sidebar-toggle" aria-expanded={!compactSidebar} aria-controls="lab-sidebar"
+            aria-label={language==='en'?'Sidebar':'侧边栏'}
+            title={compactSidebar?(language==='en'?'Expand sidebar':'展开侧边栏'):(language==='en'?'Collapse sidebar':'收起侧边栏')}
+            onClick={()=>setCompactSidebar(value=>!value)}><PanelLeft size={18} strokeWidth={1.7}/></button>
+          <h1>{pageTitle}</h1><div className="lab-page-tools"><VoiceControl page={page} unavailable={exiting||!!serviceError||!state} command={command} read={readState} membership={voiceMembership} open={voiceNavigate}/><button className="lab-connection lab-connection-v7" data-connection-state={connectionDisplay.stateId} onClick={()=>setPage("device")}><LabSymbol name="device" size={17}/><span>{connectionHeader(connectionDisplay,state?.device.keycaps?.region)}</span></button></div></header>
         {exiting && <div className="wireless-notice" role="status">{tr("正在完成当前操作…")}</div>}
         {!state&&!serviceError&&<div className="service-error" role="status">{tr('正在读取键盘与本机数据…')}</div>}
         {serviceError&&<div className="service-error service-error-v6" role="alert"><CircleAlert size={16}/><span>{tr('本地服务未响应：')}{tr(friendlyConnectionError(serviceError))}</span><Button kind="ghost" busy={checkingService} onClick={()=>{if(checkingService)return;setCheckingService(true);void refresh().finally(()=>setCheckingService(false));}}>{tr('重新检查')}</Button></div>}
@@ -473,8 +522,8 @@ export default function App() {
         <AudioPendingNotice onReturn={()=>setPage('audio')}/>
         {draftStorageIssue?.model===modelId&&<div className="service-error" role="alert"><CircleAlert size={16}/><span>{tr(draftStorageIssue.kind==='read'?'暂时无法读取本机草稿。原记录已保留，请重试读取。':'草稿自动保存失败。当前内容仍在本窗口，关闭前请重试或保存到作品库。')}</span><Button kind="ghost" onClick={()=>draftStorageIssue.kind==='read'?retryDraftRead():writeLocalDraft(modelId,draft)}>{tr(draftStorageIssue.kind==='read'?'重试读取':'重试自动保存')}</Button><Button kind="ghost" onClick={openSave}>{tr('保存作品')}</Button></div>}
         <div className="page-content" inert={exiting}>
-          {creative && <nav className="lab-tabs creative-tabs" aria-label={tr("灯光创作")}>
-            {tabs.map(([id,label])=><button key={id} data-voice-tab={id} aria-current={activeTab===id?'page':undefined} className={activeTab===id?'active':''} onClick={()=>selectStudioTab(id)}>{tr(label)}</button>)}
+          {creative && <nav className="lab-tabs creative-tabs lab-segments" aria-label={tr("灯光创作")}><GlassLens value={activeTab}/>
+            {tabs.map(([id,label])=><button key={id} data-voice-tab={id} aria-current={activeTab===id?'page':undefined} className={activeTab===id?'active':''} onClick={()=>selectStudioTab(id)}><ModeSymbol mode={id}/>{tr(label)}</button>)}
           </nav>}
           {creative && connectionDisplay.reason?.showWorkBody && <div className="wireless-notice">
             <p role="status">{connectionCopy(connectionDisplay.workBody)}</p>

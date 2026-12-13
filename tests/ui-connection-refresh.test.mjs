@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {deriveConnectionDisplay} from '../shared/connection-display.mjs';
+import * as deviceStatus from '../shared/device-status.mjs';
 import {createVMEnvironment, deferred} from './helpers/source-ui-vm.mjs';
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
@@ -12,12 +13,15 @@ const snapshot = (revision, {ready = true, enabled = true, mode = 'idle'} = {}) 
 
 async function fixture(state, {strict = false} = {}) {
   const messages = [], effects = [];
-  const f = {state, fetchState: () => f.state, reply: () => true};
-  const env = createVMEnvironment({'./KeyRecoveryPanel': {friendlyConnectionError: text => text}}, {globals: {
-    fetch: async url => {
+  const f = {state, commands: [], fetchState: () => f.state, reply: () => true};
+  const env = createVMEnvironment({'../../shared/device-status.mjs':deviceStatus, './KeyRecoveryPanel': {friendlyConnectionError: text => text}}, {globals: {
+    fetch: async (url, options) => {
       if (url.split('?')[0] === '/api/state') return {ok: true, json: () => f.fetchState(url)};
       if (url === '/api/layout') return {ok: true, json: () => []};
-      if (url === '/api/command') return {ok: true, json: () => ({result: 'done'})};
+      if (url === '/api/command') {
+        f.commands.push(JSON.parse(options.body));
+        return {ok: true, json: () => ({result: 'done'})};
+      }
       throw Error('Unexpected request: ' + url);
     },
   }});
@@ -73,6 +77,48 @@ test('restoring visibility refreshes immediately without overlapping a pending p
   f.env.document.dispatchEvent({type:'visibilitychange'});
   assert.equal(requests,1);
   assert.equal(f.env.timers.size,0);
+});
+
+test('a delayed lighting action belongs to the USB connection where the user started it', async t => {
+  const first = snapshot(1);
+  first.device.connectionSessionId = 'first-board';
+  const f = await fixture(first);
+  const ui = f.mount(); t.after(() => ui.unmount());
+  await turn();
+  const earlier = ui.render().command;
+  f.state = snapshot(2);
+  f.state.device.connectionSessionId = 'second-board';
+  await f.poll();
+  const current = ui.render().command;
+  for (const op of ['preview','play','triggerArm','nativeLighting','audioStart','stop','restore','gameInput']) {
+    await earlier({op});
+    assert.deepEqual(f.commands.at(-1), {op,connectionSessionId:'first-board'});
+  }
+  await current({op:'play'});
+  assert.equal(f.commands.at(-1).connectionSessionId, 'second-board');
+  await current({op:'play',connectionSessionId:'first-board'});
+  assert.equal(f.commands.at(-1).connectionSessionId, 'first-board');
+  await current({op:'settings',settings:{language:'en'}});
+  assert.equal(Object.hasOwn(f.commands.at(-1),'connectionSessionId'), false);
+});
+
+test('rapid polls reuse the exact layout they requested and refresh after a legend change', async t => {
+  const initial={...snapshot(1),layoutRevision:'original',scenesRevision:'saved',scenes:[]};
+  const f=await fixture(initial), ui=f.mount(); t.after(()=>ui.unmount());
+  await turn();
+  const first=ui.render().layout;
+  let url;
+  f.fetchState=value=>{url=value; return {...initial,layout:undefined,scenes:undefined};};
+  await f.poll();
+  assert.match(url,/layoutRevision=original/);
+  assert.strictEqual(ui.render().state.layout,initial.layout);
+  assert.strictEqual(ui.tree.layout,first);
+  f.fetchState=()=>({...initial,layoutRevision:'updated',layout:[{code:'F1',label:'New',index:0}]});
+  await f.poll();
+  assert.equal(ui.render().layout[0].label,'New');
+  f.fetchState=value=>value.includes('?')?{...initial,layoutRevision:'mismatch',layout:undefined}:initial;
+  await f.poll();
+  assert.deepEqual(ui.render().layout,initial.layout);
 });
 
 test('overlapping animation polls retain only works for the revision that supplied them', async t => {

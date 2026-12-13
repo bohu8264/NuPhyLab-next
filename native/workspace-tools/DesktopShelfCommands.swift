@@ -20,10 +20,16 @@ import AppKit
                 stack.frame=NSRect(x:0,y:0,width:270,height:90);name.widthAnchor.constraint(equalToConstant:264).isActive=true;alert.accessoryView=stack
                 alert.addButton(withTitle:t("保存","Save"));alert.addButton(withTitle:t("取消","Cancel"));alert.window.initialFirstResponder=name
                 guard alert.runModal() == .alertFirstButtonReturn else{return};let label=name.stringValue.trimmingCharacters(in:.whitespacesAndNewlines);guard !label.isEmpty else{throw ShelfFailure.invalid}
-                if fresh{try store.create(label)}
-                try store.customize(name:label,color:colors[color.indexOfSelectedItem],symbol:icons[icon.indexOfSelectedItem],pinned:store.active.pinned)
+                let tint = colors[color.indexOfSelectedItem], symbol = icons[icon.indexOfSelectedItem]
+                if fresh { try store.create(label,color:tint,symbol:symbol) }
+                else { try store.customize(name:label,color:tint,symbol:symbol,pinned:store.active.pinned) }
                 panel.markSelection([])
-            case "closeShelf":try store.closeActive(defaultName:t("我的暂存台","My shelf"));panel.markSelection([])
+                settingsChanged()
+            case "closeShelf":
+                try store.closeActive(defaultName:t("我的暂存台","My shelf"))
+                refreshCollection()
+                panel.markSelection([])
+                settingsChanged()
             case "restore":guard let recent=store.shelves.filter({$0.closed != nil}).max(by:{($0.closed ?? .distantPast)<($1.closed ?? .distantPast)}) else{return};select(recent.id)
             case "pin":let current=store.active;try store.customize(name:current.name,color:current.color,symbol:current.symbol,pinned:!current.pinned)
             case "view":set("thumb",!thumbnailView)

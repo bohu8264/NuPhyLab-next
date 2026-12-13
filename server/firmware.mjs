@@ -2,7 +2,7 @@ import {KEYBOARD_MODELS} from '../shared/keyboard-models.mjs';
 export const FIRMWARE_URL = "https://drive.nuphy.io/#/setting";
 export const FIRMWARE_API = "https://drive.nuphy.io/prod-api/api/nuphyIo/getLastFirmwareVersionsByType?businessId=1930212869851615233&type=1";
 // Hardware-tested version is distinct from protocol support and online latest.
-export const VERIFIED_FIRMWARE = "2.0.0.7";
+export const VERIFIED_FIRMWARE = KEYBOARD_MODELS['air75-v3'].qualifiedFirmware;
 // Official model catalog: /prod-api/api/nuphyIo/keyBoardList. Kick75 IO
 // identifies 19f5:1026 with keyBoardId 1930094363885735938 (checked 2026-10-29).
 export const FIRMWARE_MODELS = Object.freeze(Object.fromEntries(Object.entries(KEYBOARD_MODELS).map(([id,p])=>[id,Object.freeze({businessId:p.businessId,modelName:id === "air75-v3" ? "AIR75 V3" : p.name,verifiedVersion:['air75-v3','air75-v3-iso','kick75'].includes(id)?p.qualifiedFirmware:null,qualifiedVersion:p.qualifiedFirmware,qualifiedVersions:p.qualifiedFirmwares??[p.qualifiedFirmware],minimumVersion:p.minimumVersion})])));
@@ -140,14 +140,20 @@ export class FirmwareChecker {
     const hasChecked = entry.checkedAt !== null;
     const latestConfirmed = Boolean(model && hasChecked && entry.latest && !entry.error && !stale);
     const minimumRequired = model?.minimumVersion ?? null;
-    const latestSupported = latestConfirmed ? model.qualifiedVersions.includes(entry.latest.version) : null;
     // An old keyboard can lack the required protocol even when the official
     // service is unreachable. Numeric version evidence can recommend an upgrade
     // offline, but it must never grant per-key or function-key capabilities.
     const updateRequired = Boolean(canDetectFirmware && model && compareVersions(current, minimumRequired) === -1);
     const updateAvailable = Boolean(canDetectFirmware && latestConfirmed && comparison === -1);
-    const perKeyReady = Boolean(device.connected && model && current && !updateRequired && device.capabilities?.perKey === true);
-    const functionKeysReady = Boolean(device.connected && model && current && !updateRequired && device.capabilities?.functionKeyAdaptation === true);
+    const protocolReady = Boolean(device.connected && model && current && !updateRequired &&
+      device.readOnly !== true && device.protocolReady !== false && device.capabilities?.readProbeVerified !== false);
+    const perKeyReady = protocolReady && device.capabilities?.perKey === true;
+    const functionKeysReady = protocolReady && device.capabilities?.functionKeyAdaptation === true;
+    // Live evidence applies only to this keyboard and its installed version.
+    // Never advertise an untested upgrade just because an older build works.
+    const observedLatest = comparison === 0 && perKeyReady && device.protocolReady === true &&
+      device.capabilities?.readProbeVerified === true;
+    const latestSupported = latestConfirmed ? observedLatest || model.qualifiedVersions.includes(entry.latest.version) : null;
     const status = !canDetectFirmware ? "disconnected"
       : !model ? "unavailable"
       : entry.pending && !entry.latest ? "checking"

@@ -81,6 +81,13 @@ import WebKit
         guard await DesktopToolsChecks.wait(3,{ tools.watcher.status=="ready" }) else { throw ShelfFailure.invalid }
         _ = try await view.evaluateJavaScript("let f=document.querySelector('.shelf-collection select:last-child[aria-label=\"\(language == "en" ? "File type" : "文件类型")\"]'); f.value='documents'; f.dispatchEvent(new Event('change',{bubbles:true}));true")
         guard await DesktopToolsChecks.wait(3,{tools.loadCollection().rules.first?.filter == "documents"}) else { throw ShelfFailure.invalid }
+        let dest = ".shelf-collection select[aria-label=\"\(language == "en" ? "Destination shelf" : "目标暂存台")\"]"
+        guard let target = tools.store?.activeID else { throw ShelfFailure.unavailable }
+        tools.action("closeShelf",selected:[])
+        try await evaluate("document.querySelector('\(dest)').selectedOptions[0]?.disabled === true && document.querySelector('.shelf-collection [role=status]')?.textContent.includes('\(language == "en" ? "paused" : "暂停")')")
+        tools.action("restore",selected:[])
+        try await evaluate("document.querySelector('\(dest)').value==='\(target.uuidString)' && new Set([...document.querySelector('\(dest)').options].map(o=>o.textContent)).size===2")
+        guard await DesktopToolsChecks.wait(3,{tools.watcher.status=="ready"}) else { throw ShelfFailure.invalid }
         for width in [720, 1080] {
             window.setContentSize(NSSize(width: width, height: 708))
             try await evaluate("innerWidth===\(width) && document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector('.desktop-shelf').getBoundingClientRect().right<=innerWidth")

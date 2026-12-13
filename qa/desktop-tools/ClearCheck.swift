@@ -100,6 +100,13 @@ import AppKit
         QA.check("clearing last item returns to empty shelf", store.active.items.isEmpty && table.numberOfRows == 0 && button("Clear",window) == nil)
         try request(from:table)
         QA.check("empty shelf cannot open a destructive prompt", button("Clear",window) == nil)
+        let sameName = store.active.name
+        try store.create(sameName)
+        tools.panel.refresh()
+        let popup = QA.sub(window.contentView, NSPopUpButton.self).first { $0.selectedItem?.representedObject as? UUID == store.activeID }
+        let menuIDs = popup?.itemArray.compactMap { $0.representedObject as? UUID } ?? []
+        QA.check("same-name shelves remain independently selectable in the menu",
+                 Set(menuIDs) == Set(store.shelves.filter { $0.closed == nil }.map(\.id)))
     }
 
     private static func request(from table: NSTableView) throws {

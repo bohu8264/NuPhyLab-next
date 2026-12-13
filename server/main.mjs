@@ -15,7 +15,8 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { readFile, stat, mkdir, writeFile } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { targetsKeyboardOutput } from "../shared/device-status.mjs";
 import { Store, validateColors, validateAnimation, validateSettings } from "./storage.mjs";
 import { Hardware,hasUnownedFunctionKeyHistory } from "./hardware.mjs";
 import {ConnectionRecovery} from './connection-recovery.mjs';
@@ -629,8 +630,15 @@ function syncKeycapLayout() {
     setLayoutModel(device.modelId, keycaps.region, device.lightingProfile);
   return keycaps;
 }
-function state(knownScenesRevision) {
+// Layout arrays are immutable and cached per model, regional legend and profile.
+// A new process gets fresh IDs even when the client still has an old snapshot.
+let lastLayout, layoutRevision;
+function state(knownScenesRevision, knownLayoutRevision) {
   const keycaps = syncKeycapLayout();
+  if (layout !== lastLayout) {
+    lastLayout = layout;
+    layoutRevision = randomUUID();
+  }
   const works = store.sceneViewForModel(getLayoutModel());
   const codexState=codex.snapshot();
   const wholeTask=resolveWholeTask(codexState.tasks ?? [],store.data.settings,codexLights.selectedId);
@@ -639,7 +647,8 @@ function state(knownScenesRevision) {
   const codexLighting = agentLightingSnapshot('codex', codexLights, wholeTask, codexState.aggregate);
   const claudeLighting = agentLightingSnapshot('claude', claudeLights, claudeWhole, claudeState.aggregate);
   return {
-    layout,
+    layoutRevision,
+    layout: knownLayoutRevision === layoutRevision ? undefined : layout,
     device: {
       ...hardware.state,
       keycaps,
@@ -1598,7 +1607,7 @@ async function typingLightPreviewMap(expectedSession) {
 async function command(req) {
   if (req.op === 'typingLightPreviewMap') return typingLightPreviewMap(req.connectionSessionId);
   const editorId=typeof req.editorId==='string' && req.editorId.length<=80 ? req.editorId || undefined : undefined;
-  if((editorId || ['preview','play','audioStart','triggerArm'].includes(req.op)) && req.connectionSessionId!==undefined && req.connectionSessionId!==hardware.state.connectionSessionId)
+  if((editorId || targetsKeyboardOutput(req.op)) && req.connectionSessionId!==undefined && req.connectionSessionId!==hardware.state.connectionSessionId)
     throw new Error('键盘连接已更改，请重新打开作品。');
   const feature = ['preview','play','triggerArm','audioStart','nativeLighting'].includes(req.op) ? 'studio'
     : ['gameStart','gameRestart','gameSelect'].includes(req.op) ? 'game' : null;
@@ -2555,7 +2564,7 @@ const server = http.createServer(async (req, res) => {
     try {
       if(url.pathname.startsWith('/api/music/')){const result=await musicRoutes.handle(req,url);return json(res,result.status,result.body);}
       if (req.method === "GET" && url.pathname === "/api/state")
-        return json(res, 200, state(url.searchParams.get('scenesRevision')));
+        return json(res, 200, state(url.searchParams.get('scenesRevision'), url.searchParams.get('layoutRevision')));
       if (req.method === "GET" && url.pathname === "/api/host-state")
         return json(res, 200, hostState());
       if (req.method === "GET" && url.pathname === "/api/layout") {
@@ -2563,16 +2572,23 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, layout);
       }
       if (req.method === "POST" && url.pathname === "/api/command") {
-        let body = "";
-        for await (const chunk of req) {
-          body += chunk;
-          if (body.length > 8 * 1024 * 1024) {
+        // A scene name may span multiple packets. Bound the wire bytes and
+        // decode only the complete payload, without silently replacing text.
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req.iterator({destroyOnReturn:false})) {
+          size += chunk.length;
+          if (size > 8 * 1024 * 1024) {
+            req.resume();
             json(res, 413, { ok: false, error: "文件过大，最大 8 MB" });
             return;
           }
+          chunks.push(chunk);
         }
         let value;
         try {
+          const bytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, size);
+          const body = new TextDecoder('utf-8', {fatal:true}).decode(bytes);
           value = JSON.parse(body);
         } catch {
           throw new Error("数据不是有效的 JSON");

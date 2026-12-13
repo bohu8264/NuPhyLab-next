@@ -1,0 +1,155 @@
+/* The solid controls remain usable without a GPU. Only swap in the lens
+   after the compositor has supplied the first frame. */
+.lab-segments {
+  position:relative;
+  isolation:isolate;
+  touch-action:pan-y;
+  -webkit-user-select:none;
+  user-select:none;
+}
+body :is(.lab-library-categories,.lab-library-tabs,.unified-source,.effect-color-modes).lab-segments {
+  background:#f1f1f3;
+  border-radius:20px;
+  padding:3px;
+}
+body .lab-segments > button:not([data-segment-skip]) {
+  position:relative;
+  isolation:isolate;
+  z-index:0;
+  color:#525257;
+  border-radius:99px;
+  background:transparent !important;
+  box-shadow:none !important;
+  transition:color .12s;
+}
+body .lab-segments > button:not([data-segment-skip]):is(.active,.selected,[aria-selected=true],[aria-current=page],[aria-pressed=true]) {
+  color:#141415;
+  font-weight:600;
+}
+body .lab-segments > button:not([data-segment-skip]):is(.active,.selected,[aria-selected=true],[aria-current=page],[aria-pressed=true])::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  z-index:-1;
+  border-radius:inherit;
+  background:#fff;
+  box-shadow:var(--lens-edge,0 1px 3px #0002);
+}
+body .lab-segments > button:not(:disabled):hover,
+body .lab-segments > button[data-segment-target] {
+  background:#00000008 !important;
+  color:#121214;
+}
+.lab-segments:is([data-glass-moving],[data-glass-away]) > button::before { opacity:0; }
+body .lab-segments[data-glass-moving] > button:hover { background:transparent !important; }
+body .lab-segments[data-glass-traveling] > button { color:#444449; }
+.lab-segment-lens, .lab-control-lens { display:block; pointer-events:none; max-width:none; }
+.lab-control-lens { position:fixed; z-index:2147483645; width:0; height:0; }
+
+:is(body,.lab-v5,.overlay-v6) :is(button[role=switch],.ml-toggle .ml-switch) {
+  --switch-width:43px;
+  --switch-height:22px;
+  --knob-width:23px;
+  --knob-end:0px;
+  --switch-color:#cfcfd4;
+  box-sizing:border-box;
+  position:relative;
+  display:inline-flex;
+  flex:none;
+  align-items:center;
+  justify-content:flex-start;
+  min-width:0;
+  min-height:0;
+  width:var(--switch-width);
+  height:var(--switch-height);
+  padding:2px;
+  border:0;
+  border-radius:99px;
+  overflow:visible;
+  touch-action:pan-y;
+  -webkit-user-select:none;
+  user-select:none;
+  cursor:pointer;
+  box-shadow:inset 0 1px 2px #0000000b;
+  background:var(--switch-drag,var(--switch-color)) !important;
+  transition:none;
+}
+:is(body,.lab-v5,.overlay-v6) :is(.lvc-switch[role=switch],.ml-toggle .ml-switch,.selection-formal button[role=switch]) {
+  --switch-width:35px;
+  --switch-height:19px;
+  --knob-width:19px;
+}
+body .selection-formal .switch-field:has(button[role=switch]) { width:35px; }
+:is(body,.lab-v5,.overlay-v6) button[role=switch][aria-checked=true],
+:is(body,.lab-v5,.overlay-v6) .ml-toggle[aria-pressed=true] .ml-switch {
+  --knob-end:calc(var(--switch-width) - var(--knob-width) - 4px);
+  --switch-color:#000;
+}
+:is(body,.lab-v5,.overlay-v6) :is(button[role=switch],.ml-toggle .ml-switch) > :is(span,i) {
+  box-sizing:border-box;
+  position:absolute;
+  display:block;
+  top:2px;
+  left:2px;
+  width:var(--knob-width);
+  height:calc(var(--switch-height) - 4px);
+  margin:0;
+  border:0;
+  border-radius:99px;
+  pointer-events:none;
+  background:white;
+  box-shadow:0 1px 3px #0002,0 0 0 .5px #0001;
+  transform:translateX(var(--knob-drag,var(--knob-end))) !important;
+  transition:none;
+}
+:is(button[role=switch],.ml-switch)[data-glass-thumb] > :is(span,i) { opacity:0; }
+body :is(button[role=switch],input[type=range]):disabled { cursor:default; }
+
+/* Preserve native range tracking, keyboard steps and change events. */
+:is(body,.lab-v5,.overlay-v6,.lab-v5 .music-lab) input[type=range] {
+  --knob-width:28px;
+  -webkit-appearance:none;
+  appearance:none;
+  box-sizing:border-box;
+  min-width:0;
+  min-height:20px;
+  height:20px;
+  margin-inline:0;
+  padding:0;
+  border:0;
+  border-radius:99px;
+  background:transparent !important;
+  box-shadow:none;
+  cursor:pointer;
+  touch-action:pan-y;
+}
+:is(body,.lab-v5,.overlay-v6,.lab-v5 .music-lab) input[type=range]::-webkit-slider-runnable-track {
+  -webkit-appearance:none;
+  height:6px;
+  border:0;
+  border-radius:99px;
+  background:linear-gradient(to right,var(--range-ink,#1d1d1f) var(--range-progress,0%),#dedede var(--range-progress,0%));
+}
+:is(body,.lab-v5,.overlay-v6,.lab-v5 .music-lab) input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance:none;
+  appearance:none;
+  box-sizing:border-box;
+  width:var(--knob-width);
+  height:16px;
+  margin-top:-5px;
+  border:none;
+  border-radius:99px;
+  background:white;
+  box-shadow:0 1px 3px #0002,0 0 0 .5px #0002;
+  transform:none;
+  transition:none;
+}
+:is(body,.lab-v5,.overlay-v6,.lab-v5 .music-lab) input[type=range][data-glass-thumb]::-webkit-slider-thumb { opacity:0; }
+@media (prefers-contrast:more), (forced-colors:active) {
+  body button[role=switch],body .ml-switch,body .lab-segments > button::before,
+  :is(body,.lab-v5,.overlay-v6,.lab-v5 .music-lab) input[type=range]::-webkit-slider-thumb { outline:1px solid currentColor; }
+}
+@media (prefers-reduced-motion:reduce) {
+  body .lab-segments > button:not([data-segment-skip]) { transition:none; }
+}

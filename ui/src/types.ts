@@ -114,6 +114,7 @@ export type GameState = {
 };
 export type AppState = {
   layout?: Key[];
+  layoutRevision?: string;
   audio?: import("./AudioPanel").AudioState;
   bluetooth?: {connected:boolean;status:'connected'|'disconnected'|'ambiguous'|'unavailable';count:number;error:string|null};
   ambientLighting?: AmbientLightingState;

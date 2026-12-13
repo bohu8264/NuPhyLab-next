@@ -1,3 +1,5 @@
+import { rangeStyle } from "./rangeStyle";
+import { GlassLens } from "./third-party/liquid-glass/glass-lens";
 import {useEffect, useId, useRef, useState} from 'react';
 import {ArrowLeft, Check, ChevronRight, Play, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Square, Star, Volume2, VolumeX} from 'lucide-react';
 import {useLanguage} from './i18n';
@@ -106,7 +108,7 @@ export function SoundRange({label,value,max=100,disabled,onCommit,voiceId}:{voic
   const flush=()=>{if(timer.current!==null)clearTimeout(timer.current);timer.current=null;if(current.current!==last.current){last.current=current.current;commitRef.current(current.current);}};
   useEffect(()=>{if(!disabled&&timer.current===null){current.current=value;last.current=value;setDraft(value);}},[value,disabled]);
   useEffect(()=>()=>{flush();},[]);
-  return <div className="ts-range"><label htmlFor={id}>{label}</label><input data-voice-control={voiceId} data-voice-saved={value} id={id} aria-label={label} type="range" min={0} max={max} step={1} value={draft} disabled={disabled}
+  return <div className="ts-range"><label htmlFor={id}>{label}</label><input data-voice-control={voiceId} data-voice-saved={value} id={id} aria-label={label} type="range" style={rangeStyle(draft,0,max)} min={0} max={max} step={1} value={draft} disabled={disabled}
     onChange={event=>{const next=Number(event.target.value);current.current=next;setDraft(next);if(timer.current!==null)clearTimeout(timer.current);timer.current=setTimeout(flush,200);}}
     onPointerUp={flush} onKeyUp={flush} onBlur={flush}/><output htmlFor={id}>{draft}%</output></div>;
 }
@@ -138,10 +140,18 @@ export function TypingSounds() {
     </div>
     <div className={'ts-status'+(readiness.permission||readiness.retry?' ts-notice':'')} role="status"><span>{readiness.detail}</span><div>{readiness.permission&&<button type="button" disabled={disabled} onClick={()=>void run('permission')}>{say('前往系统设置','Open System Settings')}<ChevronRight size={14}/></button>}{readiness.retry&&<button type="button" disabled={busy} onClick={()=>void run('refresh')}>{say('重新检查','Check again')}</button>}</div></div>
     {failed&&status&&<div className="ts-operation-error" role="alert">{typingIssue(failureCode,en)}</div>}
-    <nav className="ts-view-nav" aria-label={say('声音视图','Sound views')}>{view!=='home'&&<button type="button" onClick={()=>setView('home')}><ArrowLeft size={14}/>{say('返回','Back')}</button>}<button type="button" aria-current={view==='home'?'page':undefined} onClick={()=>setView('home')}>{say('推荐听感','Recommended')}</button><button type="button" aria-current={view==='library'?'page':undefined} onClick={()=>setView('library')}>{say('声音库','Sound library')}</button><button type="button" aria-current={view==='tuning'?'page':undefined} onClick={()=>setView('tuning')}><SlidersHorizontal size={14}/>{say('大键调音','Key tuning')}</button></nav>
+    <div className="ts-view-bar">
+      <nav className="ts-view-nav lab-segments" aria-label={say('声音视图','Sound views')}>
+        <GlassLens value={view}/>
+        <button type="button" aria-current={view==='home'?'page':undefined} onClick={()=>setView('home')}>{say('推荐听感','Recommended')}</button>
+        <button type="button" aria-current={view==='library'?'page':undefined} onClick={()=>setView('library')}>{say('声音库','Sound library')}</button>
+        <button type="button" aria-current={view==='tuning'?'page':undefined} onClick={()=>setView('tuning')}><SlidersHorizontal size={14}/>{say('大键调音','Key tuning')}</button>
+      </nav>
+      {view!=='home'&&<button className="ts-back" type="button" onClick={()=>setView('home')}><ArrowLeft size={14}/>{say('返回','Back')}</button>}
+    </div>
     {view==='home'&&<><div className="ts-section-title"><h2>{say('推荐听感','Recommended sounds')}</h2><button type="button" onClick={()=>setView('library')}>{say('查看全部','Browse all')}<ChevronRight size={14}/></button></div><div className="ts-card-grid">{suggestions.map(card)}</div>{!suggestions.length&&<p className="ts-empty">{say('声音库尚未就绪，请重新检查。','The sound library is not ready. Please check again.')}</p>}</>}
     {view==='library'&&<div className="ts-library"><div className="ts-library-tools"><h2>{say('声音库','Sound library')}<small>{say(`${categories.length} 类 · ${packs.length} 款声音`,`${categories.length} categories · ${packs.length} sounds`)}</small></h2><button type="button" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(!favoritesOnly)}><Star size={14}/>{say('收藏','Favorites')}</button><label className="ts-search"><Search size={15}/><input type="search" value={query} aria-label={say('搜索声音或听感','Search sounds or character')} placeholder={say('搜索声音或听感','Search sounds or character')} onChange={e=>setQuery(e.target.value)}/></label></div>
-      <div className="ts-categories" aria-label={say('听感类别','Sound categories')}><button type="button" aria-pressed={category==='all'} onClick={()=>setCategory('all')}>{say('全部','All')}</button>{categories.map(c=><button type="button" key={c.id} aria-pressed={category===c.id} onClick={()=>setCategory(c.id)}>{en?c.en:c.zh}</button>)}</div>
+      <div className="ts-categories lab-segments" aria-label={say('听感类别','Sound categories')}><GlassLens value={category}/><button type="button" aria-pressed={category==='all'} onClick={()=>setCategory('all')}>{say('全部','All')}</button>{categories.map(c=><button type="button" key={c.id} aria-pressed={category===c.id} onClick={()=>setCategory(c.id)}>{en?c.en:c.zh}</button>)}</div>
       {categories.map(c=>{const group=visible.filter(p=>p.category===c.id);return group.length>0&&<section className="ts-sound-group" key={c.id}><div className="ts-section-title"><h3>{en?c.en:c.zh}</h3><span>{say(`${group.length} 款`,`${group.length} sounds`)}</span></div><div className="ts-card-grid">{group.map(card)}</div></section>;})}
       {!visible.length&&<div className="ts-empty"><p>{favoritesOnly?say('这里还没有收藏的声音。','No favorite sounds here yet.'):say('没有找到声音。','No sounds found.')}</p><button type="button" onClick={()=>{setQuery('');setCategory('all');setFavoritesOnly(false);}}>{say('清除筛选','Clear filters')}</button></div>}</div>}
     <div className="ts-section-title"><h2>{view==='tuning'?say('逐键试听与调音','Preview and tune keys'):say('按键试听','Try individual keys')}</h2>{view!=='tuning'&&<button type="button" onClick={()=>setView('tuning')}>{say('调节大键','Tune large keys')}<ChevronRight size={14}/></button>}</div>

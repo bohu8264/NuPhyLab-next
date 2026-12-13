@@ -53,6 +53,7 @@ export function OfficialDriverAccess({compact=false,label}:{prepared?:boolean;co
 }
 export function StartupGuide({state,command,disabled=false}:{state:AppState|null;command:Command;disabled?:boolean}){
   const copy=useStartupCopy();
+  const [permissionNoticeHidden,hidePermissionNotice]=useState(false);
   const [permissionOpen,setPermissionOpen]=useState(false),[permissionBusy,setPermissionBusy]=useState<Permission|'refresh'|null>(null),[permissionError,setPermissionError]=useState('');
   const [firmware,setFirmware]=useState<FirmwarePrompt|null>(null),[firmwareOpen,setFirmwareOpen]=useState(false),[opening,setOpening]=useState(false),[awaitingUpdate,setAwaitingUpdate]=useState(false),[driver,setDriver]=useState<OfficialDriverResult|null>(null),[openFailed,setOpenFailed]=useState(false),[reconnecting,setReconnecting]=useState(false),[reconnectFailed,setReconnectFailed]=useState(false);
   const prompted=useRef(false),initialCheck=useRef(false),attempted=useRef(new Set<string>()),handoff=useRef(0),alive=useRef(true),latest=useRef(state);latest.current=state;
@@ -93,7 +94,7 @@ export function StartupGuide({state,command,disabled=false}:{state:AppState|null
   const hasState=state!==null;
   useEffect(()=>{if(disabled||!hasState||permissionsReady)return;return watchPermissionRefresh({refresh:()=>refreshAppPermissions(command,{silent:true}),isVisible:()=>!document.hidden,windowTarget:window,documentTarget:document});},[disabled,hasState,permissionsReady,command]);
   useEffect(()=>{if(disabled||!permissionKnown||permissionsReady||prompted.current||firmwareOpen||candidate||awaitingUpdate)return;prompted.current=true;setPermissionOpen(true);},[disabled,permissionKnown,permissionsReady,firmwareOpen,candidate?.key,awaitingUpdate]);
-  useEffect(()=>{if(permissionsReady){setPermissionError('');setPermissionOpen(false);}},[permissionsReady]);
+  useEffect(()=>{if(permissionsReady){setPermissionError('');setPermissionOpen(false);hidePermissionNotice(false);}},[permissionsReady]);
   const closeFirmware=()=>{if(!opening)setFirmwareOpen(false);};
   const refresh=async()=>{if(permissionBusy)return;setPermissionBusy('refresh');setPermissionError('');try{await refreshAppPermissions(command,{silent:true});}catch{setPermissionError(copy('暂时无法检查权限，请稍后重试。','Could not check permissions. Try again shortly.'));}finally{setPermissionBusy(null);}};
   const allow=async(permission:Permission)=>{if(permissionBusy)return;setPermissionBusy(permission);setPermissionError('');try{await requestAppPermission(command,permission,{silent:true});}catch{setPermissionError(copy('请在系统设置中允许 NuPhy Lab，然后返回软件。','Allow NuPhy Lab in System Settings, then return here.'));}finally{setPermissionBusy(null);}};
@@ -105,7 +106,9 @@ export function StartupGuide({state,command,disabled=false}:{state:AppState|null
   if(disabled)return null;
   return <>
     {awaitingUpdate&&!ready&&!firmwareOpen?<div className="startup-notice firmware-notice" role="status"><Keyboard size={17}/><span>{copy('完成更新后，关闭 NuPhyIO，再返回软件。','After updating, close NuPhyIO and return here.')}{driver?.prepareError&&<small>{copy('请关闭其他键盘设置程序，重新插拔键盘后再更新。','Close other keyboard apps and reconnect the cable before updating.')}</small>}{reconnectFailed&&<small>{copy('暂时无法连接，请重新插拔键盘后再试。','Could not connect. Reconnect the cable and try again.')}</small>}</span><Button busy={reconnecting} onClick={()=>run(reconnect())}>{copy('已更新，重新连接','Updated — reconnect')}</Button></div>:candidate&&!firmwareOpen&&<div className="startup-notice firmware-notice" role="status"><CircleAlert size={17}/><span>{copy('请前往 NuPhyIO 更新键盘固件。','Update your keyboard firmware in NuPhyIO.')}</span><Button onClick={()=>{setFirmware(candidate);setFirmwareOpen(true);}}>{copy('前往更新','Update firmware')}</Button></div>}
-    {permissionKnown&&!permissionsReady&&!firmwareOpen&&!awaitingUpdate&&<div className="startup-notice" role="status"><ShieldCheck size={17}/><span>{applying?t('正在应用系统授权…'):needsReopen?t('系统授权已开启，快捷操作尚未就绪。'):copy('完成 macOS 授权后即可使用功能键和快捷操作。','Allow macOS permissions to use function keys and shortcuts.')}</span><Button kind="ghost" onClick={()=>setPermissionOpen(true)}>{copy('授权设置','Permission setup')}</Button></div>}
+    {permissionKnown&&!permissionsReady&&!permissionOpen&&!firmwareOpen&&!awaitingUpdate&&(!permissionNoticeHidden||applying||needsReopen)&&<div className="startup-notice" role="status"><ShieldCheck size={17}/><span>{applying?t('正在应用系统授权…'):needsReopen?t('系统授权已开启，快捷操作尚未就绪。'):copy('完成 macOS 授权后即可使用功能键和快捷操作。','Allow macOS permissions to use function keys and shortcuts.')}</span><Button kind="ghost" onClick={()=>setPermissionOpen(true)}>{copy('授权设置','Permission setup')}</Button>
+        {!applying&&!needsReopen&&<Button kind="ghost" onClick={()=>hidePermissionNotice(true)}>{copy('关闭提示','Dismiss')}</Button>}
+      </div>}
     {firmwareOpen&&firmware&&!ready&&<Modal title={copy('请更新键盘固件','Update keyboard firmware')} width={560} busy={opening} initialFocus="title" className="settings-overlay-v6" onClose={closeFirmware} footer={<>
       <Button kind="ghost" disabled={opening} onClick={closeFirmware}>{copy('稍后','Later')}</Button><Button kind="primary" busy={opening} onClick={()=>run(visit())}>{copy(opening?'正在打开…':'前往 NuPhyIO 更新',opening?'Opening…':'Update in NuPhyIO')}</Button>
     </>}>

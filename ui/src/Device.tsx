@@ -1,3 +1,4 @@
+import { GlassLens } from "./third-party/liquid-glass/glass-lens";
 import {KeycapPicker} from "./KeyboardConnectionNotice";
 import {FirmwareManagement} from './FirmwareManagement';
 import {blank,getLayoutModel} from '../../shared/layout.mjs';
@@ -172,11 +173,11 @@ export function Device({ state, command, serviceError, layout = state?.layout ||
         {state&&connected&&device?.modelId==='air75-v3-iso'&&<section className="lab-module-section"><KeycapPicker key={device.connectionSessionId} state={state} command={command}/></section>}
         {hasModule && <section className="lab-module-section">
           <h3>{copy("右上角模块", "Top-right module")}</h3>
-          <div className="lab-module-options" role="group" aria-label={copy("右上角模块", "Top-right module")}>
+          <div className="lab-module-options lab-segments" role="group" aria-label={copy("右上角模块", "Top-right module")}><GlassLens value={module}/>
             <button type="button" aria-pressed={module === "rotary"} disabled={!state || Boolean(busy)} onClick={() => run(changeModule("rotary"))}>{copy("旋钮", "Knob")}</button>
             <button type="button" aria-pressed={module === "keycap"} disabled={!state || Boolean(busy)} onClick={() => run(changeModule("keycap"))}>{copy("键帽", "Keycap")}</button>
           </div>
-          <p>{copy("手动选择当前安装的模块。", "Choose the module you installed.")}<br/>{copy("仅调整预览外观，不更改按键功能。", "Preview only. Key functions stay the same.")}</p>
+          <p>{copy("仅改变预览，不影响实际按键。", "Only changes the preview.")}</p>
         </section>}
         <section className="lab-device-firmware">
           <h3>{firmwareUnconfirmed?`${copy("上次状态","Last known state")} · `:""}{copy("键盘固件", "Keyboard firmware")}</h3>

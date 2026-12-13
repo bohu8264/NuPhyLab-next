@@ -145,6 +145,7 @@ import ApplicationServices
                 try await DesktopToolsWebCheck.run(base:base,endpoint:endpoint,language:CommandLine.arguments[4])
                 check("WebKit settings",true)
             }else if CommandLine.arguments.dropFirst(2).first=="clear"{try await DesktopShelfClearCheck.run(base:base)}
+            else if CommandLine.arguments.dropFirst(2).first=="collection"{try await DesktopShelfCollectionCheck.run(base:base)}
             else if CommandLine.arguments.dropFirst(2).first=="transfer"{try await DesktopToolsTransferCheck.run(base:base)}else{try await run()}
         }catch{details["error"]=error.localizedDescription;check("suite completed",false)};report();app.stop(nil);let e=NSEvent.otherEvent(with:.applicationDefined,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,subtype:0,data1:0,data2:0);if let e{app.postEvent(e,atStart:false)}}
         app.run()

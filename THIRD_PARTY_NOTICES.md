@@ -101,3 +101,33 @@ Build headers: upstream v3.7.4, native/drag/archive-headers/ORIGIN.json. Runtime
 WebP 图片编码使用内置的 libwebp，BSD 许可及专利授权随包附带。
 WebP image encoding uses the bundled libwebp library. Its BSD license and patent grant are included in `drag-convert-licenses/libwebp-COPYING.txt` and `libwebp-PATENTS.txt`.
 Source: https://chromium.googlesource.com/webm/libwebp/
+
+## Liquid Glass UI
+
+The Mac UI uses the Liquid Glass UI 3.4 glass engine, DOM snapshot and React glass layer by Bilal Abdullah Gürşen, distributed under the MIT License.
+
+Source: <https://github.com/bilalgursen/liquid-glass>
+
+The desktop version adapts GlassLens (Tabs), Switch, RangeSlider and the controls/glass physics and drawing helpers. All three use a shared renderer. NuPhy Lab supplies native HTML inputs, gesture handling, accessibility fallbacks and its own theme.
+
+MIT License
+
+Copyright (c) 2026 Bilal Abdullah Gürşen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

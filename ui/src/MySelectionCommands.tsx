@@ -1,3 +1,4 @@
+import { GlassLens } from "./third-party/liquid-glass/glass-lens";
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Copy, Pencil, Pin, Plus, Trash2, X } from 'lucide-react';
 import { Button, Modal } from './primitives';
@@ -125,7 +126,7 @@ export function SmartSelectionPage() {
     const en = useLanguage() === 'en';
     const [tab, setTab] = useState<'region' | 'commands'>('region');
     return <>
-      <nav className="lab-tabs mc-tabs" aria-label={en ? 'Smart Selection' : '智能框选'}>
+      <nav className="lab-tabs mc-tabs lab-segments" aria-label={en ? 'Smart Selection' : '智能框选'}><GlassLens value={tab}/>
         <button type="button" className={tab === 'region' ? 'active' : ''} aria-pressed={tab === 'region'} onClick={() => setTab('region')}>{en ? 'Screen selection' : '屏幕框选'}</button>
         <button type="button" className={tab === 'commands' ? 'active' : ''} aria-pressed={tab === 'commands'} onClick={() => setTab('commands')}>{en ? 'My Commands' : '我的指令'}</button>
       </nav>

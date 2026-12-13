@@ -3,25 +3,38 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { LoaderCircle, X } from "lucide-react";
+import { ActionLens, LabLens } from "./LabGlass";
+export { LabLens, ModeSymbol } from "./LabGlass";
+
 export function Button({
   children,
   kind = "secondary",
   icon,
   busy,
+  glass,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   kind?: "primary" | "secondary" | "ghost" | "danger";
   icon?: ReactNode;
   busy?: boolean;
+  glass?: "action" | "clear";
 }) {
   return (
     <button
       {...props}
       className={`button ${kind} ${props.className || ""}`}
+      data-optic={glass}
+      data-glass-host={glass ? "" : undefined}
+      data-glass-tempo={glass ? "quick" : undefined}
       disabled={props.disabled || busy}
     >
-      {tr(busy ? <LoaderCircle size={16} className="spin" /> : icon)}
-      {tr(children)}
+      {glass === "action" ? (
+        <ActionLens busy={busy} icon={busy ? <LoaderCircle size={16} className="spin" /> : icon}>{tr(children)}</ActionLens>
+      ) : <>
+        {glass === "clear" && <LabLens scope=".v5-work-row" />}
+        {tr(busy ? <LoaderCircle size={16} className="spin" /> : icon)}
+        {tr(children)}
+      </>}
     </button>
   );
 }

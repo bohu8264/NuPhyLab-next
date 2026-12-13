@@ -83,7 +83,7 @@ export function KeyBuddySettings({onModels}:{onModels:()=>void}) {
     </div>
     <div className="replay-controls buddy-gallery">
       <div className="replay-row buddy-gallery-title"><strong>{t('选择猫咪','Choose a cat')}</strong>
-        <Button disabled={pending||editor} onClick={()=>{setEditor(true);setError('')}}><Camera size={15}/>{t('生成我家的猫','Create my cat')}</Button></div>
+        <Button kind="primary" glass="action" icon={<Camera size={15}/>} disabled={pending||editor} onClick={()=>{setEditor(true);setError('')}}>{t('生成我家的猫','Create my cat')}</Button></div>
       <div className="buddy-cats">{choices.map(([id,zh,english])=><button key={id} type="button" className="buddy-cat"
         aria-pressed={(state?.preview??state?.cat)===id} disabled={pending}
         onClick={()=>{setEditor(false);void change('preview',id)}}>

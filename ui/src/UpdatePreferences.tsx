@@ -33,7 +33,10 @@ export function UpdatePreferences({state,command}:{state:AppState|null;command:C
   return <div className="lab-update-preferences">
     <section className="lab-setting-panel lab-update-panel" aria-label={copy('软件更新','Software updates')}>
       <div className="lab-setting-row lab-app-update-row"><div className="lab-app-update-brand"><img src="/nuphy-studio.png" alt="" width={48} height={48}/><div><h2>NuPhy Lab</h2><p>{copy('当前版本','Installed version')} {state?.build?.version||packageInfo.version}</p></div></div><Button busy={checking} onClick={()=>run(checkApp())}>{copy('检查软件更新','Check app updates')}</Button></div>
-      <p>{copy('发现新版本时会显示版本号和该版更新说明，可选择更新或稍后。选择稍后后，同一版本 24 小时内不再自动提醒；手动检查仍可打开。选择跳过此版本后，只会自动提醒更新的版本。','New versions show their version number and release notes, with Update or Later. Later pauses automatic reminders for that version for 24 hours; manual checks remain available. Skip This Version silences that version until a newer one is available.')}</p>
+      <details className="update-reminders">
+        <summary>{copy('更新提醒规则','Update reminders')}</summary>
+        <p>{copy('选「稍后」会暂停提醒 24 小时。选「跳过此版本」后，下个版本再提醒。你可以随时手动检查更新。','Later pauses reminders for 24 hours. Skip This Version waits for a newer release. You can check manually at any time.')}</p>
+      </details>
     </section>
     <section className="lab-setting-panel lab-update-panel" aria-label={copy('键盘固件','Keyboard firmware')}>
       <div className="lab-setting-row"><div><h3>{copy('键盘固件','Keyboard firmware')}{update&&<span className="lab-firmware-update-label">{copy('有可用更新','Update available')}</span>}</h3><p role="status">{firmwareStatus}</p></div><Button disabled={!identified||fw?.checking} busy={checkingFirmware||fw?.checking} onClick={()=>run(checkFirmware())}>{copy('检查固件','Check firmware')}</Button></div>
