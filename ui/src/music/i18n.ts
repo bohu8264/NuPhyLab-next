@@ -9,8 +9,6 @@ export function mt(value:string|undefined):string{
  if(language()!=='en')return reverse[value]??value;
  if(Object.hasOwn(catalog,value))return catalog[value];
  if(value.includes(' · ')){const pieces=value.split(' · ');if(pieces.every(p=>Object.hasOwn(catalog,p)))return pieces.map(p=>catalog[p]).join(' · ');}
- const count=value.match(/^(\d+) 首原创作品，从喜欢的节奏开始改编。$/);
- if(count)return catalog['{0} 首原创作品，从喜欢的节奏开始改编。'].replace('{0}',count[1]);
  for(const [key,target] of Object.entries(catalog))if(key.endsWith('：')&&value.startsWith(key))return target+value.slice(key.length);
  return value;
 }

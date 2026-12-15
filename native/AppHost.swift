@@ -656,6 +656,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     let voiceControl = LabVoiceControl(hasKey: LabKeychain.has, readKey: LabKeychain.read)
     lazy var colorPicker = LabColorPicker(directory:dataDirectory)
     lazy var keyBuddy = KeyBuddy()
+    private lazy var phoneTrackpad: PhoneTrackpad = {
+        let pad = PhoneTrackpad()
+        pad.sessionAvailable = { [weak self] in
+            guard let self else { return false }
+            return !self.terminating && !self.applicationQuitPending && !self.preparingUpdate
+                && !self.keySessionSuspended && self.assistInterruptions.isEmpty
+                && self.addedFeatures.contains("phone-trackpad") && !IsSecureEventInputEnabled()
+        }
+        pad.changed = { [weak self] in self?.updateTrackpadMenu() }
+        return pad
+    }()
     lazy var controlDeck=ControlDeck(directory:dataDirectory.appendingPathComponent("control-deck"))
     private var deckDevice:[String:Any]=[:], deckEntries:[[String:Any]]=[], deckBrightness:Int?, deckTaskCount:Int?
     let lightingDesigner = LightingDesigner()
@@ -779,6 +790,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"screenReplay")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"mySelectionCommands")
         config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"controlDeck")
+        config.userContentController.addScriptMessageHandler(self, contentWorld:.page, name:"phoneTrackpad")
         configureControlDeck()
         dragConvert.updateLanguage(english:english)
         dragConvert.canPresent = { [weak self] in self?.dragPresentationAllowed ?? false }
@@ -1198,6 +1210,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         tray.addItem(NSMenuItem.separator());tray.addItem(withTitle:self.T("退出 NuPhy Lab"),action:#selector(quit),keyEquivalent:"")
         for item in tray.items {item.target=self};statusItem.menu=tray
         updateReplayMenu()
+        updateTrackpadMenu()
+    }
+    @objc private func stopTrackpad() { phoneTrackpad.stop() }
+    private func updateTrackpadMenu() {
+        guard let tray = statusItem?.menu else { return }
+        if let item = tray.item(withTag:4103) { tray.removeItem(item) }
+        guard phoneTrackpad.running else { return }
+        let stop = NSMenuItem(title:english ? "Stop Phone Trackpad" : "停止手机触控板",
+                              action:#selector(stopTrackpad),keyEquivalent:"")
+        stop.tag=4103; stop.target=self; tray.insertItem(stop,at:1)
     }
     private func updateReplayMenu() {
         guard let tray = statusItem?.menu else { return }
@@ -1536,6 +1558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func screenSessionInterrupted(_ note: Notification) {
         interruptAirPainting()
         stopPreviewFunctionRow()
+        phoneTrackpad.stop("locked")
         assistInterruptions.insert(note.name.rawValue); assist.setSessionAvailable(false); keyBuddy.setSessionAvailable(false); controlDeck.setSession(false); desktopTools.setSessionAvailable(false)
         myCommands.interrupt(); screenReplay.interrupt()
     }
@@ -1550,7 +1573,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func suspendReplay() { screenReplay.interrupt() }
     @objc private func replayDisplaysChanged() { screenReplay.displaysChanged() }
     @objc private func saveReplay() { screenReplay.save() }
-    @objc func willSleep(){ interruptAirPainting();stopPreviewFunctionRow();assist.setSessionAvailable(false); keyBuddy.setSessionAvailable(false); controlDeck.setSession(false); desktopTools.setSessionAvailable(false); myCommands.interrupt(); screenReplay.interrupt();colorPicker.interrupt();voiceControl.cancel();voiceInput.cancel();voiceInput.suspend(); dragConvert.suspend();pocket.suspend(); stopMusic(suspend:true); selectionLab.cancel(); keySessionSuspended=true;setHotkeysEnabled(false);audioCapture.stop();pendingAudio=nil }
+    @objc func willSleep(){ phoneTrackpad.stop("locked");interruptAirPainting();stopPreviewFunctionRow();assist.setSessionAvailable(false); keyBuddy.setSessionAvailable(false); controlDeck.setSession(false); desktopTools.setSessionAvailable(false); myCommands.interrupt(); screenReplay.interrupt();colorPicker.interrupt();voiceControl.cancel();voiceInput.cancel();voiceInput.suspend(); dragConvert.suspend();pocket.suspend(); stopMusic(suspend:true); selectionLab.cancel(); keySessionSuspended=true;setHotkeysEnabled(false);audioCapture.stop();pendingAudio=nil }
     @objc func didWake(){ voiceInput.resume(); keySessionSuspended=false;refreshPreviewFunctionRow();assist.setSessionAvailable(assistInterruptions.isEmpty);keyBuddy.setSessionAvailable(assistInterruptions.isEmpty);controlDeck.setSession(assistInterruptions.isEmpty);desktopTools.setSessionAvailable(assistInterruptions.isEmpty);if !terminating && !preparingUpdate && !updateInstallCommitted && !updateAbortRecoveryRequested {dragConvert.resume();pocket.resume();post(["op":"resumeConnection"]);refreshHotkeys()} }
     func post(_ data:[String:Any]){guard let base=baseURL else{return};var request=URLRequest(url:base.appendingPathComponent("api/command"));request.httpMethod="POST";request.setValue(apiToken,forHTTPHeaderField:"X-Air-Token");request.setValue("application/json",forHTTPHeaderField:"Content-Type");request.httpBody=try? JSONSerialization.data(withJSONObject:data);URLSession.shared.dataTask(with:request).resume()}
     func activateSlot(_ index:Int,phase:String="down",gesture:NativeKeyGesture?=nil,
@@ -1865,7 +1888,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         typingSounds.setPaused("music",active:false)
         web?.evaluateJavaScript("window.dispatchEvent(new Event('nuphylab:music-release'))",completionHandler:nil)
     }
-    func windowWillClose(_ notification:Notification){if (notification.object as? NSWindow) === window {interruptAirPainting();stopPreviewFunctionRow();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.cancelShortcutRecording()};stopMusic(suspend:true)}
+    func windowWillClose(_ notification:Notification){if (notification.object as? NSWindow) === window {phoneTrackpad.stop();interruptAirPainting();stopPreviewFunctionRow();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.cancelShortcutRecording()};stopMusic(suspend:true)}
     func windowDidMiniaturize(_ notification:Notification){if (notification.object as? NSWindow) === window {interruptAirPainting(); stopPreviewFunctionRow();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.cancelShortcutRecording()};stopMusic(suspend:true)}
     func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!){
         if webView === web {invalidatePreviewDocument();lightingDesigner.cancel();controlDeck.cancelInteraction();desktopTools.cancelRecording();assist.cancelRecording();myCommands.shortcut.cancelRecording();screenReplay.shortcut.cancelRecording();colorPicker.cancelRecording();voiceControl.cancel();pocket.invalidatePage()}
@@ -1895,7 +1918,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @discardableResult func syncFeatureAvailability(fallback:Any?=nil)->Bool {
         let file=dataDirectory.appendingPathComponent("sidebar-features.json")
         let saved=(try? Data(contentsOf:file)).flatMap{try? JSONSerialization.jsonObject(with:$0)}
-        let known:Set<String>=["studio","library","codex","game","typing-sounds","music","selection-question","drag-convert","keyboard-pocket","voice-input","dock-scenes","color-picker","screen-replay","screen-awareness","smart-clipboard","desktop-shelf","key-buddy","control-deck"]
+        let known:Set<String>=["studio","library","codex","game","typing-sounds","music","selection-question","drag-convert","keyboard-pocket","voice-input","dock-scenes","color-picker","screen-replay","screen-awareness","smart-clipboard","desktop-shelf","key-buddy","control-deck","phone-trackpad"]
         func valid(_ value:Any?)->[String]? {
             guard let original = value as? [String] else { return nil }
             let values = original.filter { $0 != "keyboard-click" }
@@ -1908,6 +1931,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         if previous.contains("studio") && !addedFeatures.contains("studio") { interruptAirPainting(); lightingDesigner.cancel() }
         selectionLab.setFeatureAdded(addedFeatures.contains("selection-question"))
         controlDeck.setAdded(addedFeatures.contains("control-deck"))
+        if phoneTrackpad.running && !addedFeatures.contains("phone-trackpad") { phoneTrackpad.stop() }
         keyBuddy.setAdded(addedFeatures.contains("key-buddy"))
         desktopTools.setAdded(addedFeatures)
         assist.setAdded(Set(addedFeatures.compactMap(AssistFeature.init(rawValue:))))
@@ -2020,10 +2044,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             voiceControl.handle(body, reply:replyHandler)
             return
         }
-        if ["colorPicker","screenReplay","mySelectionCommands","assistTools","desktopTools","keyBuddy","lightingDesign","controlDeck"].contains(message.name) {
+        if ["colorPicker","screenReplay","mySelectionCommands","assistTools","desktopTools","keyBuddy","lightingDesign","controlDeck","phoneTrackpad"].contains(message.name) {
             guard !terminating, !applicationQuitPending, !preparingUpdate, !updateInstallCommitted,
                   syncFeatureAvailability(fallback:featureAvailabilityReady ? Array(addedFeatures) : nil) else {
                 replyHandler(nil, english ? "Finishing the current operation." : "正在完成当前操作。"); return
+            }
+            if message.name == "phoneTrackpad" {
+                guard message.webView === web, url.scheme == baseURL?.scheme, addedFeatures.contains("phone-trackpad") else {
+                    replyHandler(nil, "Unavailable"); return
+                }
+                if body["op"] as? String == "permission" { _ = requestNativePermission("accessibility") }
+                replyHandler(phoneTrackpad.command(body),nil)
+                return
             }
             if message.name == "controlDeck" { controlDeck.english=english;controlDeck.handle(body,reply:replyHandler);return }
             if message.name == "lightingDesign" {
@@ -2769,7 +2801,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func sendCapturedFunctionKey(_ code:String,phase:String) {
         web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('nuphylab:function-key',{detail:{code:'\(code)',phase:'\(phase)'}}));",completionHandler:nil)
     }
-    func applicationWillTerminate(_ notification:Notification) { invalidatePreviewDocument();controlDeck.stop();lightingDesigner.cancel();keyBuddy.gallery.cancel(clearPhoto:true);keyBuddy.shutdown();desktopTools.shutdown();assist.shutdown();myCommands.interrupt();myCommands.shortcut.shutdown();screenReplay.interrupt();screenReplay.shortcut.shutdown();colorPicker.shutdown();voiceControl.cancel();voiceControl.shortcut.shutdown();voiceInput.shutdown(); pocket.shutdown();dragConvert.shutdown(); typingSounds.shutdown() }
+    func applicationWillTerminate(_ notification:Notification) { phoneTrackpad.stop();invalidatePreviewDocument();controlDeck.stop();lightingDesigner.cancel();keyBuddy.gallery.cancel(clearPhoto:true);keyBuddy.shutdown();desktopTools.shutdown();assist.shutdown();myCommands.interrupt();myCommands.shortcut.shutdown();screenReplay.interrupt();screenReplay.shortcut.shutdown();colorPicker.shutdown();voiceControl.cancel();voiceControl.shortcut.shutdown();voiceInput.shutdown(); pocket.shutdown();dragConvert.shutdown(); typingSounds.shutdown() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{return false}
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows:Bool)->Bool{show();return true}
     func unlockMusicTransition(){if !terminating && !preparingUpdate && !updateInstallCommitted && !updateAbortRecoveryRequested && !keySessionSuspended {voiceInput.resume();dragConvert.resume();pocket.resume()};web?.evaluateJavaScript("window.dispatchEvent(new Event('nuphylab:music-quit-finished'))",completionHandler:nil)}
@@ -2875,6 +2907,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     private func beginApplicationQuit(_ sender:NSApplication)->NSApplication.TerminateReply{
+        phoneTrackpad.stop()
         colorPicker.interrupt()
         voiceControl.cancel()
         myCommands.interrupt()

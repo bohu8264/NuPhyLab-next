@@ -109,6 +109,7 @@ await writeFile(
 <key>SUVerifyUpdateBeforeExtraction</key><true/>
 <key>SURequireSignedFeed</key><true/>
 <key>LSMinimumSystemVersion</key><string>13.5</string><key>NSHighResolutionCapable</key><true/>
+<key>NSLocalNetworkUsageDescription</key><string>开启手机触控板后，允许同一局域网内经你确认的手机控制 Mac 指针。</string>
 <key>NSCameraUsageDescription</key><string>NuPhy Lab 在本机追踪你的指尖，用于绘制键盘灯光。摄像头画面仅在内存中处理。</string>
 <key>NSMicrophoneUsageDescription</key><string>用于你主动开始的语音控制、语音输入、智能框选语音及麦克风律动。语音输入录音发送至你配置的识别服务，临时录音处理后删除；其他声音在本机处理。</string>
 <key>NSAudioCaptureUsageDescription</key><string>将电脑播放的声音转换为键盘律动灯效。声音仅在本机分析，不保存或上传。</string>
@@ -132,6 +133,7 @@ for (const [locale,microphone] of Object.entries({
   const folder=path.join(resources,locale+'.lproj');await mkdir(folder,{recursive:true});
   await writeFile(path.join(folder,'ServicesMenu.strings'), '"Run My Commands in NuPhy Lab" = '+JSON.stringify(locale==='en'?'Run My Commands in NuPhy Lab':'使用 NuPhy Lab 处理选中文字')+';\n');
   await writeFile(path.join(folder,'InfoPlist.strings'),'"NSMicrophoneUsageDescription" = '+JSON.stringify(microphone)+';\n' +
+    '"NSLocalNetworkUsageDescription" = '+JSON.stringify(locale==='en'?'Connect a phone on your local network to control the pointer after you approve it.':'开启手机触控板后，允许同一局域网内经你确认的手机控制 Mac 指针。')+';\n' +
     '"NSCameraUsageDescription" = '+JSON.stringify(locale==='en'?'NuPhy Lab tracks your fingertip on this Mac to paint keyboard lights. Camera images stay in memory.':'NuPhy Lab 在本机追踪你的指尖，用于绘制键盘灯光。摄像头画面仅在内存中处理。')+';\n' +
     '"NSAudioCaptureUsageDescription" = '+JSON.stringify(locale==='en'?'Analyzes audio playing on this Mac to animate keyboard lighting. Audio is processed locally and is never saved or uploaded.':'将电脑播放的声音转换为键盘律动灯效。声音仅在本机分析，不保存或上传。')+';\n' +
     '"NSInputMonitoringUsageDescription" = '+JSON.stringify(locale==='en'?'Monitors key presses for key-triggered lighting, global shortcuts or typing sounds when enabled. Typed content is never recorded.':'仅在启用按键触发、全局快捷键或模拟声浪后监听按键，保留正常输入，不记录输入内容。')+';\n' +

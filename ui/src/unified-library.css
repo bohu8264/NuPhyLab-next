@@ -22,11 +22,7 @@
 .unified-library { container:works / inline-size; }
 .unified-actions { margin-inline-start:auto; }
 .unified-actions .lab-library-actions { width:auto; }
-.unified-collection { display:flex; align-items:center; gap:12px; min-width:0; }
-.library-work-count {
-  color:var(--quiet); font-size:12px; font-variant-numeric:tabular-nums;
-  white-space:nowrap; cursor:default;
-}
+.unified-collection { display:flex; align-items:center; min-width:0; }
 .unified-library :is(.unified-filter,.unified-source,.lab-library-categories) button { white-space:nowrap; }
 .lab-v5 main .unified-library .unified-library-toolbar .unified-filter > button,
 .lab-v5 main .unified-library .unified-library-scopes .lab-segments > button { font-weight:550; }
@@ -111,7 +107,7 @@
   .unified-actions .lab-library-actions { gap:4px; }
   .unified-actions .button.ghost { width:32px; height:32px; padding:0; }
   .unified-actions .button.ghost span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-  .unified-library-scopes, .unified-collection { gap:8px; }
+  .unified-library-scopes { gap:8px; }
   .lab-v5 .unified-library .unified-library-scopes .lab-segments > button { padding-inline:6px; font-size:12px; }
   .unified-library-scopes .library-lighting-filters select { font-size:12px; padding-inline-start:8px; }
 }

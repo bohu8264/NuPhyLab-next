@@ -381,3 +381,13 @@ final class LightingFunctionRow {
     func useKeyMap(_ map: [String: Any]?) {}
     func stop() {}
 }
+
+// Host lifecycle tests must never expose a listener or move the real cursor.
+// qa/trackpad/Receiver.swift exercises the full implementation independently.
+@MainActor final class PhoneTrackpad {
+    var sessionAvailable: () -> Bool = {false}
+    var changed: (() -> Void)?
+    var running = false
+    func command(_ body:[String:Any]) -> [String:Any] { ["phase":"off"] }
+    func stop(_ reason:String = "") { running=false }
+}

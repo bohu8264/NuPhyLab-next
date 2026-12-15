@@ -37,7 +37,7 @@ body:has(.lab-v5),.lab-v5.app-shell,.lab-v5.app-shell main { background:#fff; }
 }
 .lab-v5 .sidebar .sidebar-output > span { font-size:11px; color:var(--quiet); }
 .lab-v5 .sidebar .sidebar-output > strong { font-size:12px; line-height:1.4; color:var(--ink); white-space:normal; overflow-wrap:anywhere; }
-.lab-v5 .lab-page-header { margin-bottom:17px; min-height:38px; gap:13px; }
+.lab-v5 .lab-page-header { margin-bottom:13px; min-height:var(--lab-title-height); gap:13px; }
 .lab-v5 .lab-page-header h1 { font-size:24px; font-weight:690; letter-spacing:-.032em; line-height:30px; }
 .lab-v5 :is(.sidebar-toggle,.lab-connection,.lvc-toolbar) { min-height:36px; }
 .lab-v5 .sidebar-toggle {
@@ -433,8 +433,8 @@ body:has(.lab-v5),.lab-v5.app-shell,.lab-v5.app-shell main { background:#fff; }
   html:lang(en) .lab-v5 .page-content .creative-tabs > button > svg { display:none; }
 }
 @media (min-width:1100px) and (min-height:760px) {
-  .lab-v5 main { padding-top:28px; }
-  .lab-v5 .lab-page-header { margin-bottom:23px; }
+  :root { --lab-title-inset:34px; }
+  .lab-v5 .lab-page-header { margin-bottom:17px; }
   .lab-v5 .page-content .creative-tabs { margin-bottom:21px; }
   .lab-v5 .studio-v5 .v5-canvas .v5-workspace-core { padding:16px 15px 24px; }
   .lab-v5 .studio-v5 .v5-canvas .v5-canvas-tools { margin-bottom:22px; }
@@ -449,16 +449,21 @@ body:has(.lab-v5),.lab-v5.app-shell,.lab-v5.app-shell main { background:#fff; }
   .lab-v5 .sidebar .sidebar-output .output-mark { display:none; }
   .lab-v5 .sidebar .sidebar-bottom .sidebar-output { grid-template-columns:1fr; padding-inline:10px; }
 }
+@media (max-width:900px) {
+  .lab-v5 .lab-page-header h1 { font-size:21px; }
+}
 @media (max-width:700px) {
   .lab-v5 .sidebar { padding-inline:11px; }
   .lab-v5 .sidebar nav button, .lab-v5 .sidebar nav .feature-center-link { padding:5px; justify-content:center; }
   .lab-v5 .sidebar .sidebar-bottom .sidebar-output { display:none; }
-  .lab-v5 .lab-page-header h1 { font-size:21px; }
+
   .lab-v5 .page-content .creative-tabs > button { padding:5px 9px; font-size:12px; }
 }
 @media (max-height:680px) {
   .lab-v5 .sidebar .sidebar-bottom .sidebar-output { display:none; }
-  .lab-v5 .lab-page-header,.lab-v5 .page-content .creative-tabs { margin-bottom:11px; }
+  :root { --lab-title-inset:26px; }
+  .lab-v5 .lab-page-header { margin-bottom:10px; }
+  .lab-v5 .page-content .creative-tabs { margin-bottom:11px; }
   .lab-v5 .sidebar nav { gap:3px; }
 }
 @media (min-width:701px) {
@@ -471,7 +476,11 @@ body:has(.lab-v5),.lab-v5.app-shell,.lab-v5.app-shell main { background:#fff; }
     --panel:white; --toolbar-glass:white; --ink:black; --quiet:#36383c;
   }
   .lab-v5 .sidebar nav button.active::before { background:#dddde1; }
-  .lab-v5:is([data-page=library],[data-page=features]) .lab-page-header::before,
+  .lab-v5 .lab-page-header::before {
+    -webkit-backdrop-filter:none; backdrop-filter:none;
+    -webkit-mask-image:none; mask-image:none; background:white;
+  }
+  .lab-v5 .lab-page-header::after { content:none; }
   .lab-v5 main .page-content .creative-tabs,.lab-v5 .studio-v5 .v5-canvas .v5-workspace-core,
   .lab-v5 .lab-voice-control .lvc-panel,.lab-v5 .lab-library-menu,.overlay-v6 .modal { background:white; }
   .lab-v5 main *,.modal-shade.overlay-v6,.overlay-v6 .modal {

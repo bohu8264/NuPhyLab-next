@@ -31,6 +31,7 @@ export async function appDraftFixture(options={}){
   const component=name=>{if(!components.has(name)){const fn=function FixtureChild(){};fn.displayName=name;components.set(name,fn);}return components.get(name);};
   const equal=(a,b)=>a&&b&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
   const react={
+    useLayoutEffect(fn,deps){react.useEffect(fn,deps);},
     useState(initial){const i=cursor++;if(!hooks[i])hooks[i]={kind:'state',value:typeof initial==='function'?initial():initial};return[hooks[i].value,next=>{const value=typeof next==='function'?next(hooks[i].value):next;if(!Object.is(value,hooks[i].value)){hooks[i].value=value;dirty=true;}}];},
     useRef(initial){const i=cursor++;return(hooks[i]??={kind:'ref',value:{current:initial}}).value;},
     useCallback(fn,deps){const i=cursor++,old=hooks[i];if(!old||!equal(old.deps,deps))hooks[i]={kind:'callback',deps,value:fn};return hooks[i].value;},
@@ -81,6 +82,7 @@ export async function appDraftFixture(options={}){
     if(name==='./UnifiedLibrary')return {UnifiedLibrary:component('Library')};
     if(name==='./DockScenes')return {DockScenes:component('DockScenes')};
     if(name==='./MySelectionCommands')return {SmartSelectionPage:component('SelectionLab')};
+    if(name==='./PhoneTrackpad')return {PhoneTrackpad:component('PhoneTrackpad')};
     if(name==='./ControlDeck')return {ControlDeckSettings:component('ControlDeckSettings')};
     if(name==='./KeyBuddySettings')return {KeyBuddySettings:component('KeyBuddySettings')};
     if(name==='./DesktopToolsSettings')return {DesktopToolsSettings:component('DesktopToolsSettings')};

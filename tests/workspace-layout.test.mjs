@@ -100,6 +100,12 @@ test('flow return link appears when preview has scrolled above sticky work actio
   h.env.window.scrollY=600;h.env.document.dispatchEvent({type:'scroll'});h.flush();assert.equal(h.result().previewAway,true);
   h.env.window.scrollY=0;h.env.document.dispatchEvent({type:'scroll'});h.flush();assert.equal(h.result().previewAway,false);
 });
+test('flow detects a keyboard hidden behind the work row below the pinned window title',async()=>{
+  const h=await fixture({viewportWidth:720,viewportHeight:520,gridWidth:480,headerTop:70,headerHeight:54,keyboardTop:310,keyboardHeight:210});
+  h.flush();assert.equal(h.result().previewAway,false);
+  h.env.window.scrollY=395;h.env.document.dispatchEvent({type:'scroll'});h.flush();assert.equal(h.result().previewAway,false);
+  h.env.window.scrollY=396;h.env.document.dispatchEvent({type:'scroll'});h.flush();assert.equal(h.result().previewAway,true);
+});
 test('initial preview below the viewport does not show an upward return link',async()=>{
   const h=await fixture({viewportWidth:720,viewportHeight:520,keyboardTop:900});h.flush();assert.equal(h.result().previewAway,false);
 });

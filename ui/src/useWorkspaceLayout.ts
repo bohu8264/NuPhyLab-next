@@ -44,7 +44,9 @@ export function useWorkspaceLayout({aspectRatio,enabled=true}:{aspectRatio:numbe
       // A split can wrap tools more than flow. Do not oscillate between both
       // widths; a real resize/content change may try again with fresh geometry.
       const mode:"split"|"flow"=fit.mode==='split'&&rejectedEnvironment!==environment?'split':'flow';
-      const visibleTop=header&&header.top<=0?Math.max(0,header.bottom):0;
+      // In flow the work actions stick immediately below the window title.
+      // Before they stick their bottom is always above the keyboard.
+      const visibleTop=Math.max(0,header?.bottom??0);
       const next={mode,availableHeight:fit.availableHeight,keyboardWidth:fit.keyboardWidth,
         headerHeight:Math.ceil(headerHeight),previewAway:mode==='flow'&&keyboardRect.height>0&&keyboardRect.bottom<=visibleTop};
       setLayout(old=>Object.keys(next).every(key=>old[key as keyof typeof old]===next[key as keyof typeof next])?old:next);

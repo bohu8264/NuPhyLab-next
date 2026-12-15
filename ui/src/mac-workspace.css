@@ -82,7 +82,14 @@
 }
 .lab-v5 .sidebar-output > span { font-size:11px; color:var(--quiet); }
 .lab-v5 .sidebar-output > strong { font-weight:500; font-size:12px; }
-.lab-v5 main { padding:22px 27px 24px 21px; }
+/* Shared window chrome. Keep the same space for the title even on short pages. */
+:root {
+  --lab-title-inset:28px;
+  --lab-title-height:38px;
+  --lab-content-start:calc(var(--lab-title-inset) + var(--lab-title-height) + 6px);
+}
+html:has(.lab-v5) { scroll-padding-top:var(--lab-content-start); }
+.lab-v5 main { padding:var(--lab-title-inset) 27px 24px 21px; }
 .lab-v5 .lab-page-header { margin-bottom:20px; height:auto; min-height:36px; gap:11px; }
 .lab-v5 .lab-page-header h1 { font-size:21px; line-height:28px; font-weight:650; letter-spacing:-.025em; }
 .lab-page-header .lab-page-tools { margin-left:auto; gap:10px; }
@@ -98,15 +105,43 @@
   content:""; border-radius:50%; width:6px; height:6px; background:#2aaa59;
 }
 .lab-v5 .sidebar-toggle:hover,.lab-v5 .lab-connection:hover { background:#f5f5f5; }
-.lab-v5[data-page=library] .lab-page-header,
-.lab-v5[data-page=features] .lab-page-header {
-  position:sticky; z-index:6; top:12px; isolation:isolate;
+/* Fade the scrolled content only. Neither the controls nor the white canvas
+   are painted into a blurred layer. The two masks overlap at the title. */
+.lab-v5 .lab-page-header {
+  position:sticky; top:var(--lab-title-inset); z-index:6;
 }
-.lab-v5:is([data-page=library],[data-page=features]) .lab-page-header::before {
-  content:""; position:absolute; inset:-22px -16px -11px; z-index:-1; pointer-events:none;
-  background:#fff;
+/* Music scrolls its own work area inside a fixed-height main. */
+.lab-v5[data-page=music] .lab-page-header { position:relative; top:auto; }
+.lab-v5 .lab-page-header h1 { flex:none; white-space:nowrap; }
+@media(max-width:900px) {
+  .lab-v5 .lab-page-header .lvc-talk span { display:none; }
 }
-.lab-v5:is([data-page=library],[data-page=features]) .page-content :focus { scroll-margin-top:80px; }
+.lab-v5 .lab-page-header::before,
+.lab-v5 .lab-page-header::after {
+  content:""; position:absolute; pointer-events:none; z-index:-1;
+  inset:calc(-1 * var(--lab-title-inset)) -14px -6px;
+  background:white;
+}
+.lab-v5 .lab-page-header::after { content:none; }
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  .lab-v5 .lab-page-header::before,
+  .lab-v5 .lab-page-header::after {
+    content:""; background:rgba(255,255,255,.76);
+    -webkit-backdrop-filter:blur(var(--title-blur));
+    backdrop-filter:blur(var(--title-blur));
+    -webkit-mask-image:var(--title-mask);
+    mask-image:var(--title-mask);
+  }
+  .lab-v5 .lab-page-header::before {
+    --title-blur:18px; background:rgba(255,255,255,.85);
+    --title-mask:linear-gradient(to bottom, black, rgba(0,0,0,.92) 54%, rgba(0,0,0,.5) 78%, transparent);
+  }
+  .lab-v5 .lab-page-header::after {
+    --title-blur:5px;
+    --title-mask:linear-gradient(to bottom, black, rgba(0,0,0,.94) 73%, rgba(0,0,0,.58) 87%, transparent);
+    bottom:-13px;
+  }
+}
 @media(min-width:701px) and (max-width:980px) {
   .lab-v5 .sidebar { padding-inline:11px; }
   .lab-v5 .sidebar nav button, .lab-v5 .sidebar nav .feature-center-link { padding-inline:6px; font-size:12px; gap:6px; }
@@ -123,7 +158,7 @@
 }
 @media(max-width:700px) {
   .sidebar-toggle { display:none; }
-  .lab-v5 main { padding:24px 14px; }
+  .lab-v5 main { padding-inline:14px; }
   .lab-v5 .lab-page-header { flex-wrap:wrap; }
   .lab-v5 .sidebar { padding-inline:10px; }
   .lab-v5 .sidebar :is(.brand,nav button) { justify-content:center; padding-inline:0; }
@@ -343,9 +378,6 @@ html:lang(en) .studio-brightness { --brightness-template: 135px minmax(44px,1fr)
 }
 @media (prefers-reduced-transparency:reduce), (prefers-contrast:more) {
   .lab-v5 { --lens:white; --toolbar-glass:white; }
-  .lab-v5:is([data-page=library],[data-page=features]) .lab-page-header::before {
-    -webkit-backdrop-filter:none; backdrop-filter:none; background:white;
-  }
 }
 @media (prefers-reduced-motion:reduce) {
   .lab-v5 :is(.switch,.lvc-switch) > span { transition:none; }

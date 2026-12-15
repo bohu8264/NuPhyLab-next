@@ -49,6 +49,10 @@ const shapes: Record<SymbolName, ReactNode> = {
     <path d="M2 12s3.8-7.2 10-7.2S22 12 22 12s-3.8 7.2-10 7.2S2 12 2 12Z"/>
     <circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/>
   </>,
+  'phone-trackpad': <>
+    <rect className="plate" x="5.5" y="1.8" width="13" height="20.4" rx="3.4"/>
+    <path className="cut" d="M10 19.3h4M9.5 8.3l.4 6.5 2-1.7 2.4-.4z"/>
+  </>,
   'control-deck': <>
     <rect x="2.5" y="3" width="19" height="18" rx="4" className="plate"/><path className="cut" d="M3.5 10h17M11 10v10"/>
   </>,

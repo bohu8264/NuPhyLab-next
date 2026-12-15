@@ -27,8 +27,8 @@ export function UnifiedLibrary({filter,onFilter,source,onSource:setSource,lighti
   const query=search.trim().toLowerCase();
   const catalog=useMemo(()=>lighting.layout.length?presetCatalog(lighting.layout):[],[lighting.layout]);
   const lightingWorks=source==='presets'?catalog:(lighting.state?.scenes??[]);
-  const lightingCount=lightingWorks.filter(work=>matchesLightingWork(work,query,kind,style)).length;
-  const count=(filter==='music'||source==='deleted'?0:lightingCount)+(filter==='lighting'?0:musicCount);
+  const hasLighting=filter!=='music' && source!=='deleted' && lightingWorks.some(work=>matchesLightingWork(work,query,kind,style));
+  const hasMusic=filter!=='lighting' && musicCount>0;
   const filtered=query!=='' || (filter!=='music' && (kind!=='all' || (source==='presets' && style!=='all')));
   function resetLightingFilters(){setKind('all');setStyle('all');}
   function chooseLighting(kind:LightingFilter){
@@ -49,7 +49,6 @@ export function UnifiedLibrary({filter,onFilter,source,onSource:setSource,lighti
     <div className="unified-library-scopes">
       <div className="unified-collection">
         <div className="unified-source lab-segments" role="group" aria-label={en?'Work collection':'作品来源'}><GlassLens value={source}/>{(['presets','saved',...(filter==='music'?['deleted'] as const:[])] as WorkSource[]).map(value=><button key={value} aria-pressed={source===value} onClick={()=>{onBrowse();setSource(value);}}>{value==='saved'?(en?'My works':'我的作品'):value==='presets'?(en?'Presets':'默认预设'):(en?'Recently deleted':'最近删除')}</button>)}</div>
-        <span className="library-work-count" role="status" aria-atomic="true">{en?`${count} ${count===1?'work':'works'}`:`${count} 个作品`}</span>
       </div>
       {filter!=='music'&&source!=='deleted'&&<LightingFilters kind={filter==='all'?null:kind} style={style} presets={source==='presets'&&filter==='lighting'} onKind={chooseLighting} onStyle={value=>{onBrowse();setStyle(value);}}/>}
     </div>
@@ -57,7 +56,7 @@ export function UnifiedLibrary({filter,onFilter,source,onSource:setSource,lighti
       {filter!=='music'&&source!=='deleted'&&<Library {...lighting} embedded={{source,search,kind,style,catalog,onResetFilters:resetLightingFilters,onSearch:setSearch,onSource:setSource,renderActions:filter==='lighting'?renderActions:undefined,hideEmpty:true}} editLabel={editLabel} playLabel={lightingAdded?undefined:(en?"Add Lighting Studio & play":"添加灯光创作并播放")} onInspect={setInspect}/>}
       <MusicWorks source={source} search={search} visible={filter!=='lighting'} blocked={Boolean(lighting.transitionBusy)} renderActions={filter==='music'?renderActions:undefined} added={musicAdded} onEdit={onMusicEdit} onCount={setMusicCount}/>
     </div>
-    {!count&&<div className="unified-empty"><FolderOpen size={32} strokeWidth={1.2}/><h2>{en?(filtered?'No matching works':'Your next creation starts here'):(filtered?'没有找到匹配的作品':'从你的下一份创作开始')}</h2><p>{filtered?(en?'Try another type or search term.':'试试其他分类或关键词。'):(en?'Save lighting or music and it will appear here.':'保存灯光或演奏后，作品就会出现在这里。')}</p>{filtered&&<Button onClick={()=>{onBrowse();setSearch('');resetLightingFilters();}}>{en?'Clear filters':'清除筛选'}</Button>}</div>}
+    {!hasLighting&&!hasMusic&&<div className="unified-empty"><FolderOpen size={32} strokeWidth={1.2}/><h2>{en?(filtered?'No matching works':'Your next creation starts here'):(filtered?'没有找到匹配的作品':'从你的下一份创作开始')}</h2><p>{filtered?(en?'Try another type or search term.':'试试其他分类或关键词。'):(en?'Save lighting or music and it will appear here.':'保存灯光或演奏后，作品就会出现在这里。')}</p>{filtered&&<Button onClick={()=>{onBrowse();setSearch('');resetLightingFilters();}}>{en?'Clear filters':'清除筛选'}</Button>}</div>}
     {newOpen&&<Modal title={en?'What would you like to create?':'想创作什么？'} onClose={()=>setNewOpen(false)} width={460}><div className="unified-new"><button onClick={()=>{setNewOpen(false);lighting.onNew();}}><Lightbulb size={24}/><strong>{en?'Lighting':'灯光作品'}</strong><span>{en?'Patterns, animations and key effects':'图案、动画与按键灯效'}</span></button><button onClick={newMusic}><Music2 size={24}/><strong>{en?'Music':'演奏作品'}</strong><span>{en?'Melodies, drums and audio clips':'旋律、鼓点与声音片段'}</span></button></div></Modal>}
     {inspect&&<Modal title={displayPresetName(inspect.name,tr)} width={560} onClose={()=>setInspect(null)} footer={<><Button kind="ghost" onClick={()=>setInspect(null)}>{en?'Close':'关闭'}</Button><Button kind="primary" disabled={lighting.transitionBusy} onClick={()=>{setInspect(null);lighting.onLoad(inspect);}}>{inspect.audio?(en?'Rhythm settings':'律动设置'):editLabel}</Button></>}><div className="unified-lighting-detail"><PresetKeyboard preset={inspect} layout={lighting.layout} active={Boolean(inspect.audio)}/><p>{lightingKindLabel(lightingPresetKind(inspect),en)}{inspect.audio&&(en?' · Sample beat':' · 模拟节拍')}</p></div></Modal>}
   </section>;

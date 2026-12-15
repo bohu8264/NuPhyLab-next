@@ -136,6 +136,10 @@ try {
  await click('作品库');await page('library');
  assert.equal(await collection(),'默认预设');
  assert.equal(await evaluate("document.querySelector('.unified-source button').textContent.trim()"),'默认预设');
+ const assertNoWorkTotals=async()=>{
+   const labels=await evaluate("document.querySelector('.unified-library').innerText");
+   assert.doesNotMatch(labels,/[0-9]+ *(?:个作品|works?\b)/i);
+ };
  const checkLibraryPositions = async (width,height) => {
    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
    await settle();
@@ -147,14 +151,14 @@ try {
        for(let i=0;i<3;i++){
          await frame();
          const rect=selector=>document.querySelector(selector).getBoundingClientRect();
-         const count=document.querySelector('.library-work-count[role=status]');
-         const collection=rect('.unified-source'), search=rect('.unified-search');
-         const first=rect('.unified-work-grid article');
+         const controls=document.querySelector('.unified-library-scopes');
+         const collection=rect('.unified-source'), search=rect('.unified-search'), title=rect('.lab-page-header');
+         const first=Array.from(document.querySelectorAll('.unified-work-grid article'))
+           .find(item=>item.getClientRects().length).getBoundingClientRect();
          samples.push({
-           coords:[search.left, search.top, search.width, collection.top, first.left, first.top, window.scrollY],
-           counted:Number.parseInt(count.textContent,10)===Array.from(document.querySelectorAll('.unified-work-grid article.lab-library-item')).filter(card=>card.getClientRects().length).length,
-           separate:!count.closest('.lab-segments, button, [role=button], [tabindex]') &&
-             count.getBoundingClientRect().left>collection.right && getComputedStyle(count).cursor!=='pointer',
+           coords:[search.left, search.top, search.width, collection.left, collection.top, first.left, first.top,
+             title.left, title.top, window.scrollX, window.scrollY],
+           noTotals:!document.querySelector('.library-work-count') && !/[0-9]+ *(?:个作品|works?)/i.test(controls.innerText),
            toolbar:rect('.unified-actions .primary').right<=rect('.unified-library').right+1 &&
              !document.querySelector('.unified-work-grid .lab-library-actions') && document.documentElement.scrollWidth<=innerWidth
          });
@@ -163,22 +167,42 @@ try {
      return samples;
    })()`);
    for(const sample of positions){
-     assert(sample.counted,'visible works and count disagree at '+width);
-     assert(sample.separate && sample.toolbar,'work count and actions stay outside the filter controls at '+width);
+     assert(sample.noTotals,'unexpected work count on a filter at '+width);
+     assert(sample.toolbar,'work actions should fit inside the toolbar at '+width);
      assert.deepEqual(sample.coords,positions[0].coords,'library moved at '+width);
    }
+   await assertNoWorkTotals();
+   const geometry=await evaluate(`(async()=>{
+     const frame=()=>new Promise(requestAnimationFrame);
+     const header=document.querySelector('.lab-page-header');
+     const top=()=>header.getBoundingClientRect().top;
+     const first=()=>document.querySelector('.unified-work-grid article').getBoundingClientRect().top;
+     const start=top(),initial=first();
+     const toast=document.createElement('div');
+     toast.className='overlay-toast';
+     document.body.append(toast);await frame();
+     const withToast=first();toast.remove();
+     window.scrollTo(0,160);await frame();
+     const scrolled=top(), offset=window.scrollY;
+     window.scrollTo(0,0);await frame();
+     return {start,initial,withToast,scrolled,offset};
+   })()`);
+   assert(geometry.offset>0,'expected a scrolling library at '+width);
+   assert.equal(geometry.start,geometry.scrolled,'page header moved on scroll at '+width);
+   assert.equal(geometry.initial,geometry.withToast,'toast displaced the library at '+width);
  };
+ await checkLibraryPositions(720,520);
  await checkLibraryPositions(1080,720);
  await send('Emulation.setDeviceMetricsOverride',{width:1120,height:820,deviceScaleFactor:1,mobile:false});
- checks.push('Library search, collection and first result stay put between all work types. Count is a separate status.');
+ checks.push('Library search, collection and first result stay put between all work types. No work totals. Scrolling keeps the title visible and notifications do not move the grid.');
  for(const category of ['灯光','灯光','演奏','全部']){
-   await click('我的作品');assert.equal(await collection(),'我的作品');
+   await click('我的作品');assert.equal(await collection(),'我的作品');await assertNoWorkTotals();
    await click(category,"document.querySelector('.unified-filter')");assert.equal(await collection(),'默认预设');
  }
  assert.equal(await evaluate("document.querySelector('.library-lighting-filters button[aria-pressed=true]')"),null);
  await click('全部灯效',"document.querySelector('.library-lighting-filters')");
  assert.equal(await evaluate("document.querySelector('.unified-filter button[aria-pressed=true]').textContent"),'灯光');
- assert.equal(await evaluate("document.querySelector('.library-work-count').textContent"),catalog.length+' 个作品');
+ assert.equal(await evaluate("Array.from(document.querySelectorAll('.unified-work-grid article')).filter(a=>a.getClientRects().length).length"),catalog.length);
  await click('全部',"document.querySelector('.unified-filter')");
  const labels={trigger:'按键触发',audio:'音乐律动',normal:'普通灯效'};
  const expectedSaved={trigger:'Saved echoes',audio:'Saved bass',normal:'Evening Glow'};
@@ -189,7 +213,7 @@ try {
    const wanted=catalog.filter(p=>lightingPresetKind(p)===kind).map(p=>p.name);
    await until(lightingCards,names=>names.length===wanted.length,label+' presets');
    assert.deepEqual((await lightingCards()).sort(),wanted.sort());
-   assert.equal(await evaluate("document.querySelector('.library-work-count').textContent"),wanted.length+' 个作品');
+   await assertNoWorkTotals();
    if(kind!=='normal')await shot('library-'+kind+'-zh');
    await click('我的作品');
    await until(lightingCards,names=>names.length===1&&names[0]===expectedSaved[kind],label+' saved');
@@ -202,9 +226,9 @@ try {
  }
  const setSearch=async text=>evaluate(`(()=>{const input=document.querySelector('.unified-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(text)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
  await setSearch('不存在的灯效');await until(()=>evaluate("document.querySelector('.unified-empty h2')?.textContent"),label=>label==='没有找到匹配的作品','empty filtered library');
- assert.equal(await evaluate("document.querySelector('.library-work-count').textContent"),'0 个作品');
+ await assertNoWorkTotals();
  await click('清除筛选');
- checks.push('Lighting kind and search filters work across both collections, with matching counts, saved audio previews and no music works leaking in');
+ checks.push('Lighting kind and search filters work across both collections, with matching presets, saved audio previews and no music works leaking in');
  await click('全部灯效',"document.querySelector('.library-lighting-filters')");
  await until(lightingCards,names=>names.length===catalog.length,'all lighting presets');
  assert((await lightingCards()).includes('Bad Apple'));
@@ -270,7 +294,7 @@ try {
  assert.equal(await evaluate(`document.querySelector('.unified-filter button[aria-pressed="true"]').textContent.trim()`),'演奏');const after=(await musicRequest('works/'+chosen.id)).work.session;assert.equal(after.projectId,before.projectId);assert.deepEqual(after.events,before.events);assert.equal((await musicRequest('works')).works.length,2);checks.push('add editor + reopen + save updates original ID/events and returns to music filter');
  await click('我的作品');await click('查看作品Edited in unified library');await click('导出工程');const exported=await until(()=>readFile(path.join(downloads,'Edited in unified library.nuphy-music'),'utf8').catch(()=>''),Boolean,'project export');assert.deepEqual(JSON.parse(exported).events,before.events);assert.deepEqual(JSON.parse(exported).clips,before.clips);checks.push('project export preserves notes and imported-clip configuration');await click('复制作品');await until(()=>musicRequest('works'),x=>x.works.length===3,'duplicate');
  await click('重命名');await evaluate(`(()=>{const field=document.querySelector('input[aria-label="新的作品名称"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Renamed music');field.dispatchEvent(new Event('input',{bubbles:true}));})()`);await click('保存名称');await until(()=>musicRequest('works/'+chosen.id),x=>x.work.session.name==='Renamed music','rename');
- await click('查看作品Renamed music');await click('移到最近删除');await click('移到最近删除',`document.querySelector('[role="dialog"]')`);await until(()=>musicRequest('works?deleted=1'),x=>x.works.some(w=>w.id===chosen.id),'delete');await click('最近删除');await click('恢复作品');await until(()=>musicRequest('works'),x=>x.works.some(w=>w.id===chosen.id),'restore');
+ await click('查看作品Renamed music');await click('移到最近删除');await click('移到最近删除',`document.querySelector('[role="dialog"]')`);await until(()=>musicRequest('works?deleted=1'),x=>x.works.some(w=>w.id===chosen.id),'delete');await click('最近删除');await assertNoWorkTotals();await click('恢复作品');await until(()=>musicRequest('works'),x=>x.works.some(w=>w.id===chosen.id),'restore');
  await click('我的作品');await settle();await click('继续编辑');await page('music');await until(()=>evaluate(`document.querySelector('input[aria-label="演奏名称"]')?.disabled`),v=>v===false,'restored editor');checks.push('duplicate/rename/delete/restore keep full project and subsequent editor works');
  await click('作品库',`document.querySelector('.ml-tabs')`);await page('library');await service.command({op:'settings',settings:{language:'en'}});await until(()=>evaluate(`document.documentElement.lang`),value=>value==='en','English');await click('All');await shot('unified-library-en');
  for(const width of [720,920,1080,1120])await checkLibraryPositions(width,720);

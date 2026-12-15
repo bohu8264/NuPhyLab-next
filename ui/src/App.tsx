@@ -11,7 +11,7 @@ import './connection-display-v7.css';
 import './library-play-edit-v8.css';
 import { parseDraftRecord } from './draftPersistence';
 import { t as tr } from "./i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {useCodexKeys,nativeCodexRequest} from './codexKeys';
 import {
   CircleAlert,
@@ -36,6 +36,7 @@ import {AILighting,type LightingDesignDraft} from './AILighting';
 import {AirPainting,type AirDrawing} from './AirPainting';
 import { UnifiedLibrary, type LibraryFilter } from './UnifiedLibrary';
 import type { WorkSource } from './music/MusicWorks';
+import {PhoneTrackpad} from "./PhoneTrackpad";
 import {ControlDeckSettings} from "./ControlDeck";
 import { FeatureCenter,features,LabSymbol } from './FeatureCenter';
 import { sidebarFeatures,type FeatureId } from '../../shared/sidebar-features.mjs';
@@ -74,7 +75,7 @@ import {VoiceControl} from './VoiceControl';
 import type {VoicePage} from './voice-control-actions';
 import {KeyboardPocketLab} from './KeyboardPocketLab';
 
-type Page = "control-deck" | "key-buddy" | "desktop-shelf" | "screen-awareness" | "smart-clipboard" | "screen-replay" | "color-picker" | "dock-scenes" | "voice-input" | "features" | "keyboard-pocket" | "drag-convert" | "music" | "typing-sounds" | "selection-question" | "studio" | "library" | "codex" | "device" | "settings" | "game" | "audio" | "offline";
+type Page = "phone-trackpad" | "control-deck" | "key-buddy" | "desktop-shelf" | "screen-awareness" | "smart-clipboard" | "screen-replay" | "color-picker" | "dock-scenes" | "voice-input" | "features" | "keyboard-pocket" | "drag-convert" | "music" | "typing-sounds" | "selection-question" | "studio" | "library" | "codex" | "device" | "settings" | "game" | "audio" | "offline";
 const cloneScene = (scene: Scene): Scene => JSON.parse(JSON.stringify(scene));
 const modeForScene = (scene: Scene): StudioMode =>
   scene.trigger ? "trigger" : scene.animation.effect === "static" ? "paint" : "animation";
@@ -479,7 +480,7 @@ export default function App() {
     setStudioMode(id==='stock'?'paint':id);
     setPage(nativeOnly && id!=='stock' && id!=='ai-lighting' && id!=='air-paint'?'offline':'studio');
   }
-  useEffect(()=>{window.scrollTo(0,0);},[page]);
+  useLayoutEffect(()=>{window.scrollTo(0,0);},[page]);
   useEffect(()=>{
     // Keep an entry opened from Feature Center visible in a long sidebar.
     sidebarNav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({block:'nearest'});
@@ -606,6 +607,7 @@ export default function App() {
           {page === "selection-question" && <SmartSelectionPage/>}
           {page === "dock-scenes" && <DockScenes/>}
           {(page === "screen-awareness" || page === "smart-clipboard") && <AssistSettings key={page} feature={page} onPermissions={()=>{setSettingsTab("permissions");setPage("settings");}} onModels={()=>{setSettingsTab("ai");setPage("settings");}}/>}
+          {page === "phone-trackpad" && <PhoneTrackpad/>}
           {page === "control-deck" && <ControlDeckSettings entry={deckEntry} onModels={()=>{setSettingsTab("ai");setPage("settings");}}/>}
           {page==="device" && addedFeatures.includes("control-deck") && <button className="deck-device-entry" onClick={()=>{setDeckEntry(previous=>({kind:"binding",serial:previous.serial+1}));setPage("control-deck");}}>{language==="en"?"Bind a keyboard or mouse control":"为键盘或鼠标绑定控制台功能"}</button>}
           {page === "key-buddy" && <KeyBuddySettings onModels={()=>{setSettingsTab("ai");setPage("settings");}}/>}

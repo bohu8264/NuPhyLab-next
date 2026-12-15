@@ -254,7 +254,7 @@ export function Library({
       setLocalKind("all");setLocalStyle("all");embedded?.onResetFilters?.();
       setSearch("");
       setPreviewId(undefined);
-      notify(`已导入 ${list.length} 个作品`, "success");
+      notify(en ? "Import complete" : "作品已导入", "success");
     } catch (error) {
       if (error instanceof SyntaxError)
         notify("无法读取 JSON 文件，请检查文件格式");
@@ -346,7 +346,7 @@ export function Library({
         </div>
         {colorPanel(base,scene)}
         {reason&&<p id={`library-trigger-reason-${scene.id}`} className="lab-library-play-reason-v8">{reason}</p>}
-      </article>;})}</div><p className="lab-library-footnote">{tr(`${filtered.length} 个作品`)} · {getKeyboardProfile(getLayoutModel()).name}</p></> : embedded?.hideEmpty?null:<div className="lab-library-empty-v6"><Empty title={tr(search ? "没有找到作品" : "还没有保存的作品")} actions={search ? <Button kind="primary" onClick={clearSearch}>{tr("清空搜索")}</Button> : <Button kind="primary" disabled={transitionBlocked} onClick={onNew}>{tr("新建作品")}</Button>}>{tr(search ? "换一个名称，或清空搜索。" : "在「灯光创作」保存作品后，会显示在这里。")}</Empty></div>}
+      </article>;})}</div>{!embedded&&<p className="lab-library-footnote">{getKeyboardProfile(getLayoutModel()).name}</p>}</> : embedded?.hideEmpty?null:<div className="lab-library-empty-v6"><Empty title={tr(search ? "没有找到作品" : "还没有保存的作品")} actions={search ? <Button kind="primary" onClick={clearSearch}>{tr("清空搜索")}</Button> : <Button kind="primary" disabled={transitionBlocked} onClick={onNew}>{tr("新建作品")}</Button>}>{tr(search ? "换一个名称，或清空搜索。" : "在「灯光创作」保存作品后，会显示在这里。")}</Empty></div>}
       {outputReason&&<p id="library-play-reason" className={embedded&&!embedded.renderActions?"visually-hidden":"lab-library-play-reason-v8"} role="status">{outputReason}</p>}
       {colorSave&&<Modal title={colorSave.copy?(en?'Save to my works':'存入我的作品'):(en?'Save colors':'保存配色')} width={424} busy={busy}
         initialFocus="input" returnFocus={dialogAnchor.current} onClose={()=>setColorSave(null)} footer={<>

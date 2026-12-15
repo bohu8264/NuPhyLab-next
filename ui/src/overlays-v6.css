@@ -61,7 +61,7 @@
 .toast.overlay-toast{left:calc(50% + 70px);right:auto;top:12px;bottom:auto;transform:translateX(-50%);height:56px;min-height:56px;padding:7px 14px;align-items:center}
 .toast.overlay-toast>svg{margin-top:0}
 .toast.overlay-toast>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;max-height:40px;overflow:hidden}
-@media(max-width:900px){.toast.overlay-toast{left:calc(50% + 75px);width:min(420px,calc(100vw - 182px))}body:has(.overlay-toast) .lab-v5 .lab-page-header{margin-bottom:94px}}
+@media(max-width:900px){.toast.overlay-toast{left:calc(50% + 75px);width:min(420px,calc(100vw - 182px))}}
 @media(max-width:700px){.toast.overlay-toast{left:calc(50% + 32px);width:min(420px,calc(100vw - 96px))}}
 
 @media(max-width:760px){.agent-tabs{min-width:0;max-width:100%;overflow-x:auto;white-space:nowrap}.agent-tabs>button{flex-shrink:0}.agent-tabbar{min-width:0;max-width:100%}}
