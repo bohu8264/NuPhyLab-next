@@ -6,39 +6,37 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>NuPhy Lab</title>
         <item>
-            <title>1.2.63</title>
-            <pubDate>Sun, 13 Dec 2026 15:20:37 +0800</pubDate>
+            <title>1.2.64</title>
+            <pubDate>Tue, 15 Dec 2026 10:22:48 +0800</pubDate>
             <link>https://github.com/bohu8264/NuPhyLab-next</link>
-            <sparkle:version>1.2.63</sparkle:version>
-            <sparkle:shortVersionString>1.2.63</sparkle:shortVersionString>
+            <sparkle:version>1.2.64</sparkle:version>
+            <sparkle:shortVersionString>1.2.64</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.5</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <description sparkle:format="plain-text"><![CDATA[NUPHY-RELEASE-NOTES 1
-version:1.2.63
+version:1.2.64
 [zh-CN]
-NuPhy Lab 1.2.63
+NuPhy Lab 1.2.64
 
-• 在作品库切换「全部」「灯光」「演奏」时，搜索框和第一排作品保持原位。匹配的作品数量单独显示在分类按钮外。
-• 在顶部工具栏即可导入、导出和新建灯光，切到「演奏」也能直接导入或新建演奏。打开声音库和大键调音时，「模拟声浪」的选项位置保持不变。
-• 工作区改用浅色布局，支持滑动切换选项，也可以拖动新滑杆调节亮度。
-• 修复 Air75 V3 升级到 2.0.2.8 后无法使用灯光的问题。连接时会核对键盘的灯控能力，继续支持兼容的旧固件。
-• 修正部分 Air75 V3 配列在 Mac 模式下的 F4 起光位置，改善全尺寸键盘的横向流动灯效。重连键盘时，避免旧的播放指令干扰当前灯光。
-• 优化动画预览，修复导入作品时部分中文或表情符号显示异常的问题。
+• 用手机当 Mac 触控板。在功能中心添加「手机触控板」，扫码后在 Mac 上确认配对。手机和 Mac 需连接同一个可信 Wi-Fi 网络。
+• 可轻点、拖动、双指滚动和捏合缩放。三指滑动可通过 macOS 快捷键切换桌面或查看窗口。
+• 在手机端设置里调节侧边滚轮速度。拖住滚轮持续滚动，松手即停。
+• 触控板支持横屏和竖屏。全屏只显示触控区与滚轮，双击滚轮退出。
+• 作品库在「全部」「灯光」「演奏」之间切换时，搜索框和作品卡片的位置更稳定。分类标签旁已移除作品数量。
 [en]
-NuPhy Lab 1.2.63
+NuPhy Lab 1.2.64
 
-• Switch between All, Lighting and Music in the Library without moving the search field or the first row of works. The result count now sits outside the collection selector.
-• Import, export and create lighting from the top toolbar. Import or create music there when browsing Music. Typing Sounds keeps its tabs in place when you open the sound library or key tuning.
-• Use the refreshed light workspace, drag between tabs and adjust brightness with the new sliders.
-• Air75 V3 lighting works again with firmware 2.0.2.8. Lab checks lighting capabilities when a keyboard connects and continues to support compatible older firmware.
-• Fixes the starting position of F4 effects on supported Air75 V3 layouts and improves scrolling light patterns on full-size keyboards. Reconnecting a keyboard also clears stale playback commands.
-• Improves animation preview performance and preserves multilingual names when importing works.
+• Use your phone as a Mac trackpad. Open Feature Center, add Phone Trackpad, then scan the QR code and confirm pairing on your Mac. Connect both devices to the same trusted Wi-Fi network.
+• Tap, drag, scroll, and pinch to zoom. Swipe with three fingers to switch desktops or show windows using macOS shortcuts.
+• Adjust the side wheel speed in the phone settings. Drag and hold the wheel to keep scrolling, then release to stop.
+• Use the trackpad in portrait or landscape. Full screen keeps only the trackpad and wheel. Double-tap the wheel to exit.
+• The Library keeps your search and work cards steady when switching between All, Lighting, and Music. Work counts have been removed from the tabs.
 ]]></description>
-            <enclosure url="https://github.com/bohu8264/NuPhyLab-next/releases/download/v1.2.63/NuPhyLab-1.2.63-macOS-AppleSilicon.dmg" length="51754917" type="application/octet-stream" sparkle:edSignature="EMTil1UB21qfsDXpj2sdGgMKAtNQKtAxEvGd0hEol1kFTem+cLnSDXTq4U1207Nmbg+s04tc+xPbM0TPNrs8CQ=="/>
+            <enclosure url="https://github.com/bohu8264/NuPhyLab-next/releases/download/v1.2.64/NuPhyLab-1.2.64-macOS-AppleSilicon.dmg" length="51835558" type="application/octet-stream" sparkle:edSignature="ZkZDUDitgJhDf8XGemhL+vGEMlbr9IzlinNc8dxPEGNF4opz/HYpLSmt+cXmv4xcn337q1E6szr4e0Wq93ZmCg=="/>
         </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: g8lDKlhlLFzwUzIctJ3Ly7yMlvuq8lWRH7rbz9iZJk2US+EmB+THlW0hP3oXRYjF37Pk5ASiRS15zCa37HNjDA==
-length: 3204
+edSignature: 4Lfqhq4vk+T+mQ2gpZQRnlSyWessJKCAhHWIP+DQHAjVFHIPWpvyj5MTS3UO7FIlyDmzdX9PmSO6meiZgTNBDw==
+length: 2725
 -->
