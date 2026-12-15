@@ -6,37 +6,33 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>NuPhy Lab</title>
         <item>
-            <title>1.2.64</title>
-            <pubDate>Tue, 15 Dec 2026 10:22:48 +0800</pubDate>
+            <title>1.2.65</title>
+            <pubDate>Tue, 15 Dec 2026 22:25:02 +0800</pubDate>
             <link>https://github.com/bohu8264/NuPhyLab-next</link>
-            <sparkle:version>1.2.64</sparkle:version>
-            <sparkle:shortVersionString>1.2.64</sparkle:shortVersionString>
+            <sparkle:version>1.2.65</sparkle:version>
+            <sparkle:shortVersionString>1.2.65</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.5</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <description sparkle:format="plain-text"><![CDATA[NUPHY-RELEASE-NOTES 1
-version:1.2.64
+version:1.2.65
 [zh-CN]
-NuPhy Lab 1.2.64
+NuPhy Lab 1.2.65
 
-• 用手机当 Mac 触控板。在功能中心添加「手机触控板」，扫码后在 Mac 上确认配对。手机和 Mac 需连接同一个可信 Wi-Fi 网络。
-• 可轻点、拖动、双指滚动和捏合缩放。三指滑动可通过 macOS 快捷键切换桌面或查看窗口。
-• 在手机端设置里调节侧边滚轮速度。拖住滚轮持续滚动，松手即停。
-• 触控板支持横屏和竖屏。全屏只显示触控区与滚轮，双击滚轮退出。
-• 作品库在「全部」「灯光」「演奏」之间切换时，搜索框和作品卡片的位置更稳定。分类标签旁已移除作品数量。
+• 手机触控板支持语音输入了。按住手机底部的按钮说话，松手后文字会填入 Mac 上的输入框。找不到输入框时，文字会复制到 Mac 剪贴板。
+• 在 Mac 的「手机触控板」中打开麦克风，按首次使用提示完成设置，再扫码确认配对。连接后可在手机上关闭麦克风。如果准备时间过长，可以先用触控板。
+• 已完整配置「语音输入」时，录音和文字将交给你选择的服务处理。未配置完整时，在支持的 Mac 和语言下使用 Apple 本机语音识别。
 [en]
-NuPhy Lab 1.2.64
+NuPhy Lab 1.2.65
 
-• Use your phone as a Mac trackpad. Open Feature Center, add Phone Trackpad, then scan the QR code and confirm pairing on your Mac. Connect both devices to the same trusted Wi-Fi network.
-• Tap, drag, scroll, and pinch to zoom. Swipe with three fingers to switch desktops or show windows using macOS shortcuts.
-• Adjust the side wheel speed in the phone settings. Drag and hold the wheel to keep scrolling, then release to stop.
-• Use the trackpad in portrait or landscape. Full screen keeps only the trackpad and wheel. Double-tap the wheel to exit.
-• The Library keeps your search and work cards steady when switching between All, Lighting, and Music. Work counts have been removed from the tabs.
+• Phone Trackpad now supports dictation. Hold the button at the bottom of your phone and release to type on your Mac. If no text field is available, the text goes to the Mac clipboard.
+• Turn on Mic in Phone Trackpad on your Mac, review the first-time setup, then scan the code and confirm pairing. You can switch the mic off on your phone. If setup takes too long, you can keep using the trackpad.
+• Dictation uses your configured Voice Input services for audio and text. Without a complete setup, it uses Apple on-device recognition on supported Macs and languages.
 ]]></description>
-            <enclosure url="https://github.com/bohu8264/NuPhyLab-next/releases/download/v1.2.64/NuPhyLab-1.2.64-macOS-AppleSilicon.dmg" length="51835558" type="application/octet-stream" sparkle:edSignature="ZkZDUDitgJhDf8XGemhL+vGEMlbr9IzlinNc8dxPEGNF4opz/HYpLSmt+cXmv4xcn337q1E6szr4e0Wq93ZmCg=="/>
+            <enclosure url="https://github.com/bohu8264/NuPhyLab-next/releases/download/v1.2.65/NuPhyLab-1.2.65-macOS-AppleSilicon.dmg" length="51892218" type="application/octet-stream" sparkle:edSignature="d9kT0YCTj/LFNdQYSHgKPdXM3CzyhErfriFKnQZcMytgO/9w1N4Mq/ohQLI7Ti8R9L+4ZJiXD9YI7dxW746gBA=="/>
         </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 4Lfqhq4vk+T+mQ2gpZQRnlSyWessJKCAhHWIP+DQHAjVFHIPWpvyj5MTS3UO7FIlyDmzdX9PmSO6meiZgTNBDw==
-length: 2725
+edSignature: kj1z7FVLgoD4vqEawo7Iy3WRCvHZtSDTeIzCZTOJ9zKY/iZz0a3rleM2nheCZ1dmJlc6+QfDX37r33vL9Ac5CQ==
+length: 2530
 -->
