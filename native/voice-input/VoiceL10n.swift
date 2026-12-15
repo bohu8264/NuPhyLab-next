@@ -3,6 +3,10 @@ import Foundation
 enum VoiceL10n {
     static var english=false
     static let messages:[String:String]=[
+        "手机正在收音，松开后输入。":"Listening on your phone. Release to insert.",
+        "请在 Mac 上允许 NuPhy Lab 使用语音识别。":"Allow NuPhy Lab to use Speech Recognition on your Mac.",
+        "本机听写不可用，请检查 Mac 听写语言和离线语音包。":"Check the dictation language and offline speech assets on your Mac.",
+        "无法保存临时录音。":"Could not save the temporary recording.",
         "已复制 · ⌘V 粘贴":"Copied · ⌘V to paste",
         "文字已复制到剪贴板，可按 ⌘V 粘贴。":"Text copied to the clipboard. Press ⌘V to paste.",
         "鼠标侧键 ":"Mouse side button ",

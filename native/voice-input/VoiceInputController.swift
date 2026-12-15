@@ -11,8 +11,14 @@ import Carbon
     let api=VoiceAPI()
     let capture=VoiceCapture()
     let hotkey:VoiceHotkey
-    let notch=VoiceNotch()
-    let insertion=VoiceInsertion()
+    let notch: VoiceNotch
+    let insertion: VoiceInsertion
+    private var phoneReport: ((String) -> Void)?
+    private var phoneLocal = false
+    var phoneUsesAPI: Bool {
+        featureAdded && keyFlags["hasASRKey"] == true && keyFlags["hasCleanupKey"] == true
+    }
+    var phoneActive: Bool { phoneReport != nil }
     var streaming:VoiceStreaming?
     var prefetch:VoiceCleanupPrefetch?
     var asrRoute="file"
@@ -70,7 +76,9 @@ import Carbon
     }()
 
 
-    init(directory:URL, migrateFrom:URL?=nil, qa:Bool=false, featureAdded:Bool=true) {
+    init(directory:URL, migrateFrom:URL?=nil, qa:Bool=false, featureAdded:Bool=true, insertion: VoiceInsertion? = nil) {
+        self.insertion = insertion ?? VoiceInsertion()
+        self.notch = VoiceNotch(visible: !qa)
         hotkey=VoiceHotkey(listenToSystemEvents:!qa)
         super.init();root=directory;self.qa=qa;self.featureAdded=featureAdded
         if let source=migrateFrom,!qa {
@@ -96,7 +104,7 @@ import Carbon
 
         hotkey.canHandle = { [weak self] in
             guard let self else{return false}
-            return self.featureAdded && (self.busy || self.phase=="pending" || (self.enabled && !self.externalSuspended && self.availabilityIssue==nil && self.canStart()))
+            return !self.phoneActive && self.featureAdded && (self.busy || self.phase=="pending" || (self.enabled && !self.externalSuspended && self.availabilityIssue==nil && self.canStart()))
         }
     }
     var isBusy:Bool {busy || phase=="pending" || shortcutRecording}
@@ -116,11 +124,13 @@ import Carbon
         if let timer {RunLoop.main.add(timer,forMode:.common)}
     }
     func setFeatureAdded(_ added:Bool) {
+        let removed = featureAdded && !added
         featureAdded=added
         if !added {
             if enabled {featureDisablePending=true}
             enabled=false
-            if busy || phase=="pending" || shortcutRecording || inputTestArmed {cancel()}
+            // A phone-only session can run without enabling the global shortcut.
+            if (removed || !phoneActive) && (busy || phase=="pending" || shortcutRecording || inputTestArmed) {cancel()}
             hotkey.cancelRecording();shortcutRecording=false
         }
         if featureDisablePending {
@@ -141,7 +151,7 @@ import Carbon
         catch {hotkeyReady=false;message=error.localizedDescription}
     }
     func toggle(preview:Bool) {
-        guard featureAdded,!qa,!shortcutRecording,!stopping,store != nil else{return}
+        guard !phoneActive,featureAdded,!qa,!shortcutRecording,!stopping,store != nil else{return}
         switch VoiceSessionPolicy.action(phase:phase,preview:preview,recordingShortcut:shortcutRecording) {
         case .stop: finishRecording();return
         case .insertPending: insertPending();return
@@ -201,15 +211,70 @@ import Carbon
             } catch {if self.generation==id {self.fail(error.localizedDescription)}}
         }
     }
+    // The paired browser owns its microphone. Never open an input device here.
+    func beginPhone(useAPI: Bool, report: @escaping (String) -> Void) {
+        guard !isBusy, !inputTestArmed, !stopping, store != nil, canStart(),
+              !IsSecureEventInputEnabled(), !useAPI || phoneUsesAPI else { report("busy"); return }
+        generation += 1
+        phoneReport = report
+        phoneLocal = !useAPI
+        preview = false
+        insertion.invalidate()
+        target = nil
+        sessionKeys = nil
+        timings = [:]; prefetchDiagnostics = [:]
+        rawText = ""; cleanedText = ""; delivery = ""; elapsed = 0; level = 0
+        recordingScreen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        asrRoute = phoneLocal ? "apple-device" : "file"
+        phase = "recording"; message = "手机正在收音，松开后输入。"
+        notch.show(phase: .recording, detail: message, screen: recordingScreen)
+        emit()
+        report("recording")
+    }
+
+    func finishPhone(pcm: Data) {
+        guard phoneActive, phase == "recording" else { return }
+        guard canStart(), !IsSecureEventInputEnabled() else { cancel(); return }
+        // Capture focus at release, before file I/O and any asynchronous work.
+        target = qa ? nil : insertion.capture(allowWindowOnly:false)
+        if insertion.diagnosticCode == "secure_field" || insertion.diagnosticCode == "secure_input" {
+            cancel(); return
+        }
+        let started = ProcessInfo.processInfo.systemUptime
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("nuphy-voice-input-" + UUID().uuidString, isDirectory:true)
+        let audio = folder.appendingPathComponent("speech.wav")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories:false, attributes:[.posixPermissions:0o700])
+            try VoiceAudioChunks.waveFile(pcm:pcm).write(to:audio)
+        } catch {
+            VoiceCapture.removeRecording(at:audio)
+            fail("无法保存临时录音。"); return
+        }
+        phoneReport?("processing")
+        processRecording(audio, started: started)
+    }
+
+    private func reportPhone(_ code: String) {
+        let report = phoneReport
+        phoneReport = nil
+        phoneLocal = false
+        report?(code)
+    }
+
     func finishRecording(selectTarget:Bool=true) {
-        guard phase=="recording" else{return}
+        guard !phoneActive, phase=="recording" else{return}
         let started=ProcessInfo.processInfo.systemUptime
-        let settings=store.settings,id=generation
+        let settings=store.settings
         let audio:URL
         do {audio=try capture.stop()} catch{fail(error.localizedDescription);return}
         // Stop the microphone first; a slow AX app must not prolong recording.
         // Capture the destination in the same synchronous stop action, before await.
         target = !preview && selectTarget ? insertion.capture(shortcutKeyCode:settings.shortcutMouseButton == nil ? UInt32(settings.shortcutKeyCode):nil,shortcutModifiers:settings.activeShortcutModifiers) : nil
+        processRecording(audio, started:started)
+    }
+
+    private func processRecording(_ audio: URL, started: Double) {
+        let settings = store.settings, id = generation
         prefetch?.prepareFinal()
         pendingAudio=audio
         phase="transcribing";message="正在识别语音…";notch.show(phase:.transcribing,detail:"正在转写",screen:target?.screen);emit()
@@ -222,36 +287,50 @@ import Carbon
             }
             guard let self=self,self.generation==id,!Task.isCancelled else{return}
             do {
-                guard let keys=self.sessionKeys else{throw NSError(domain:"Voice",code:1,userInfo:[NSLocalizedDescriptionKey:"请先保存 API Key。"])}
-                let cleanupKey=keys.cleanup,asrKey=keys.asr
-                let asrStarted=ProcessInfo.processInfo.systemUptime
-                let raw:String
-                if let stream=self.streaming {
-                    do {raw=try await stream.finish()}
-                    catch {
-                        guard self.generation==id,!Task.isCancelled else{stream.cancel();return}
-                        stream.cancel();self.asrRoute="file-fallback"
-                        self.message="实时连接未完成，正在使用完整录音识别…";self.emit()
-                        raw=try await self.api.transcribe(audioURL:audio,settings:settings,key:asrKey)
+                let cleaned: String
+                if self.phoneLocal {
+                    let language = SpeechRecognitionPolicy.preferredLocaleIdentifier()
+                    let transcript = try await VoiceLocalDictation.transcribe(audio, language:language)
+                    guard self.generation==id,!Task.isCancelled else{return}
+                    cleaned = SpeechRecognitionPolicy.formattedTranscript(transcript, chinese:language.hasPrefix("zh"))
+                    self.rawText = cleaned
+                    self.timings["apple"] = ProcessInfo.processInfo.systemUptime - started
+                } else {
+                    if self.phoneActive {
+                        let keys = try await VoiceSettingsStore.readSessionKeys(settings:settings)
+                        guard self.generation==id,!Task.isCancelled else{return}
+                        self.sessionKeys = keys
                     }
-                    stream.cancel();if self.generation==id {self.streaming=nil}
-                } else {raw=try await self.api.transcribe(audioURL:audio,settings:settings,key:asrKey)}
-                guard self.generation==id,!Task.isCancelled else{return}
-                self.timings["asr"]=ProcessInfo.processInfo.systemUptime-asrStarted
-                self.rawText=raw
-                guard !raw.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{self.fail("没有识别到有效文字，请再试一次。");return}
-                self.phase="cleaning";self.message="正在整理语句…";self.notch.show(phase:.cleaning,detail:"正在整理语句",screen:self.target?.screen);self.emit()
-                let cleanStarted=ProcessInfo.processInfo.systemUptime
-                let prompt=try VoiceSettings.bundledCleanupPrompt()
-                let prefetched=await self.prefetch?.finish(finalText:raw)
-                guard self.generation==id,!Task.isCancelled else{return}
-                self.prefetchDiagnostics=self.prefetch?.diagnostics ?? [:]
-                self.prefetch?.cancel();self.prefetch=nil
-                let cleaned:String
-                if let prefetched {cleaned=prefetched;self.timings["prefetched"]=1}
-                else {cleaned=try await self.api.cleanup(text:raw,settings:settings,key:cleanupKey,prompt:prompt)}
-                guard self.generation==id,!Task.isCancelled else{return}
-                self.timings["cleanup"]=ProcessInfo.processInfo.systemUptime-cleanStarted
+                    guard let keys=self.sessionKeys else{throw NSError(domain:"Voice",code:1,userInfo:[NSLocalizedDescriptionKey:"请先保存 API Key。"])}
+                    let cleanupKey=keys.cleanup,asrKey=keys.asr
+                    let asrStarted=ProcessInfo.processInfo.systemUptime
+                    let raw:String
+                    if let stream=self.streaming {
+                        do {raw=try await stream.finish()}
+                        catch {
+                            guard self.generation==id,!Task.isCancelled else{stream.cancel();return}
+                            stream.cancel();self.asrRoute="file-fallback"
+                            self.message="实时连接未完成，正在使用完整录音识别…";self.emit()
+                            raw=try await self.api.transcribe(audioURL:audio,settings:settings,key:asrKey)
+                        }
+                        stream.cancel();if self.generation==id {self.streaming=nil}
+                    } else {raw=try await self.api.transcribe(audioURL:audio,settings:settings,key:asrKey)}
+                    guard self.generation==id,!Task.isCancelled else{return}
+                    self.timings["asr"]=ProcessInfo.processInfo.systemUptime-asrStarted
+                    self.rawText=raw
+                    guard !raw.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{self.fail("没有识别到有效文字，请再试一次。");return}
+                    self.phase="cleaning";self.message="正在整理语句…";self.notch.show(phase:.cleaning,detail:"正在整理语句",screen:self.target?.screen);self.emit()
+                    let cleanStarted=ProcessInfo.processInfo.systemUptime
+                    let prompt=try VoiceSettings.bundledCleanupPrompt()
+                    let prefetched=await self.prefetch?.finish(finalText:raw)
+                    guard self.generation==id,!Task.isCancelled else{return}
+                    self.prefetchDiagnostics=self.prefetch?.diagnostics ?? [:]
+                    self.prefetch?.cancel();self.prefetch=nil
+                    if let prefetched {cleaned=prefetched;self.timings["prefetched"]=1}
+                    else {cleaned=try await self.api.cleanup(text:raw,settings:settings,key:cleanupKey,prompt:prompt)}
+                    guard self.generation==id,!Task.isCancelled else{return}
+                    self.timings["cleanup"]=ProcessInfo.processInfo.systemUptime-cleanStarted
+                }
                 self.timings["total"]=ProcessInfo.processInfo.systemUptime-started
                 self.cleanedText=cleaned
                 var delivered=false,copied=false
@@ -259,6 +338,7 @@ import Carbon
                 if !self.preview {
                     self.phase="inserting";self.emit()
                     let insertStarted=ProcessInfo.processInfo.systemUptime
+                    if self.phoneActive && IsSecureEventInputEnabled() { self.cancel(); return }
                     let result=await self.insertion.insert(text:cleaned,target:self.target)
                     guard self.generation==id,!Task.isCancelled else{return}
                     switch result {
@@ -266,6 +346,18 @@ import Carbon
                     case .dispatched: delivered=true;self.delivery="已发出粘贴，请检查输入框";self.message="已发起插入，请在当前输入框确认。"
                     case .copied: delivered=true;copied=true;self.delivery=result.message;self.message=result.message
                     case .manual(let reason): self.delivery=reason;self.message="文字已保留。点击输入框后再按快捷键即可填入，Esc 取消。"
+                    }
+                    if self.phoneActive {
+                        switch result {
+                        case .verified: self.reportPhone("inserted")
+                        case .dispatched: self.reportPhone("dispatched")
+                        case .copied: self.reportPhone("copied")
+                        case .manual:
+                            // Respect a newer clipboard and never send a second paste.
+                            delivered = true
+                            self.message = result.message
+                            self.reportPhone("manual")
+                        }
                     }
                     self.timings["insertion"]=ProcessInfo.processInfo.systemUptime-insertStarted
                 } else {
@@ -278,6 +370,13 @@ import Carbon
             } catch {
                 guard self.generation==id,!Task.isCancelled else{return}
                 self.timings["total"]=ProcessInfo.processInfo.systemUptime-started
+                if self.phoneLocal {
+                    switch error {
+                    case VoiceLocalDictation.Issue.permission: self.reportPhone("permission")
+                    case VoiceLocalDictation.Issue.empty: self.reportPhone("empty")
+                    default: self.reportPhone("unavailable")
+                    }
+                }
                 self.fail(error.localizedDescription)
             }
         }
@@ -321,10 +420,12 @@ import Carbon
         }
     }
     func cancel() {
+        reportPhone("cancelled")
         generation += 1;sessionKeys=nil;startupPCM.removeAll();sessionTask?.cancel();sessionTask=nil;streaming?.cancel();streaming=nil;prefetch?.cancel();prefetch=nil;capture.cancel();if let url=pendingAudio {VoiceCapture.removeRecording(at:url);pendingAudio=nil};insertion.invalidate();target=nil
         hotkey.cancelRecording();shortcutRecording=false;inputTestArmed=false;level=0;rawText="";cleanedText="";delivery="";timings=[:];phase="idle";message="本次输入已取消。";notch.hide();emit()
     }
     func fail(_ text:String) {
+        reportPhone("failed")
         generation += 1;sessionKeys=nil;startupPCM.removeAll();sessionTask?.cancel();streaming?.cancel();streaming=nil;prefetch?.cancel();prefetch=nil;capture.cancel();if let url=pendingAudio {VoiceCapture.removeRecording(at:url);pendingAudio=nil};insertion.invalidate();target=nil
         phase="error";message=text;level=0;notch.show(phase:.error,detail:text);emit();hideNotchLater(id:generation)
     }
@@ -502,7 +603,7 @@ import Carbon
         if let outcome=microphoneSaveOutcome {state["microphoneSaved"]=outcome}
         if let outcome=shortcutSaveOutcome {state["shortcutSaved"]=outcome}
         if uiReady,let data=try? JSONSerialization.data(withJSONObject:state),let json=String(data:data,encoding:.utf8) {web?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('nuphylab:voice-input-state',{detail:\(json)}))",completionHandler:nil)}
-        let runtime:[String:Any]=["pid":ProcessInfo.processInfo.processIdentifier,"uiReady":uiReady,"hotkeyReady":hotkeyReady,"hotkey":hotkey.diagnostics,"phase":phase,"qa":qa,"bundleID":"local.airstudio.desktop","timings":timings,"accessibility":AXIsProcessTrusted(),"microphone":VoiceCapture.microphoneStatus,"audioPreparation":qa ? [:] : VoiceAudioPreparation.shared.pool.diagnostics,"insertion":insertion.diagnostics,"asrRoute":asrRoute,"inputMode":preview ? "preview" : "shortcut","targetCaptured":target != nil,"prefetch":prefetchDiagnostics]
+        let runtime:[String:Any]=["pid":ProcessInfo.processInfo.processIdentifier,"uiReady":uiReady,"hotkeyReady":hotkeyReady,"hotkey":hotkey.diagnostics,"phase":phase,"qa":qa,"bundleID":"local.airstudio.desktop","timings":timings,"accessibility":AXIsProcessTrusted(),"microphone":VoiceCapture.microphoneStatus,"audioPreparation":qa ? [:] : VoiceAudioPreparation.shared.pool.diagnostics,"insertion":insertion.diagnostics,"asrRoute":asrRoute,"inputMode":phoneActive ? "phone" : (preview ? "preview" : "shortcut"),"targetCaptured":target != nil,"prefetch":prefetchDiagnostics]
         if let data=try? JSONSerialization.data(withJSONObject:runtime,options:.sortedKeys),data != lastRuntimeData {
             do {try data.write(to:root.appendingPathComponent("runtime.json"),options:.atomic);lastRuntimeData=data;didPublishRuntime=true} catch {}
         }

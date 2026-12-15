@@ -1,11 +1,13 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
-import {ArrowUpDown,RotateCw,GalleryHorizontalEnd,AppWindow,ZoomIn,Hand,MousePointer2,MousePointerClick,ScanLine,Smartphone,Wifi} from 'lucide-react'
-import {Button} from './primitives'
+import {Mic,ArrowUpDown,RotateCw,GalleryHorizontalEnd,AppWindow,ZoomIn,Hand,MousePointer2,MousePointerClick,ScanLine,Smartphone,Wifi} from 'lucide-react'
+import {Button,Switch} from './primitives'
 import {useLanguage} from './i18n'
 import './phone-trackpad.css'
 
 type PadState={
-  phase:'off'|'starting'|'scan'|'confirm'|'connected'|'reconnect'
+  phase:'off'|'securing'|'starting'|'scan'|'confirm'|'connected'|'reconnect'
+  secure:boolean; preparing:boolean; voiceReady:string[]; voiceAPI:boolean; dictating:boolean
+  voiceRequested:boolean; reviewVoice?:string
   permission:boolean; networks:string[]; address:string; device:string; peer:string
   code:string; requestID:string; qr:string; seconds:number; reason:string
 }
@@ -28,6 +30,8 @@ function DeviceArt({ready}:{ready:boolean}){
 export function PhoneTrackpad(){
   const en=useLanguage()==='en', t=(zh:string,english:string)=>en?english:zh
   const [state,setState]=useState<PadState>(),[address,setAddress]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(false)
+  const [pointerOnly,setPointerOnly]=useState('')
+  const [review,setReview]=useState('')
   const serial=useRef(0), action=useRef(false)
   const send=useCallback(async(op='status',args:Record<string,string>={})=>{
     if(action.current)return
@@ -37,7 +41,14 @@ export function PhoneTrackpad(){
       const bridge=padBridge()
       if(!bridge)throw Error('Unavailable')
       const updated=await bridge.postMessage({op,...args})
-      if(id===serial.current){setState(updated);setError(false)}
+      if(id===serial.current){
+        setState(updated);setError(false)
+        if(updated.phase==='confirm'||updated.phase==='reconnect'||updated.secure)setReview('')
+        if(op==='connectVoice'&&updated.reviewVoice){
+          setAddress(updated.reviewVoice)
+          setReview(updated.reviewVoice)
+        }
+      }
     }catch{if(id===serial.current)setError(true)}
     finally{if(op!=='status'){action.current=false;setBusy(false)}}
   },[])
@@ -51,18 +62,39 @@ export function PhoneTrackpad(){
   },[send])
 
   const phase=state?.phase??'off', confirm=phase==='confirm', scanning=phase==='scan', connected=phase==='connected'
-  const networks=state?.networks??[], ip=networks.includes(address)?address:networks[0]
+  const networks=state?.networks??[]
+  const ip=state?.address || (networks.includes(address)?address:networks.find(n=>state?.voiceReady?.includes(n))??networks[0])
+  const ready=!!ip&&state?.voiceReady?.includes(ip)
+  const reviewing=!!ip&&review===ip&&!ready&&(phase==='off'||scanning||connected)
+  const preparing=!!state?.preparing
+  const pending=phase==='securing'
   const needsPermission=!!state&&!state.permission
+  const withMic=phase==='off'?!!ready&&pointerOnly!==ip:!!state?.secure
+  const enable=()=>{setPointerOnly('');void send('connectVoice',{address:ip})}
+  const changeMic=(on:boolean)=>{
+    if(phase==='off'&&(!on||ready))setPointerOnly(on?'':ip)
+    else if(on)enable()
+    else {setPointerOnly(ip);void send('usePointer',{address:ip})}
+  }
   const title=error?t('触控板暂不可用','Trackpad unavailable'):
     needsPermission?t('允许控制指针','Allow pointer control'):
     !state||phase==='starting'?t('正在准备连接','Preparing to connect'):
     !networks.length?t('先连接 Wi-Fi','Connect to Wi-Fi'):
-    scanning?t('用手机相机扫码','Scan with your phone'):
+    reviewing?t('开启手机麦克风','Enable the phone microphone'):
+    pending?t('正在准备语音输入','Setting up voice input'):
+    scanning?t('扫码连接','Scan to connect'):
     confirm?t('配对码一致吗？','Do the codes match?'):
+    connected&&state?.dictating?t('手机正在收音','Listening on your phone'):
+    connected&&state?.voiceRequested&&!ready&&!preparing?t('手机请求启用麦克风','Phone requested microphone setup'):
     connected?t('手机已连接','Phone connected'):
     phase==='reconnect'?t('正在重新连接','Reconnecting'):
     t('用手机控制这台 Mac','Control this Mac with your phone')
   const notes:Record<string,string>={
+    certificate:t('麦克风连接失败，请检查网络后重试。','Microphone setup failed. Check your network and try again.'),
+    timeout:t('麦克风连接超时，触控仍可用。','Microphone setup timed out. The trackpad is still available.'),
+    terms:t('证书协议有更新，请更新 NuPhy Lab 或使用普通触控。','Certificate terms changed. Update NuPhy Lab or use pointer only.'),
+    dns:t('当前 Wi-Fi 无法核对麦克风地址。可继续触控，或换个 Wi-Fi 再试。','This Wi-Fi could not verify the microphone address. Keep using the trackpad or try another network.'),
+    rate:t('证书请求已达服务限额，请稍后再试。','Certificate service limit reached. Try again later.'),
     network:t('连接失败，请检查局域网和防火墙设置后重试。','Check the local network and firewall, then try again.'),
     page:t('找不到触控板页面，请重新安装应用。','The phone page is missing. Reinstall NuPhy Lab.'),
     expired:t('配对已超时，请生成新二维码。','Pairing timed out. Generate a new code.'),
@@ -73,11 +105,19 @@ export function PhoneTrackpad(){
   const how=error?t('请在 Mac 版 NuPhy Lab 中打开。若已连接，可在菜单栏停止。','Open in NuPhy Lab on Mac. You can also stop from the menu bar.'):
     needsPermission?t('在「系统设置 → 隐私与安全性 → 辅助功能」中允许 NuPhy Lab，然后回到这里。','Allow NuPhy Lab in System Settings → Privacy & Security → Accessibility, then come back.'):
     !state?'':!networks.length?t('手机和 Mac 需要接入同一可信局域网。','Join the same trusted local network on both devices.'):
-    scanning?t('手机连上同一 Wi-Fi，扫码后用浏览器打开。','Use the same Wi-Fi and open the code in your browser.'):
-    confirm?t('确认数字一致后，手机可控制指针、缩放和切换桌面。','Only allow matching codes. Your phone can control the pointer, zoom and switch desktops.'):
-    connected?t('可以切换到其他应用。请保持手机页面打开，锁屏会断开。','Switch apps on your Mac. Keep the phone page open. Locking this Mac disconnects it.'):
+    reviewing?t('首次开启需要安全连接。Lancert 会公开随机域名和这台 Mac 的局域网地址，证书会记入公开日志。录音不会发给证书服务。','For secure voice input, Lancert publishes a random hostname and this Mac’s local IP. Certificates are publicly logged. These services never receive audio.'):
+    pending?t('完成后会显示二维码。你也可以先用触控板。','The code will appear when ready. You can use the trackpad now.'):
+    scanning&&withMic?t('用手机相机扫码，在 Safari 或 Chrome 打开。连上后可在手机上开关麦克风。','Scan and open in Safari or Chrome. Turn the mic on or off on your phone.'):
+    scanning?t('用手机相机扫码。此码仅连接触控板。','Scan with your phone camera. This code is for the trackpad only.'):
+    confirm&&state?.secure?(state.voiceAPI?t('核对数字后允许手机控制指针和听写。录音和文字会发给你在「语音输入」配置的服务。','Allow pointer control and dictation only if the codes match. Audio and text go to your configured Voice Input services.'):t('核对数字后允许手机控制指针和听写。语音由这台 Mac 上的苹果听写识别。','Allow pointer control and dictation only if codes match. Apple transcribes audio locally on this Mac.')):
+    confirm?t('本次仅连接触控板，麦克风未启用。请核对两边的数字再允许。','Pointer only. The microphone is off. Allow only if the codes match.'):
+    connected&&withMic?t('轻点手机顶部的麦克风可开关语音输入。按住底部按钮说话，松开输入。','Toggle the mic at the top of your phone. Hold the bottom button to speak and release to type.'):
+    connected&&ready?t('触控正常。切换到带麦克风的二维码后需要重新扫码。','Touch is active. Switching to a code with voice will require a new scan.'):
+    connected?t('当前仅使用触控板。','Trackpad only.'):
     phase==='reconnect'?t('回到手机上的触控板页面，已松开拖动。','Return to the trackpad page on your phone. Dragging has stopped.'):
-    t('手机与 Mac 接入同一可信 Wi-Fi。用相机扫码，在 Mac 上确认后即可操作。','Join the same trusted Wi-Fi, scan the code and approve the connection on this Mac.')
+    withMic?t('手机和 Mac 连上同一 Wi-Fi。扫码后可在手机上开关麦克风。','Join the same Wi-Fi. After pairing, toggle the mic on your phone.'):
+    t('手机和 Mac 连上同一 Wi-Fi，用手机相机扫码。','Join the same Wi-Fi and scan with your phone camera.')
+  const showMic=state&&!error&&!needsPermission&&!reviewing&&!preparing&&(phase==='off'||scanning||connected&&!withMic)
   return <section className="phone-pad">
     <div className="phone-pair">
       <div className="phone-pair-art">
@@ -87,26 +127,40 @@ export function PhoneTrackpad(){
       <div className="phone-pair-info">
         <h2 aria-live="polite">{title}</h2>
         <p>{how}</p>
-        {phase==='off'&&!error&&state&&!needsPermission&&networks.length>1&&<select aria-label={t('本机网络','Network')} value={ip} onChange={e=>setAddress(e.target.value)}>{networks.map(n=><option key={n}>{n}</option>)}</select>}
-        {!error&&state?.reason&&notes[state.reason]&&<p role="status">{notes[state.reason]}</p>}
-        {state&&phase!=='off'&&phase!=='starting'&&<div className="phone-network">
+        {reviewing&&<p className="phone-terms"><a href="https://lancert.dev/privacy" target="_blank" rel="noreferrer">Lancert {t('隐私说明','privacy')}</a> · <a href="https://letsencrypt.org/documents/LE-SA-v1.8-July-06-2026.pdf" target="_blank" rel="noreferrer">Let’s Encrypt {t('服务协议','agreement')}</a></p>}
+        {phase==='off'&&!reviewing&&!error&&state&&!needsPermission&&networks.length>1&&<select aria-label={t('本机网络','Network')} value={ip} onChange={e=>setAddress(e.target.value)}>{networks.map(n=><option key={n}>{n}</option>)}</select>}
+        {!error&&!reviewing&&state?.reason&&notes[state.reason]&&<p role="status">{notes[state.reason]}</p>}
+        {state&&phase!=='off'&&phase!=='starting'&&!pending&&<div className="phone-network">
           {state.peer?<><Smartphone size={14}/>{state.device==='Browser'?t('手机浏览器','Browser'):state.device} · {state.peer}</>:<><Wifi size={14}/>{state.address}</>}
           {!connected&&<span>{state.seconds} s</span>}
         </div>}
+        {preparing&&!pending&&<p role="status">{t('麦克风准备中，可继续触控。','Setting up the mic. You can keep using the trackpad.')}</p>}
         <div className="phone-pair-actions">
-          {phase==='off'&&state&&!error&&(needsPermission?<Button disabled={busy} kind="primary" onClick={()=>void send('permission')}>{t('打开辅助功能','Open Accessibility')}</Button>:
-            <Button disabled={busy||!ip} kind="primary" icon={<ScanLine size={16}/>} onClick={()=>void send('start',{address:ip})}>{t('生成二维码','Show QR code')}</Button>)}
-          {confirm&&state&&!error&&<>
-            <Button kind="primary" disabled={busy} onClick={()=>void send('accept',{requestID:state.requestID})}>{t('允许','Allow')}</Button>
-            <Button disabled={busy} onClick={()=>void send('deny',{requestID:state.requestID})}>{t('拒绝','Decline')}</Button>
+          {reviewing&&!error&&!needsPermission?<>
+            <Button kind="primary" disabled={busy} onClick={()=>{setReview('');void send('prepareVoice',{address:ip,consent:'lancert-le-v1.8'})}}>{t('同意并开启','Agree & enable')}</Button>
+            <Button disabled={busy} onClick={()=>setReview('')}>{t('取消','Cancel')}</Button>
+          </>:<>
+            {phase==='off'&&state&&!error&&(needsPermission?
+              <Button disabled={busy} kind="primary" onClick={()=>void send('permission')}>{t('打开辅助功能','Open Accessibility')}</Button>:
+              <Button disabled={busy||!ip} kind="primary" icon={<ScanLine size={16}/>} onClick={()=>void send('start',{address:ip,pointerOnly:String(!withMic)})}>{t('生成二维码','Generate QR code')}</Button>)}
+            {pending&&!error&&<Button kind="primary" disabled={busy} onClick={()=>void send('usePointer',{address:ip})}>{t('先用触控板','Use trackpad now')}</Button>}
+            {showMic&&(connected&&ready?
+              <Button disabled={busy} icon={<Mic size={16}/>} onClick={enable}>{t('换码启用麦克风','New code with mic')}</Button>:
+              <div className="phone-mic-choice"><Mic size={15} aria-hidden/><Switch checked={withMic} disabled={busy||!ip} label={t('麦克风','Mic')} onChange={changeMic}/></div>)}
+            {confirm&&state&&!error&&<>
+              <Button kind="primary" disabled={busy} onClick={()=>void send('accept',{requestID:state.requestID})}>{t('允许','Allow')}</Button>
+              <Button disabled={busy} onClick={()=>void send('deny',{requestID:state.requestID})}>{t('拒绝','Decline')}</Button>
+            </>}
+            {phase!=='off'&&(!confirm||error)&&<Button kind={connected&&withMic?'primary':'secondary'} disabled={busy} onClick={()=>void send('stop')}>{connected||phase==='reconnect'?t('断开连接','Disconnect'):t('取消','Cancel')}</Button>}
           </>}
-          {phase!=='off'&&(!confirm||error)&&<Button kind={connected?'primary':'secondary'} disabled={busy} onClick={()=>void send('stop')}>{connected||phase==='reconnect'?t('断开连接','Disconnect'):t('取消','Cancel')}</Button>}
         </div>
       </div>
     </div>
     <h3>{t('触控手势','Gestures')}</h3>
     <div className="phone-gestures">
       {([
+        [Mic,t('语音输入','Dictation'),t('按住说话，松开输入。没有输入框时复制到 Mac 剪贴板。','Hold to speak. Release to type or copy to the Mac clipboard.')],
+        [Smartphone,t('手机麦克风','Phone microphone'),withMic?t('轻点手机顶部的麦克风图标开启或关闭。','Tap the mic at the top of your phone to turn it on or off.'):t('先打开 Mac 上的麦克风开关，再扫码连接。','Enable Mic on this Mac before scanning to use voice input.')],
         [MousePointer2,t('移动与选择','Move and select'),t('单指滑动，轻点或连点两下。','Slide one finger. Tap or double-tap.')],
         [Hand,t('拖动','Drag'),t('长按后滑动，或按住左键再滑动。','Hold then slide, or slide while holding Left.')],
         [ArrowUpDown,t('滚动','Scroll'),t('拖住右侧滚轮，松手即停。速度在手机设置中调节。','Hold the wheel to scroll. Adjust its speed on your phone.')],

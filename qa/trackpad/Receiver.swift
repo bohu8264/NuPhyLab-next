@@ -26,6 +26,18 @@ final class Fixture: PadOutput {
     func send(_ op:String,x:Double,y:Double) { sink.send(op,x:x,y:y) }
 }
 
+private final class PendingCertificate: PadCertificates {
+    var reply: ((String) -> Void)?
+    func endpoint(_ ip: String) -> PadTLS? { nil }
+    func prepare(_ ip: String, complete: @escaping (String) -> Void) { reply = complete }
+    func cancel() { reply = nil }
+    func fail(_ code: String) {
+        let finish = reply
+        reply = nil
+        finish?(code)
+    }
+}
+
 @main struct TestReceiver {
     static func decode(_ url:String) -> String? {
         guard let base=url.split(separator:",").last,let bytes=Data(base64Encoded:String(base)),let image=CIImage(data:bytes),
@@ -73,6 +85,8 @@ final class Fixture: PadOutput {
         target.resume()
         let receiver=PhoneTrackpad(output:fixture,page:{data},networks:{network ? [local] : []},clock:{ProcessInfo.processInfo.systemUptime+elapsed},preferences:nil)
         receiver.sessionAvailable={session}
+        let pendingCertificate=PendingCertificate()
+        receiver.certificates=pendingCertificate
         var url="", pending=Data()
         let input=DispatchSource.makeReadSource(fileDescriptor:0,queue:.main)
         input.setEventHandler {
@@ -90,6 +104,7 @@ final class Fixture: PadOutput {
                 if let v=body["network"] as? Bool {network=v}
                 if let v=body["elapsed"] as? Double {elapsed+=v}
                 if let v=body["permission"] as? Bool {fixture.permitted=v}
+                if let error=body["failSetup"] as? String {pendingCertificate.fail(error)}
                 receiver.tick()
                 var response=receiver.command(body)
                 if let qr=response["qr"] as? String, !qr.isEmpty {

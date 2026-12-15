@@ -17,7 +17,10 @@ header{padding:0 3px;font-weight:680;font-size:18px;letter-spacing:-.6px;min-hei
 #connected:before{content:"";width:7px;height:7px;border-radius:50%;background:#22965b}
 header button{font-size:14px}
 #controls{display:flex;gap:7px}
-#toggle,#full{display:grid;place-items:center;width:42px;padding:0}
+#toggle,#full,#micToggle{display:grid;place-items:center;width:42px;padding:0}
+#micToggle[aria-pressed=true]{background:#1d1d1f;color:white}
+#micToggle[aria-pressed=true] .slash{display:none}
+#micToggle .slash{stroke-width:2}
 #toggle[aria-expanded=true],.buttons .held{color:white;background:#1d1d1f}
 main{flex:1;display:grid;grid-template-areas:"pad" "buttons";grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) clamp(54px,10vh,94px);gap:10px;min-height:0;touch-action:none}
 #pad,.buttons button,#rail{touch-action:none;border-radius:24px;box-shadow:0 1px 2px #0000000a,0 0 0 1px #00000006}
@@ -49,8 +52,9 @@ h1{font-size:24px;letter-spacing:-.5px;line-height:1.35;margin:0}
 section p{font-size:15px;color:#636369;max-width:290px;margin:0}
 output{font-variant-numeric:tabular-nums;font-size:54px;letter-spacing:6px;font-weight:650}
 section svg{margin-bottom:10px}
-@media(max-width:395px){#connected{font-size:0;gap:0}#controls{gap:5px}header{gap:6px}header button{padding-inline:12px}}
-@media(max-width:370px){header{gap:6px;font-size:16px}header button{padding-inline:10px;font-size:13px}#connected{font-size:11px}#pad p{padding-inline:8px;font-size:12px}}
+@media(max-width:480px){#connected{font-size:0;gap:0}#controls{gap:5px}header{gap:6px}header button{padding-inline:12px}}
+@media(max-width:370px){header{gap:4px;font-size:16px}header button{padding-inline:10px;font-size:13px}#pad p{padding-inline:8px;font-size:12px}}
+@media(max-width:345px){header{font-size:14px;padding:0}#controls{gap:2px}#controls button{width:38px}#exit{padding-inline:6px}}
 @media(orientation:landscape){
   body{gap:8px;padding-block:max(6px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-bottom));max-width:1200px}
   main{grid-template-areas:"buttons pad";grid-template-columns:clamp(68px,11vw,112px) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
@@ -74,10 +78,32 @@ html[data-full] main{grid-template-areas:"pad";grid-template-columns:minmax(0,1f
 html[data-full] #pad{border-radius:0}
 html[data-full] #rail{margin-right:max(4px,env(safe-area-inset-right))}
 @media(max-height:440px){section svg{display:none}output{font-size:42px}#pad p{font-size:12px;line-height:1.5;padding-block:4px}}
-@media(prefers-reduced-motion:reduce){#thumb{transition:none}}
+#voice{--mic-width:clamp(112px,37vw,154px);grid-area:buttons;place-self:center;position:relative;display:flex;align-items:center;justify-content:center;touch-action:none;gap:6px;padding:0 8px;width:var(--mic-width);height:100%;border-radius:20px;background:#1d1d1f;color:white;font-size:14px;font-weight:550;white-space:nowrap;transition:background .15s,transform .15s}
+#voice *{pointer-events:none}
+#voice{z-index:1}
+#voice[data-route=off]{background:#fff;color:#1d1d1f;box-shadow:0 0 0 1px #1d1d1f1a,0 2px 4px #0000000a}
+#voice[data-route=off]:active{background:#e6e6eb}
+#voice[data-state=starting],#voice[data-state=processing]{background:#555559}
+#voice[data-state=recording]{background:#c62b30;transform:scale(.975)}
+#voice[data-state=recording] svg{display:none}
+#voice[data-state=recording]:before{content:"";width:9px;height:9px;background:#fff;border-radius:50%}
+@media(orientation:portrait){
+  #voice:not([hidden])+.buttons:before{content:"";flex:0 0 clamp(112px,37vw,154px);order:1}
+  #right{order:2}
+  .buttons button{padding:0 4px}
+}
+@media(orientation:landscape){
+  #voice{grid-area:pad;place-self:end center;height:44px;width:140px;margin-bottom:10px;border-radius:24px}
+  .buttons{min-height:0}
+  main:not([data-muted]) #pad p{margin-bottom:44px}
+  @media(max-height:335px){#hint{display:none!important}}
+}
+html[data-full] #voice{grid-area:pad;place-self:end center;height:44px;width:140px;border-radius:24px;margin-bottom:max(12px,env(safe-area-inset-bottom))}
+@media(prefers-reduced-motion:reduce){#thumb,#voice{transition:none}}
 </style>
 <header>NuPhy Lab<span id="connected" hidden>已连接</span>
 <div hidden id="controls">
+<button hidden id="micToggle" aria-label="语音输入" aria-pressed="true" aria-controls="voice"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="1.5" width="6" height="11" rx="3"/><path d="M4 9.5a6 6 0 0 0 12 0M10 15.5v3"/><path class="slash" d="M2.5 2.5l15 15"/></svg></button>
 <button id="full" aria-label="全屏" title="全屏"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V4a1 1 0 0 1 1-1h4m4 0h4a1 1 0 0 1 1 1v4m0 4v4a1 1 0 0 1-1 1h-4m-4 0H4a1 1 0 0 1-1-1v-4"/></svg></button>
 <button id="toggle" aria-expanded="false" aria-controls="setting" aria-label="触控设置"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 19 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1 6h4m4 0h9M1 13h9m4 0h4"/><circle cx="7" cy="6" r="2"/><circle cx="12" cy="13" r="2"/></svg></button></div>
 <button id="exit" hidden>断开</button></header>
@@ -97,6 +123,9 @@ html[data-full] #rail{margin-right:max(4px,env(safe-area-inset-right))}
 <span aria-hidden="true"></span>
 <svg aria-hidden="true" width="18" height="10" viewBox="0 0 18 10"><path d="M3 8l6-6 6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
 </span></button>
+<button id="voice" aria-pressed="false">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><rect x="7" y="1.5" width="6" height="11" rx="3"/><path d="M4 9.5a6 6 0 0 0 12 0M10 15.5v3"/></svg>
+<span id="voiceLabel">按住说话</span></button>
 <div class="buttons"><button id="left">左键</button><button id="right">右键</button></div>
 </main>
 <script>/* client */</script>

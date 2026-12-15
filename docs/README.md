@@ -32,6 +32,7 @@
 
 ### Version history
 
+- [1.2.65 Release notes](RELEASE_1.2.65.md#english)
 - [1.2.64 Release notes](RELEASE_1.2.64.md#english)
 - [1.2.63 Release notes](RELEASE_1.2.63.md#english)
 - [1.2.62 Release notes](RELEASE_1.2.62.md#english)
@@ -91,6 +92,7 @@
 
 ### 分版记录
 
+- [1.2.65 发行说明](RELEASE_1.2.65.md#简体中文)
 - [1.2.64 发行说明](RELEASE_1.2.64.md#简体中文)
 - [1.2.63 发行说明](RELEASE_1.2.63.md#简体中文)
 - [1.2.62 发行说明](RELEASE_1.2.62.md#简体中文)

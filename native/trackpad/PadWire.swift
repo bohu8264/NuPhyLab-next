@@ -24,11 +24,16 @@ final class PadWire {
         let box = try ChaChaPoly.seal(bytes, using: key, nonce: nonce(0x80000000 | sent))
         return box.ciphertext + box.tag
     }
-    func open(_ data: Data) throws -> [Any]? {
-        guard data.count > 16, data.count <= 256, received < 0x7ffffffe else { return nil }
+    static let audioLimit = 4096 + 1 + 16 // 2048 signed 16-bit samples, type and tag
+    func open(_ data: Data, audio: Bool = false) throws -> [Any]? {
+        guard data.count > 16, data.count <= (audio ? Self.audioLimit : 256), received < 0x7ffffffe else { return nil }
         received += 1
         let box = try ChaChaPoly.SealedBox(nonce: nonce(received), ciphertext: data.dropLast(16), tag: data.suffix(16))
         let message = try ChaChaPoly.open(box, using: key)
+        if audio, message.first == 1, message.count > 1, !message.count.isMultiple(of:2) {
+            return ["pcm",Data(message.dropFirst())]
+        }
+        guard message.count <= 240 else { return nil }
         return try JSONSerialization.jsonObject(with: message) as? [Any]
     }
     static func secret() -> Data { SymmetricKey(size:.bits256).withUnsafeBytes { Data($0) } }

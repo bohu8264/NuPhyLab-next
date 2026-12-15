@@ -280,6 +280,9 @@ enum PocketConflictPolicy {static func conflict(settings:PocketSettings,selectio
  func handle(_ body:[String:Any],reply:@escaping(Any?,String?)->Void){reply(nil,"Pocket boundary fixture")}
 }
 @MainActor final class VoiceInputController {
+ var phoneUsesAPI = false, phoneActive = false
+ func beginPhone(useAPI:Bool,report:@escaping (String)->Void){ report("busy") }
+ func finishPhone(pcm:Data){}
  func setCommandShortcut(_ value:VoiceShortcutValue)throws->String{"test"}
  var isBusy=false,busy=false,enabled=false;var store:FixtureVoiceStore?=FixtureVoiceStore()
  var canStart:()->Bool={true},canRecordShortcut:()->Bool={true}
@@ -384,7 +387,13 @@ final class LightingFunctionRow {
 
 // Host lifecycle tests must never expose a listener or move the real cursor.
 // qa/trackpad/Receiver.swift exercises the full implementation independently.
+final class PadCertificateStore { init(directory:URL) {} }
 @MainActor final class PhoneTrackpad {
+    var certificates: PadCertificateStore?
+    var voiceUsesAPI: () -> Bool = { false }
+    var beginVoice: ((Bool, @escaping (String) -> Void) -> Void)?
+    var finishVoice: ((Data) -> Void)?
+    var cancelVoice: (() -> Void)?
     var sessionAvailable: () -> Bool = {false}
     var changed: (() -> Void)?
     var running = false

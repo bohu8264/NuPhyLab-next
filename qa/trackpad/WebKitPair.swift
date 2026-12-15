@@ -88,7 +88,12 @@ private final class Bridge:NSObject,WKScriptMessageHandlerWithReply {
         try await click(mac,"[data-feature=phone-trackpad] .feature-add")
         try await waitFor(mac,"document.querySelector('[data-feature=phone-trackpad] .feature-remove:not(:disabled)')","feature add")
         try await click(mac,"[data-feature=phone-trackpad] button:not(.feature-remove)")
-        try await click(mac,".phone-pair-actions button:not(:disabled)")
+        try await click(mac,".phone-pair-actions button[role=switch]")
+        try await waitFor(mac,"document.querySelector('.phone-terms') && !document.querySelector('.phone-pair-art img')","review voice setup")
+        guard !receiver.running else {exit(11)}
+        try await click(mac,".phone-pair-actions button.secondary")
+        try await waitFor(mac,"!document.querySelector('.phone-terms')","cancel review")
+        try await click(mac,".phone-pair-actions button.primary")
         try await waitFor(mac,"document.querySelector('.phone-pair-art img')?.naturalWidth>120","QR image")
         guard let qr=try await mac.evaluateJavaScript("document.querySelector('.phone-pair-art img').src") as? String,
               let target=decode(qr),target.host=="127.0.0.1" else {print("Invalid QR image");exit(5)}
@@ -103,7 +108,9 @@ private final class Bridge:NSObject,WKScriptMessageHandlerWithReply {
         _=try await phone.evaluateJavaScript("window.receipts=[];window.addEventListener('click',e=>receipts.push([e.target.id,e.detail]))")
         try await click(phone,"#left")
         try await click(phone,"#right")
-        try await waitFor(mac,"document.querySelector('.phone-pair-actions')?.children.length===1 && document.querySelector('.phone-network')?.innerText.includes('iPhone')","Mac connected")
+        try await waitFor(mac,"document.querySelector('.phone-pair-actions')?.children.length===2 && document.querySelector('.phone-network')?.innerText.includes('iPhone')","Mac connected")
+        try await click(phone,"#voice")
+        try await waitFor(phone,"document.getElementById('feedback').offsetHeight>0","visible setup instructions")
         for _ in 0..<25 {
             if sink.actions.count>=2 { break }
             try await Task.sleep(nanoseconds:40_000_000)
@@ -135,8 +142,10 @@ private final class Bridge:NSObject,WKScriptMessageHandlerWithReply {
             try await waitFor(phone,"""
                 (() => {
                     const rect=id=>document.getElementById(id).getBoundingClientRect()
-                    const pad=rect('pad'), rail=rect('rail'), thumb=rect('thumb'), left=rect('left')
-                    return rail.left>=pad.left && rail.right<=pad.right && pad.right-rail.right<=5 &&
+                    const pad=rect('pad'), rail=rect('rail'), thumb=rect('thumb'), left=rect('left'), mic=rect('voice')
+                    return mic.height>=44 && mic.bottom<=innerHeight+1 &&
+                           document.elementFromPoint(mic.x+mic.width/2,mic.y+mic.height/2)?.id==='voice' &&
+                           rail.left>=pad.left && rail.right<=pad.right && pad.right-rail.right<=5 &&
                            rail.width>=42 && thumb.width>=24 && thumb.width<=30 && thumb.top>=rail.top &&
                            thumb.bottom<=rail.bottom && Math.abs(thumb.top+thumb.bottom-rail.top-rail.bottom)<2 &&
                            (innerWidth>innerHeight ? left.right<=pad.left : left.top>=pad.bottom)
@@ -150,9 +159,10 @@ private final class Bridge:NSObject,WKScriptMessageHandlerWithReply {
         }
         guard sink.actions==["tap","right","scroll","scroll"] else {exit(9)}
         try await waitFor(mac,"[...document.querySelectorAll('.phone-pad button,.phone-pad h2,.phone-pad p')].every(e=>e.scrollWidth<=e.clientWidth+1)","no text overflow")
-        try await click(mac,".phone-pair-actions button")
+        guard receiver.status()["voiceRequested"] as? Bool == true else {exit(10)}
+        try await click(mac,".phone-pair-actions button.secondary")
         try await waitFor(phone,"document.querySelector('#desk').hidden && !document.querySelector('#wait').hidden","phone disconnected")
         guard !receiver.running else {exit(8)}
-        print("WebKit passed",args[3],args[4],"add QR confirm tap right speed full exit portrait landscape scroll stop")
+        print("WebKit passed",args[3],args[4],"add voice review cancel QR confirm tap right mic request speed full exit portrait landscape scroll stop")
     }
 }

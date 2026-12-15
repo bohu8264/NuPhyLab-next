@@ -89,6 +89,10 @@ enum VoiceAudioChunks {
         let file = try open(url)
         guard chunk.start >= 0, chunk.end <= file.length, chunk.end > chunk.start else { throw VoiceAPIError.incomplete }
         let data = try pcm(file: file, start: chunk.start, count: chunk.end - chunk.start)
+        return waveFile(pcm: data)
+    }
+
+    static func waveFile(pcm data: Data) -> Data {
         var result = Data()
         func ascii(_ value: String) { result.append(Data(value.utf8)) }
         func u32(_ value: UInt32) { var v = value.littleEndian; withUnsafeBytes(of: &v) { result.append(contentsOf: $0) } }

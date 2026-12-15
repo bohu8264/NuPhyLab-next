@@ -664,6 +664,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                 && !self.keySessionSuspended && self.assistInterruptions.isEmpty
                 && self.addedFeatures.contains("phone-trackpad") && !IsSecureEventInputEnabled()
         }
+        pad.certificates = PadCertificateStore(directory:dataDirectory.appendingPathComponent("phone-trackpad"))
+        pad.voiceUsesAPI = { [weak self] in self?.voiceInput.phoneUsesAPI ?? false }
+        pad.beginVoice = { [weak self] useAPI, report in
+            guard let self, self.voiceOperationAllowed, !self.dockScenes.isRecording else { report("busy"); return }
+            self.voiceInput.beginPhone(useAPI:useAPI,report:report)
+        }
+        pad.finishVoice = { [weak self] pcm in self?.voiceInput.finishPhone(pcm:pcm) }
+        pad.cancelVoice = { [weak self] in
+            if self?.voiceInput.phoneActive == true { self?.voiceInput.cancel() }
+        }
         pad.changed = { [weak self] in self?.updateTrackpadMenu() }
         return pad
     }()

@@ -1,5 +1,6 @@
 import {chacha20poly1305} from '@noble/ciphers/chacha.js'
 import {hexToBytes} from '@noble/ciphers/utils.js'
+import {dictation} from './dictation.mjs'
 import {gestures} from './gestures.mjs'
 
 const $=id=>document.getElementById(id)
@@ -38,7 +39,7 @@ $('toggle').onclick=()=>{
 }
 const fragment=/^#([0-9]{1,5})\.([0-9a-f]{64})$/.exec(location.hash)
 history.replaceState(null,'',location.pathname)
-const endpoint=fragment?'ws://'+location.hostname+':'+fragment[1]+'/':null
+const endpoint=fragment?(location.protocol==='https:'?'wss://':'ws://')+location.hostname+':'+fragment[1]+'/':null
 let key=fragment?hexToBytes(fragment[2]):null
 if(fragment)fragment[2]=''
 let client=null, active=false, approved=false, until=0, retry=null
@@ -62,9 +63,14 @@ function notice(message,duration=850){
 function showReceipt(op){
   if(active&&Object.hasOwn(feedback,op))notice(text('Mac 已收到 · ','Mac received · ')+feedback[op])
 }
-const reset=gestures($('pad'),$('left'),$('right'),(op,x=0,y=0)=>{
-  if(active) client?.emit(op,x,y)
+const resetPad=gestures($('pad'),$('left'),$('right'),(op,x=0,y=0)=>{
+  if(active&&!mic.holding()) client?.emit(op,x,y)
 },settings,$('rail'),railTap)
+const mic=dictation($('voice'),$('voiceLabel'),$('micToggle'),text,notice,resetPad,()=>active?client:null)
+const reset=()=>{mic.abort();resetPad()}
+$('desk').addEventListener('pointerdown',e=>{
+  if(mic.holding()&&!$('voice').contains(e.target))e.stopPropagation()
+},true)
 
 // Keep a full-viewport layout even where web content cannot hide browser chrome.
 const root=document.documentElement
@@ -137,11 +143,12 @@ function display(title='',detail='',code=''){
   $('detail').textContent=detail
   $('match').textContent=code
 }
-function forget(){
+function forget(voiceSetup=false){
   clearTimeout(retry)
   key?.fill(0);key=null;approved=false
   active=false;reset()
-  display(text('连接已结束','Disconnected'),text('在 Mac 上打开「手机触控板」，重新扫码连接。','Scan a new code in Phone Trackpad on your Mac.'))
+  if(voiceSetup)display(text('在 Mac 上继续','Continue on your Mac'),text('请在「手机触控板」完成设置，再扫描带麦克风的新二维码。','Finish setting up the microphone in Phone Trackpad, then scan the new QR code.'))
+  else display(text('连接已结束','Disconnected'),text('在 Mac 上打开「手机触控板」，重新扫码连接。','Scan a new code in Phone Trackpad on your Mac.'))
 }
 function nonce(seed,i){
   const buffer=seed.slice()
@@ -158,28 +165,28 @@ function connect(){
   try{ ws=new WebSocket(endpoint,'nuphy-pad-v1') }catch{return forget()}
   ws.binaryType='arraybuffer'
   let challenge,tx=0,rx=0,lastPong=performance.now()
-  function finish(permanent=false){
+  function finish(permanent=false,voiceSetup=false){
     if(client?.ws!==ws)return
     client=null;active=false;reset();channelKey.fill(0)
     clearInterval(timer);ws.close()
-    if(permanent||!approved)return forget()
+    if(permanent||!approved)return forget(voiceSetup)
     display(text('正在重新连接','Reconnecting'),text('手势已暂停，请回到同一 Wi-Fi。','Gestures paused. Rejoin the same Wi-Fi.'))
     if(performance.now()<until)retry=setTimeout(connect,1050)
     else forget()
   }
-  function send(packet){
+  function send(packet,pcm=false){
     if(ws.readyState!==1||!challenge)return
-    if(ws.bufferedAmount>3072)return finish()
+    if(ws.bufferedAmount>(pcm||mic.holding()||packet[0]==='voiceEnd'||packet[0]==='voiceCancel'?48000:3072))return finish()
     try{
       const aead=chacha20poly1305(channelKey,nonce(challenge,++tx))
-      ws.send(aead.encrypt(new TextEncoder().encode(JSON.stringify(packet))))
+      ws.send(aead.encrypt(pcm?packet:new TextEncoder().encode(JSON.stringify(packet))))
     }catch{finish()}
   }
   function emit(op,x=0,y=0){
     const clamp=n=>Math.round(Math.min(600,Math.max(-600,n))*100)/100
     send([op,Math.round(performance.now()),clamp(x),clamp(y)])
   }
-  client={ws,emit,finish}
+  client={ws,emit,finish,audio:bytes=>send(bytes,true)}
   ws.onmessage=e=>{
     if(client?.ws!==ws)return
     try{
@@ -192,16 +199,19 @@ function connect(){
         return
       }
       const packed=chacha20poly1305(channelKey,nonce(challenge,0x80000000+(++rx))).decrypt(data)
-      const [type,value,wheel]=JSON.parse(new TextDecoder().decode(packed))
+      const [type,value,wheel,route]=JSON.parse(new TextDecoder().decode(packed))
       if(type==='match'){
         display(text('核对配对码','Check the code'),text('两边数字一致时，在 Mac 上点「允许」。','If the codes match, click Allow on your Mac.'),value)
       }else if(type==='ready'){
         key.fill(0);key=hexToBytes(value)
         $('wheelSpeed').value=wheel??'3'
         $('wheelSpeed').oninput()
+        mic.configure(route)
         approved=true;active=true;display()
         emit('ping')
-      }else if(type==='received')showReceipt(value)
+      }else if(type==='voice')mic.receive(value)
+      else if(type==='stop')return finish(true,value==='voiceSetup')
+      else if(type==='received')showReceipt(value)
       else if(type!=='pong')return finish(true)
       lastPong=performance.now()
       if(approved)until=lastPong+23000

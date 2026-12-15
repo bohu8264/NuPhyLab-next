@@ -94,14 +94,16 @@ final class VoiceNotchView:NSView {
     private var shownAt:TimeInterval=0
     private var currentScreen:NSScreen?
     private var targetLevel:Double=0
-    init() {
+    private let visible: Bool
+    init(visible: Bool = true) {
+        self.visible = visible
         panel.isReleasedWhenClosed=false;panel.isOpaque=false;panel.backgroundColor = .clear
         panel.hidesOnDeactivate=false;panel.level = .statusBar;panel.hasShadow=false
         panel.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary];panel.ignoresMouseEvents=true
         panel.contentView=view
     }
     func show(phase:VoiceNotchPhase,detail:String="",screen:NSScreen?=nil) {
-        guard phase.isVisible else{hide();return}
+        guard visible, phase.isVisible else{hide();return}
         guard let chosen=screen ?? currentScreen ?? NSScreen.screens.first(where:{$0.frame.contains(NSEvent.mouseLocation)}) ?? NSScreen.main else{return}
         currentScreen=chosen
         let layout=VoiceNotchLayout.place(screen:chosen.frame,visible:chosen.visibleFrame,safeTop:chosen.safeAreaInsets.top,left:chosen.auxiliaryTopLeftArea,right:chosen.auxiliaryTopRightArea,width:phase == .error ? 300:220,scale:chosen.backingScaleFactor)

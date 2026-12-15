@@ -109,11 +109,11 @@ await writeFile(
 <key>SUVerifyUpdateBeforeExtraction</key><true/>
 <key>SURequireSignedFeed</key><true/>
 <key>LSMinimumSystemVersion</key><string>13.5</string><key>NSHighResolutionCapable</key><true/>
-<key>NSLocalNetworkUsageDescription</key><string>开启手机触控板后，允许同一局域网内经你确认的手机控制 Mac 指针。</string>
+<key>NSLocalNetworkUsageDescription</key><string>允许配对的手机控制 Mac 指针，并在按住说话时传送语音。</string>
 <key>NSCameraUsageDescription</key><string>NuPhy Lab 在本机追踪你的指尖，用于绘制键盘灯光。摄像头画面仅在内存中处理。</string>
 <key>NSMicrophoneUsageDescription</key><string>用于你主动开始的语音控制、语音输入、智能框选语音及麦克风律动。语音输入录音发送至你配置的识别服务，临时录音处理后删除；其他声音在本机处理。</string>
 <key>NSAudioCaptureUsageDescription</key><string>将电脑播放的声音转换为键盘律动灯效。声音仅在本机分析，不保存或上传。</string>
-<key>NSSpeechRecognitionUsageDescription</key><string>在本机识别语音指令和框选问题，指令或问题文字发送至你配置的模型服务。</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>未配置完整语音服务时，手机听写由 Mac 本机识别。语音指令和框选问题的文字会发送给你配置的模型服务。</string>
 <key>NSScreenCaptureUsageDescription</key><string>智能框选截取选区供识别。开启全屏回放后，在本机内存中缓存最近 15 秒的无声画面，按保存时写入影片文件夹。</string>
 <key>NSServices</key><array><dict>
 <key>NSMenuItem</key><dict><key>default</key><string>Run My Commands in NuPhy Lab</string></dict>
@@ -133,12 +133,12 @@ for (const [locale,microphone] of Object.entries({
   const folder=path.join(resources,locale+'.lproj');await mkdir(folder,{recursive:true});
   await writeFile(path.join(folder,'ServicesMenu.strings'), '"Run My Commands in NuPhy Lab" = '+JSON.stringify(locale==='en'?'Run My Commands in NuPhy Lab':'使用 NuPhy Lab 处理选中文字')+';\n');
   await writeFile(path.join(folder,'InfoPlist.strings'),'"NSMicrophoneUsageDescription" = '+JSON.stringify(microphone)+';\n' +
-    '"NSLocalNetworkUsageDescription" = '+JSON.stringify(locale==='en'?'Connect a phone on your local network to control the pointer after you approve it.':'开启手机触控板后，允许同一局域网内经你确认的手机控制 Mac 指针。')+';\n' +
+    '"NSLocalNetworkUsageDescription" = '+JSON.stringify(locale==='en'?'Connect a phone you approve for pointer control and hold-to-talk dictation on your local network.':'允许配对的手机控制 Mac 指针，并在按住说话时传送语音。')+';\n' +
     '"NSCameraUsageDescription" = '+JSON.stringify(locale==='en'?'NuPhy Lab tracks your fingertip on this Mac to paint keyboard lights. Camera images stay in memory.':'NuPhy Lab 在本机追踪你的指尖，用于绘制键盘灯光。摄像头画面仅在内存中处理。')+';\n' +
     '"NSAudioCaptureUsageDescription" = '+JSON.stringify(locale==='en'?'Analyzes audio playing on this Mac to animate keyboard lighting. Audio is processed locally and is never saved or uploaded.':'将电脑播放的声音转换为键盘律动灯效。声音仅在本机分析，不保存或上传。')+';\n' +
     '"NSInputMonitoringUsageDescription" = '+JSON.stringify(locale==='en'?'Monitors key presses for key-triggered lighting, global shortcuts or typing sounds when enabled. Typed content is never recorded.':'仅在启用按键触发、全局快捷键或模拟声浪后监听按键，保留正常输入，不记录输入内容。')+';\n' +
     '"NSScreenCaptureUsageDescription" = '+JSON.stringify(locale==='en'?'Smart Selection captures the selected region. When Instant Replay is on, the last 15 seconds of the display are buffered locally without audio. Saving writes a clip to Movies.':'智能框选截取选区供识别。开启全屏回放后，在本机内存中缓存最近 15 秒的无声画面，按保存时写入影片文件夹。')+';\n' +
-    '"NSSpeechRecognitionUsageDescription" = '+JSON.stringify(locale==='en'?'Transcribes voice commands and Smart Selection questions on this Mac. Command or question text goes to your configured model service.':'在本机识别语音指令和框选问题，指令或问题文字发送至你配置的模型服务。')+';\n');
+    '"NSSpeechRecognitionUsageDescription" = '+JSON.stringify(locale==='en'?'This Mac transcribes phone dictation when Voice Input services are not configured. Voice commands and Smart Selection questions go to your configured model service as text.':'未配置完整语音服务时，手机听写由 Mac 本机识别。语音指令和框选问题的文字会发送给你配置的模型服务。')+';\n');
 }
 // Record how this bundle was signed. An ad-hoc signature has no stable code
 // identity, so macOS silently stops honouring an existing permission grant

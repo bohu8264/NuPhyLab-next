@@ -115,7 +115,7 @@ enum VoiceInsertionPolicy {
     }
     var diagnosticSummary: String { Self.explanation(diagnosticCode) }
 
-    func capture(shortcutKeyCode: UInt32? = nil, shortcutModifiers: UInt64 = 0) -> VoiceTarget? {
+    func capture(shortcutKeyCode: UInt32? = nil, shortcutModifiers: UInt64 = 0, allowWindowOnly: Bool = true) -> VoiceTarget? {
         stopObserving(); currentToken = nil; observedTarget = nil; invalidationCode = nil
         triggerCode = shortcutKeyCode; triggerModifiers = shortcutModifiers
         diagnosticCode = "capturing"; diagnosticRole = ""; diagnosticFocusSource = ""
@@ -138,7 +138,7 @@ enum VoiceInsertionPolicy {
         } else {
             let focus = resolved?.0
             diagnosticRole = safeRole(focus.flatMap{string($0,kAXRoleAttribute)})
-            guard app.bundleIdentifier == "com.tencent.xinWeChat" else { return captureFailed(focus == nil ? "focus_unavailable" : "focus_not_editable") }
+            guard allowWindowOnly, app.bundleIdentifier == "com.tencent.xinWeChat" else { return captureFailed(focus == nil ? "focus_unavailable" : "focus_not_editable") }
             guard let window = compatibilityWindow(application) else { return captureFailed("window_unavailable") }
             guard !sensitive(window), VoiceInsertionPolicy.compatibilityAllowed(bundleID:app.bundleIdentifier,windowTitle:string(window,kAXTitleAttribute),focusRole:focus.flatMap{string($0,kAXRoleAttribute)}) else { return captureFailed("compatibility_target_unavailable") }
             // This specific WeChat version exposes only its window and title buttons.
