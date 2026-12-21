@@ -11,7 +11,7 @@ export function FirmwareManagement({state,serviceUnknown=false}:{state:AppState|
       <dl className="firmware-management-device"><div><dt>{cached?copy('上次读取的键盘','Last detected keyboard'):copy('当前键盘','Current keyboard')}</dt><dd>{state?.device.model??'—'}</dd></div><div><dt>{cached?copy('上次读取的固件','Last detected firmware'):copy('当前固件','Installed firmware')}</dt><dd>{state?.device.firmware??'—'}</dd></div></dl>
       {cached&&<p role="status">{copy('连接状态尚未确认，请重新连接键盘后检查固件。','Connection status is not confirmed. Reconnect the keyboard before checking firmware.')}</p>}
       <section><h3>{copy('官方固件与恢复','Official firmware & recovery')}</h3>
-        <p>{copy('想恢复官方版本或检查更新，可前往 NuPhyIO。','Open NuPhyIO to restore official firmware or check for updates.')}</p>
+        <p>{copy('在 NuPhyIO 中更新或恢复键盘固件。','Update or restore keyboard firmware in NuPhyIO.')}</p>
         <OfficialDriverAccess compact label={copy('打开 NuPhyIO','Open NuPhyIO')}/>
         <details><summary>{copy('查看更新与恢复步骤','Update and recovery steps')}</summary><ol>
           <li>{copy('用 USB 连接键盘，切到有线档位。','Connect the keyboard by USB and select wired mode.')}</li>

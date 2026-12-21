@@ -67,7 +67,7 @@ struct SelectionAnswerView:View {
      }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(state.t("切换模式")).accessibilityLabel(state.t("当前模式")+": "+title)
     }
     Spacer(minLength:6)
-    if state.busy {SelectionPanelButton(symbol:"stop.fill",title:state.t("停止回答"),hovering:hovering){state.cancel?()}}
+    if state.busy {SelectionPanelButton(symbol:"stop",title:state.t("停止回答"),hovering:hovering){state.cancel?()}}
     SelectionResultActions(hovering:hovering,expanded:state.expanded,copied:copied,
      copyTitle:state.t("复制回答"),questionTitle:state.questionLabel,
      sizeTitle:state.t(state.expanded ? "收小回答":"展开回答"),closeTitle:state.t("关闭"),

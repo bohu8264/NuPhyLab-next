@@ -66,6 +66,7 @@ import {useLanguage, setLanguage} from "./i18n";
 import {DragConvertLab} from './DragConvertLab';
 import {VoiceInput} from './VoiceInput';
 import {AssistSettings} from './AssistSettings';
+import {EggOne} from './EggOne';
 import {KeyBuddySettings} from './KeyBuddySettings';
 import {DesktopToolsSettings} from './DesktopToolsSettings';
 import {ScreenReplay} from './ScreenReplay';
@@ -75,7 +76,7 @@ import {VoiceControl} from './VoiceControl';
 import type {VoicePage} from './voice-control-actions';
 import {KeyboardPocketLab} from './KeyboardPocketLab';
 
-type Page = "phone-trackpad" | "control-deck" | "key-buddy" | "desktop-shelf" | "screen-awareness" | "smart-clipboard" | "screen-replay" | "color-picker" | "dock-scenes" | "voice-input" | "features" | "keyboard-pocket" | "drag-convert" | "music" | "typing-sounds" | "selection-question" | "studio" | "library" | "codex" | "device" | "settings" | "game" | "audio" | "offline";
+type Page = "egg-one" | "phone-trackpad" | "control-deck" | "key-buddy" | "desktop-shelf" | "screen-awareness" | "smart-clipboard" | "screen-replay" | "color-picker" | "dock-scenes" | "voice-input" | "features" | "keyboard-pocket" | "drag-convert" | "music" | "typing-sounds" | "selection-question" | "studio" | "library" | "codex" | "device" | "settings" | "game" | "audio" | "offline";
 const cloneScene = (scene: Scene): Scene => JSON.parse(JSON.stringify(scene));
 const modeForScene = (scene: Scene): StudioMode =>
   scene.trigger ? "trigger" : scene.animation.effect === "static" ? "paint" : "animation";
@@ -515,6 +516,10 @@ export default function App() {
             onClick={()=>setCompactSidebar(value=>!value)}><PanelLeft size={18} strokeWidth={1.7}/></button>
           <h1>{pageTitle}</h1><div className="lab-page-tools"><VoiceControl page={page} unavailable={exiting||!!serviceError||!state} command={command} read={readState} membership={voiceMembership} open={voiceNavigate}/><button className="lab-connection lab-connection-v7" data-connection-state={connectionDisplay.stateId} onClick={()=>setPage("device")}><LabSymbol name="device" size={17}/><span>{connectionHeader(connectionDisplay,state?.device.keycaps?.region)}</span></button></div></header>
         {exiting && <div className="wireless-notice" role="status">{tr("正在完成当前操作…")}</div>}
+        {!exiting && (window as Window & {__LAB_READ_ONLY_VOLUME__?:boolean}).__LAB_READ_ONLY_VOLUME__ &&
+          <div className="startup-notice" role="status"><CircleAlert size={17}/><span>{language==='en'
+            ? 'NuPhy Lab is running from a read-only volume. To update the app, quit, copy it to Applications in Finder and open it there.'
+            : 'NuPhy Lab 正从只读位置运行。请退出软件，在访达中将它复制到「应用程序」，再从那里打开以更新软件。'}</span></div>}
         {!state&&!serviceError&&<div className="service-error" role="status">{tr('正在读取键盘与本机数据…')}</div>}
         {serviceError&&<div className="service-error service-error-v6" role="alert"><CircleAlert size={16}/><span>{tr('本地服务未响应：')}{tr(friendlyConnectionError(serviceError))}</span><Button kind="ghost" busy={checkingService} onClick={()=>{if(checkingService)return;setCheckingService(true);void refresh().finally(()=>setCheckingService(false));}}>{tr('重新检查')}</Button></div>}
         {state && !exiting && !serviceError && (state.device.connected || state.device.identified && state.device.firmwareDetectionAvailable) &&
@@ -607,6 +612,7 @@ export default function App() {
           {page === "selection-question" && <SmartSelectionPage/>}
           {page === "dock-scenes" && <DockScenes/>}
           {(page === "screen-awareness" || page === "smart-clipboard") && <AssistSettings key={page} feature={page} onPermissions={()=>{setSettingsTab("permissions");setPage("settings");}} onModels={()=>{setSettingsTab("ai");setPage("settings");}}/>}
+          {page === "egg-one" && addedFeatures.includes("egg-one") && <EggOne/>}
           {page === "phone-trackpad" && <PhoneTrackpad/>}
           {page === "control-deck" && <ControlDeckSettings entry={deckEntry} onModels={()=>{setSettingsTab("ai");setPage("settings");}}/>}
           {page==="device" && addedFeatures.includes("control-deck") && <button className="deck-device-entry" onClick={()=>{setDeckEntry(previous=>({kind:"binding",serial:previous.serial+1}));setPage("control-deck");}}>{language==="en"?"Bind a keyboard or mouse control":"为键盘或鼠标绑定控制台功能"}</button>}

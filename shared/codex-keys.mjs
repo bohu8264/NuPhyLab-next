@@ -1,5 +1,5 @@
 import keys from './trigger-keys.json' with {type:'json'};
-import {layout} from './layout.mjs';
+import {agentLEDIndex} from './layout.mjs';
 
 // Fn and modifier keys are not standalone Carbon shortcuts. Keep the catalogue
 // explicit so the recorder never promises a binding the native host cannot use.
@@ -11,7 +11,7 @@ export const PREVIOUS_RECOMMENDED_COMMAND_IDS = Object.freeze(['toggleFastMode',
 export const LEGACY_COMMAND_IDS = Object.freeze(['modelPicker','newTask','dictation','voice','toggleTerminal','settings']);
 export function codexBindings(settings={}) {
   return [...(settings.codexTaskKeys ?? DEFAULT_TASK_KEYS), ...(settings.codexCommandKeys ?? DEFAULT_COMMAND_KEYS)]
-    .map((code,index)=>({index, ...CODEX_KEYS.find(key=>key.code===code), ledIndex:layout.find(key=>key.code===code)?.index ?? null}));
+    .map((code,index,codes)=>({index, ...CODEX_KEYS.find(key=>key.code===code), ledIndex:agentLEDIndex(codes,index)}));
 }
 export function validateCodexKeys(settings) {
   const groups=[settings.codexTaskKeys === undefined ? DEFAULT_TASK_KEYS : settings.codexTaskKeys,settings.codexCommandKeys === undefined ? DEFAULT_COMMAND_KEYS : settings.codexCommandKeys];

@@ -231,7 +231,7 @@ private struct CommandView: View {
                         HStack {
                             Text(item.name).lineLimit(1)
                             Spacer()
-                            if item.pinned { Image(systemName:"pin.fill").font(.caption) }
+                            if item.pinned { Image(systemName:"pin").font(.caption) }
                             if index == session.selected { Image(systemName:"return") }
                         }
                         .padding(.horizontal,9).padding(.vertical,5)

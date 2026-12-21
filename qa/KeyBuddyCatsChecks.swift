@@ -99,11 +99,11 @@ private final class CatTransport: URLProtocol {
             let success=try await js("(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='"+title+"'&&!e.disabled);if(!b)return false;b.click();return true})()")
             guard success as? Bool==true else{throw Failure(description:"cannot click "+title)}
         }
-        func done() async throws {try await wait("![...document.querySelectorAll('.buddy-cat')].some(b=>b.disabled)","settings ready")}
+        func done() async throws {try await wait("![...document.querySelectorAll('.buddy-choices [data-buddy]')].some(b=>b.disabled)","settings ready")}
         func request(_ body:[String:Any]) async -> ([String:Any]?,String?) {
             await withCheckedContinuation{ continuation in buddy.handle(body){x,e in continuation.resume(returning:(x as? [String:Any],e))} }
         }
-        try await wait("document.querySelectorAll('.buddy-cat img').length===5","five native portraits in WebKit")
+        try await wait("document.querySelectorAll('.buddy-choices [data-buddy] img').length===5","five native portraits in WebKit")
         let catalog=buddy.gallery.catalog(layout:layout)
         try check("five distinct offline portraits",Set(catalog.values).count==5 && CatTransport.count==0)
         for (id,_) in BuddyAppearance.presets {
@@ -119,7 +119,7 @@ private final class CatTransport: URLProtocol {
         CGImageDestinationAddImageFromSource(dest,src,0,[kCGImagePropertyPNGDictionary:[kCGImagePropertyPNGComment:"PRIVATE-TEST-MARKER"]] as CFDictionary)
         precondition(CGImageDestinationFinalize(dest))
         for (index,preset) in BuddyAppearance.presets.enumerated() {
-            _=try await js("document.querySelectorAll('.buddy-cat')["+String(index)+"].click()")
+            _=try await js("document.querySelectorAll('.buddy-choices [data-buddy]')["+String(index)+"].click()")
             try await done()
             try check("live offline preview "+preset.id,buddy.gallery.previewID==preset.id && buddy.gallery.activeID=="black")
             guard let view=NSApp.windows.first(where:{$0.title=="NuPhy Lab · Key Buddy" && $0.isVisible})?.contentView as? KeyBuddyView else{throw Failure(description:"missing preview")}
@@ -146,9 +146,9 @@ private final class CatTransport: URLProtocol {
             view.motion.click(now:12.3);sample(12.31);sample(12.55)
             try check("button contact "+preset.id,view.motion.pose.right==KeyBuddyMotion.grip(on:view.motion.pose.mouse,click:view.motion.pose.click))
         }
-        try await click("使用这只猫");try await done()
+        try await click("使用这个搭子");try await done()
         try check("apply preset only after confirmation",buddy.gallery.activeID=="siamese")
-        try await click("生成我家的猫")
+        try await click("用照片生成")
         try await wait("!!document.querySelector('.buddy-photo button')","photo chooser visible")
         if args.contains("--system-picker") {
             buddy.gallery.choose = {
@@ -218,8 +218,8 @@ private final class CatTransport: URLProtocol {
         try check("unconfigured model offers settings",missing != nil && count==CatTransport.count)
         _=await request(["op":"dismiss"])
         _=try await js("window.qaLanguage('en')")
-        try await wait("document.querySelector('.buddy-gallery-title button')?.textContent==='Create my cat'","English entry")
-        try await click("Create my cat");try await click("Model settings")
+        try await wait("document.querySelector('.buddy-create')?.textContent==='Create from photo'","English entry")
+        try await click("Create from photo");try await click("Model settings")
         try await wait("document.body.dataset.models==='opened'","first-use model settings navigation")
         try JSONSerialization.data(withJSONObject:["passed":passed,"requests":CatTransport.count,"systemPicker":args.contains("--system-picker")],options:.prettyPrinted).write(to:out.appendingPathComponent("results.json"))
         print("Passed",passed.count,"catalog, motion, WebKit and model checks")

@@ -1,6 +1,7 @@
 import { GlassLens } from "./third-party/liquid-glass/glass-lens";
 import {KeycapPicker} from "./KeyboardConnectionNotice";
 import {FirmwareManagement} from './FirmwareManagement';
+import {useFirmwareCheck} from './useFirmwareCheck';
 import {blank,getLayoutModel} from '../../shared/layout.mjs';
 import {getKeyboardProfile,isKeyboardModel,isAir75V3} from '../../shared/keyboard-models.mjs';
 import { useEffect, useRef, useState } from "react";
@@ -36,6 +37,8 @@ export function Device({ state, command, serviceError, layout = state?.layout ||
   const actionPending=useRef(false),actionContext=useRef(0);
   const device = state?.device;
   const phase = device?.connection?.status;
+  const needsLab = display ? display.reasonId==="appUpdateRequired" : phase==="updateRequired" || device?.errorCode==="UNSUPPORTED_FIRMWARE";
+  const check = useFirmwareCheck(state,command);
   const recovery = keyRecoveryProblem(state);
   const wireless = state?.bluetooth?.connected === true && !device?.connected;
   const connected = device?.connected === true;
@@ -55,8 +58,9 @@ export function Device({ state, command, serviceError, layout = state?.layout ||
   useEffect(()=>()=>{actionContext.current++;},[]);
   useEffect(()=>{setRecoveryOpen(false);},[device?.connectionSessionId,device?.modelId,connected,state?.settings.codexEnabled,state?.settings.claudeEnabled]);
   const transient = phase === "waiting" || phase === "reconnecting";
-  const connectionError = outdated || transient ? "" : phase === "updateRequired"
-    ? copy("请更新 NuPhy Lab 后继续使用。", "Update NuPhy Lab to continue.")
+  const connectionError = needsLab
+    ? copy("请先检查 NuPhy Lab 软件更新。", "Check for a NuPhy Lab app update.")
+    : outdated || transient ? ""
     : phase === "attention" || recovery
       ? copy("请确认键盘已切到有线模式，并关闭其他键盘设置程序。软件会自动重试。", "Switch your keyboard to wired mode and close other keyboard apps. We will retry automatically.")
       : friendlyConnectionError(device?.error || state?.playback.lastError || serviceError || "");
@@ -73,19 +77,21 @@ export function Device({ state, command, serviceError, layout = state?.layout ||
     finally {actionPending.current=false;setBusy("");}
   };
   const status = wireless ? copy("蓝牙已连接 · 灯光播放需要 USB 连接", "Bluetooth connected · USB required for lighting")
-    : outdated ? copy("固件待更新", "Firmware update required")
+    : needsLab ? copy("请更新 NuPhy Lab 软件", "Update the NuPhy Lab app")
+    : outdated ? outdated.required ? copy("固件待更新", "Firmware update required") : copy("固件有可用更新","Firmware update available")
     : phase === "reconnecting" ? copy("正在重新连接", "Reconnecting")
     : phase === "attention" ? copy("连接暂时中断", "Connection interrupted")
-    : phase === "updateRequired" ? copy("请更新 NuPhy Lab", "Update NuPhy Lab")
     : recovery ? copy("连接尚未完成", "Connection incomplete")
     : device?.readOnly && device.identified ? copy("已识别 · 请检查连接", "Identified · Check connection")
     : connected ? nativeOnly ? copy("USB 已连接 · 当前使用内置灯效", "USB connected · Built-in lighting")
       : copy("USB 已连接", "USB connected")
     : copy("未连接", "Disconnected");
   const firmwareUnconfirmed = Boolean(display && !display.freshUsb);
-  const firmwareStatus = !connected ? copy("未连接","Disconnected") : outdated ? copy("请更新键盘固件", "Update keyboard firmware")
-    : firmware?.checking ? copy("正在检查", "Checking")
-    : firmware?.error || firmware?.stale ? copy("暂时无法检查官方最新固件，请稍后重试。","Could not check the latest official firmware. Try again later.")
+  const firmwareStatus = !connected ? copy("未连接","Disconnected")
+    : check.busy ? copy("正在检查键盘固件…", "Checking keyboard firmware…")
+    : check.failed ? copy("未能确认最新固件，请检查网络后重试。","Could not confirm the latest firmware. Check your connection and try again.")
+    : outdated ? outdated.required ? copy("请更新键盘固件", "Update keyboard firmware") : copy("固件有可用更新","Firmware update available")
+    : firmware?.latestConfirmed && firmware.updateAvailable && firmware.latestSupported===false ? copy("新固件兼容性待验证，请保留当前固件。","Compatibility is unverified. Keep your current firmware.")
     : firmware?.latestConfirmed && firmware.status === "newer" ? copy("已装版本高于官方列出的版本", "Installed version is newer than the official listing")
     : firmware?.latestConfirmed && firmware.status === "current" ? copy("已是最新版", "Up to date")
     : firmware?.current ? copy("已读取当前版本", "Current version detected") : copy("尚未读取", "Not detected");
@@ -164,7 +170,7 @@ export function Device({ state, command, serviceError, layout = state?.layout ||
         <div className="lab-device-restore"><Button kind="ghost" icon={<RotateCcw size={16}/>} disabled={!connected || Boolean(busy)} busy={busy === "restore"} onClick={() => run(execute("restore"))}>{copy("恢复键盘原灯效", "Restore keyboard lighting")}</Button></div>
         {recoveryPending&&<div className="function-key-recovery-entry"><p>{copy("部分按键的原功能尚未确认，可先检查当前键盘。","Some original key functions have not been confirmed. Check the connected keyboard first.")}</p><Button kind="ghost" disabled={!connected||Boolean(busy)||Boolean(serviceError)} onClick={event=>{recoveryTrigger.current=event.currentTarget;setRecoveryOpen(true);}}>{copy("检查并恢复按键","Check and restore keys")}</Button></div>}
         {wireless && !display && <p className="lab-device-note">{copy("任务键和命令键继续可用，灯光保持键盘自身的设置。", "Task and command keys remain available. The keyboard keeps its own lighting.")}</p>}
-        {connectionError && <div className={display?"lab-device-reconnect-v7":"lab-device-error"} role={display?undefined:"status"}>{!display&&<><CircleAlert size={16}/><span>{t(connectionError)}</span></>}<Button disabled={Boolean(busy)} onClick={() => run(phase === "updateRequired" ? nativeCodexKeys({kind: "checkForUpdates"}) : execute("connect"))}>{copy(phase === "updateRequired" ? "检查更新" : "重新连接", phase === "updateRequired" ? "Check for updates" : "Reconnect")}</Button></div>}
+        {connectionError && <div className={display?"lab-device-reconnect-v7":"lab-device-error"} role={display?undefined:"status"}>{!display&&<><CircleAlert size={16}/><span>{t(connectionError)}</span></>}<Button disabled={Boolean(busy)} onClick={() => run(needsLab ? nativeCodexKeys({kind: "checkForUpdates"}) : execute("connect"))}>{needsLab?copy("检查软件更新","Check app updates"):copy("重新连接","Reconnect")}</Button></div>}
         {Boolean(device?.storageWarning) && <p className="lab-device-error">{t(String(device?.storageWarning))}</p>}
         {actionError && <div className="settings-v6-note is-error" role="alert">{t(actionError)}</div>}
       </div>
@@ -189,10 +195,9 @@ export function Device({ state, command, serviceError, layout = state?.layout ||
         <details className="lab-firmware-details"><summary><ChevronRight size={16}/>{copy("固件信息", "Firmware information")}</summary><div>
           <p>{copy(firmwareUnconfirmed?"上次读取版本":"当前版本", firmwareUnconfirmed?"Last known version":"Current version")} {firmware?.current || device?.firmware || "—"}</p>
           {firmware?.latest && <p>{firmwareUnconfirmed?`${copy("上次状态","Last known state")} · `:""}{copy("官方版本", "Official version")} {firmware.latest}</p>}
-          {(!(firmware?.error || firmware?.stale) || firmware?.checking) && <p role="status">{firmwareUnconfirmed?copy("上次状态","Last known state"):firmwareStatus}</p>}
-          {(firmware?.error || firmware?.stale) && !firmware?.checking && <p className="settings-v6-note is-error" role="status">{copy("暂时无法检查官方最新固件，请稍后重试。","Could not check the latest official firmware. Try again later.")}{firmware.error&&<span className="settings-v6-error-detail">{t(firmware.error)}</span>}</p>}
-          <Button disabled={!connected || Boolean(busy) || firmware?.checking} busy={busy === "checkFirmware"} onClick={() => run(execute("checkFirmware"))}>{copy("检查固件", "Check firmware")}</Button>
-          {outdated && <Button kind="primary" onClick={showFirmwareGuide}>{copy("前往 NuPhyIO 更新", "Update in NuPhyIO")}</Button>}
+          <p role="status" aria-atomic="true" className={check.failed?"settings-v6-note is-error":undefined}>{firmwareUnconfirmed?copy("上次状态","Last known state"):<>{check.completed&&copy("检查完成 · ","Check complete · ")}{firmwareStatus}</>}</p>
+          <Button disabled={!connected || firmwareUnconfirmed || Boolean(busy)} busy={check.busy} onClick={() => run(check.check())}>{check.failed?copy("重新检查","Try again"):copy("检查固件", "Check firmware")}</Button>
+          {outdated && !firmwareUnconfirmed && <Button kind="primary" disabled={check.busy} onClick={showFirmwareGuide}>{copy("前往 NuPhyIO 更新固件", "Update firmware in NuPhyIO")}</Button>}
         </div></details>
         <Button kind="ghost" className="lab-device-disconnect" icon={wireless ? <Bluetooth size={16}/> : <Unplug size={16}/>} busy={busy === "disconnect" || busy === "refreshBluetooth"} disabled={Boolean(busy)} onClick={() => run(execute(wireless ? "refreshBluetooth" : connected ? "disconnect" : "connect"))}>{copy(wireless ? "检查连接" : connected ? "断开连接" : "重新连接", wireless ? "Check connection" : connected ? "Disconnect" : "Reconnect")}</Button>
       </aside>

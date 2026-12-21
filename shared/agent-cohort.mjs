@@ -67,7 +67,10 @@ export class AgentCohort {
 }
 
 export const AGENT_COHORT_COLORS = Object.freeze({running:'#3976da',waiting:'#d6ac60',completed:'#6f9e85',idle:'#ffffff',error:'#c86d6d'});
-export const agentLightZone = (settings, source, modelId = 'air75-v3') => isAir75V3(modelId) && settings?.[`${source}LightZone`] === 'side' ? 'side' : 'backlight';
+// A stored ANSI/JIS side preference must not strand an ISO board with no
+// visible task lights. Resolve the effective zone without changing settings.
+export const agentLightZone = (settings, source, modelId = 'air75-v3') =>
+  isAir75V3(modelId) && modelId !== 'air75-v3-iso' && settings?.[`${source}LightZone`] === 'side' ? 'side' : 'backlight';
 export function enabledAgentBindings(settings, source, bindings, modelId = 'air75-v3') {
   return bindings.filter(binding => binding.index < 6 ? agentLightZone(settings, source, modelId) === 'backlight'
     : settings?.[`${source}CommandKeysEnabled`] !== false);

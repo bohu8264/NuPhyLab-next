@@ -103,6 +103,16 @@ export const kickLayout = kickRaw.rows.flatMap((row) => row.map((key) => ({
 let layoutModel = "air75-v3";
 export let layout = airLayout;
 export function getLayoutModel() { return layoutModel; }
+// Locate the light independently from the shortcut. The 65% board has no
+// physical F row. A directly bound digit always has priority over a proxy LED.
+export function agentLEDIndex(codes, index) {
+  const code = codes[index];
+  const direct = layout.find(key => key.code === code);
+  if (direct) return direct.index;
+  if (layoutModel !== 'air65-v3' || index >= 6 || !/^F[1-6]$/.test(code)) return null;
+  const digit = 'Digit' + code.slice(1);
+  return codes.includes(digit) ? null : layout.find(key => key.code === digit)?.index ?? null;
+}
 let activeRegion = null, activeProfile = 0;
 export function setLayoutModel(modelId, region = null, profile = 0) {
   const normalized = ["air75v3", "air75-v3-ansi"].includes(modelId) ? "air75-v3" : modelId;

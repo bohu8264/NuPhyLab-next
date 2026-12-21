@@ -37,7 +37,8 @@
 .lab-v5 .button.secondary:hover:not(:disabled), .lab-v5 .button.ghost:hover:not(:disabled) {
   background:rgba(0,0,0,.075);
 }
-.lab-v5 .button .lucide-play, .lab-v5 .button .lucide-square { fill:currentColor; stroke-width:1px; }
+.lab-v5 .button .lucide-play, .lab-v5 .button .lucide-square { stroke-width:1.8; }
+.lab-v5 svg.marked-outline, .overlay-v6 svg.marked-outline { stroke-width:2.6; color:#995800; }
 .lab-v5 input[type=range] { accent-color:var(--action); }
 .lab-v5 .switch, .lab-v5 .lvc-switch { background:#c7c7cb; box-shadow:inset 0 1px 2px #0000000a; }
 .lab-v5 .switch.checked, .lab-v5 .lvc-switch[aria-checked=true] { background:#202022; }
@@ -71,9 +72,6 @@
 }
 .lab-v5 .sidebar nav button.active svg { color:#141415; }
 .lab-symbol { flex-shrink:0; }
-:is(.sidebar button.active,.feature-icon) .lab-symbol { --symbol-detail:white; }
-:is(.sidebar button.active,.feature-icon) .lab-symbol .plate { fill:currentColor; }
-.lab-symbol .cut { stroke:var(--symbol-detail,currentColor); }
 .lab-v5 .sidebar-bottom { padding-top:6px; }
 .lab-v5 .sidebar-bottom nav { padding-top:0; }
 .lab-v5 .sidebar-bottom .sidebar-output {
@@ -396,11 +394,10 @@ html:lang(en) .studio-brightness { --brightness-template: 135px minmax(44px,1fr)
 }
 .lab-v5 .screen-replay .shelf-options[open] summary::before { transform:rotate(135deg); }
 .lab-v5 .screen-replay .shelf-options summary > span { margin-left:auto; float:none; }
-.lab-v5 .screen-replay :is(.replay-key,.buddy-cat,.replay-row select),
+.lab-v5 .screen-replay :is(.replay-key,.replay-row select),
 .lab-v5 :is(.lab-setting-row,.agent-task-heading,.v5-paint-properties) select {
   border:0; background-color:white; border-radius:10px; box-shadow:var(--lens-edge);
 }
-.lab-v5 .screen-replay .buddy-cat[aria-pressed=true] { background:var(--action); color:white; box-shadow:none; }
 .lab-v5 .lab-setting-row select,.lab-v5 .agent-task-heading select { font-size:12.5px; }
 .lab-v5 .agent-task-heading select { background-color:var(--panel); box-shadow:inset 0 0 0 .5px var(--surface-line); }
 .lab-v5 .v5-properties .v5-quick-patterns button { border-radius:20px; }

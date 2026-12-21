@@ -2,10 +2,18 @@ import {KEYBOARD_MODELS} from '../shared/keyboard-models.mjs';
 export const FIRMWARE_URL = "https://drive.nuphy.io/#/setting";
 export const FIRMWARE_API = "https://drive.nuphy.io/prod-api/api/nuphyIo/getLastFirmwareVersionsByType?businessId=1930212869851615233&type=1";
 // Hardware-tested version is distinct from protocol support and online latest.
-export const VERIFIED_FIRMWARE = KEYBOARD_MODELS['air75-v3'].qualifiedFirmware;
+const hardwareVerified = Object.freeze({
+  'air75-v3': '2.0.2.8', 'air75-v3-iso': '2.0.2.8', kick75: '4.0.18.6',
+});
+export const VERIFIED_FIRMWARE = hardwareVerified['air75-v3'];
 // Official model catalog: /prod-api/api/nuphyIo/keyBoardList. Kick75 IO
 // identifies 19f5:1026 with keyBoardId 1930094363885735938 (checked 2026-10-29).
-export const FIRMWARE_MODELS = Object.freeze(Object.fromEntries(Object.entries(KEYBOARD_MODELS).map(([id,p])=>[id,Object.freeze({businessId:p.businessId,modelName:id === "air75-v3" ? "AIR75 V3" : p.name,verifiedVersion:['air75-v3','air75-v3-iso','kick75'].includes(id)?p.qualifiedFirmware:null,qualifiedVersion:p.qualifiedFirmware,qualifiedVersions:p.qualifiedFirmwares??[p.qualifiedFirmware],minimumVersion:p.minimumVersion})])));
+export const FIRMWARE_MODELS = Object.freeze(Object.fromEntries(Object.entries(KEYBOARD_MODELS).map(([id,p])=>[id,Object.freeze({
+  businessId:p.businessId, modelName:id === "air75-v3" ? "AIR75 V3" : p.name,
+  verifiedVersion:hardwareVerified[id] ?? null,
+  qualifiedVersion:p.qualifiedFirmware, qualifiedVersions:Object.freeze([...(p.qualifiedFirmwares??[p.qualifiedFirmware])]),
+  minimumVersion:p.minimumVersion,
+})])));
 const modelConfig = modelId => Object.hasOwn(FIRMWARE_MODELS, modelId) ? FIRMWARE_MODELS[modelId] : null;
 export const firmwareAPI = (modelId = "air75-v3") => {
   const model = modelConfig(modelId);

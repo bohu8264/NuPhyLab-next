@@ -202,7 +202,7 @@ private final class ShelfTable:NSTableView {
         }
         count.stringValue=t("\(s.items.count) 项 · 已选 \(selected.count)","\(s.items.count) items · \(selected.count) selected")
         note.stringValue=tools.notice.isEmpty ? t("拖入素材，选中后拖到目标应用。","Drop items here. Select and drag them to another app."):tools.notice
-        pinButton.image=NSImage(systemSymbolName:s.pinned ? "pin.fill":"pin",accessibilityDescription:t("固定暂存台","Pin shelf"))
+        pinButton.image=NSImage(systemSymbolName:s.pinned ? "pin.circle":"pin",accessibilityDescription:s.pinned ? t("取消固定暂存台","Unpin shelf") : t("固定暂存台","Pin shelf"))
         actionButton.toolTip=t("处理所选内容","Actions for selection")
         let keep=selected;table.rowHeight=tools.thumbnailView ? 46:25;table.reloadData();let indices=IndexSet(s.items.indices.filter{keep.contains(s.items[$0].id)});table.selectRowIndexes(indices,byExtendingSelection:false);selected=Set(indices.map{s.items[$0].id})
         let listH=CGFloat(max(1,min(s.items.count,6)))*table.rowHeight+4;scrollHeight?.isActive=false;scrollHeight=scroll.heightAnchor.constraint(equalToConstant:listH);scrollHeight?.isActive=true

@@ -137,6 +137,26 @@ if CommandLine.arguments.contains("--update-ui-qa") {
     offscreen.showUpdaterError(NSError(domain:"SUSparkleErrorDomain",code:3001,userInfo:[NSLocalizedDescriptionKey:"中文系统验证错误"]),acknowledgement:{})
     checkGeometry(primary:"ok",compact:true)
     checkNoChinese(visibleStrings(updatePanel.contentView!))
+    var folders=[URL](), replies=0
+    offscreen.openURL={folders.append($0)}
+    for code in [1003,1005] {
+        offscreen.showUpdaterError(NSError(domain:SUSparkleErrorDomain,code:code)) {replies+=1}
+        checkGeometry(primary:"info",compact:true)
+        checkNoChinese(visibleStrings(updatePanel.contentView!))
+        precondition(offscreen.presentation!.message.contains("Applications") && offscreen.presentation!.message.contains(String(code)))
+        if code == 1003 {snapshot("installation-en")}
+        appEnglish=false;offscreen.refreshLanguage();checkGeometry(primary:"info",compact:true)
+        precondition(offscreen.presentation!.message.contains("应用程序") && !offscreen.presentation!.message.contains("稍后重试"))
+        if code == 1003 {snapshot("installation-zh");offscreen.performAction("info")}
+        else {precondition(!offscreen.windowShouldClose(updatePanel))}
+        offscreen.performAction("info")
+        appEnglish=true
+    }
+    precondition(replies==2 && folders.map{$0.path}==["/Applications"])
+    for error in [NSError(domain:NSURLErrorDomain,code:-1003),NSError(domain:"other",code:1003)] {
+        offscreen.showUpdaterError(error,acknowledgement:{})
+        precondition(offscreen.presentation!.buttons.map{$0.id} == ["ok"] && !offscreen.presentation!.message.contains("Applications"))
+    }
     offscreen.showFound(item){nativeChoices.append($0)}
     appEnglish=false;offscreen.refreshLanguage();precondition(visibleStrings(updatePanel.contentView!).contains("更新"))
     appEnglish=true;offscreen.refreshLanguage();checkNoChinese(visibleStrings(updatePanel.contentView!))

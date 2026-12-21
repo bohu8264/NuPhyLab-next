@@ -8,14 +8,15 @@ import {FACTORY_MAC_ROW} from '../shared/keycap-functions.mjs';
 const tasks=[{id:'one',title:'First',status:'idle'},{id:'two',title:'Second',status:'running'}];
 test('a Kick with the old 218 LED reply retains identity and reaches the firmware handoff without writes',async t=>{
   const service=await fakeService(t,{modelId:'kick75',firmwareVersion:'4.0.15.6',readOnly:true});
-  await until(service.state,s=>s.device.connected && s.firmware.upgradeRecommended && s.firmware.latest==='4.0.18.6','old firmware was not offered an upgrade');
+  await until(service.state,s=>s.device.connected && s.firmware.upgradeRecommended && s.firmware.latestConfirmed,'old firmware was not offered an upgrade');
   const before=await service.state();
   assert.equal(before.device.identified,true);
   assert.equal(before.device.firmware,'4.0.15.6');
   assert.equal(before.device.capabilities.perKey,false);
   assert.equal(before.device.errorCode,'WRONG_LED_COUNT');
   assert.match(before.device.error,/218/);
-  assert.equal(before.firmware.latest,'4.0.18.6');
+  assert.equal(before.firmware.latest,'5.0.3.8');
+  assert.equal(before.firmware.minimumRequired,'4.0.18.6');
   assert.equal(before.firmware.updateRequired,true);
   const handoff=await service.command({op:'prepareFirmwareUpdate'});
   assert.equal(handoff.ok,true);

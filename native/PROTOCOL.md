@@ -32,7 +32,7 @@ Each stdin line is a JSON object with an `id` and `op`. Each response is `{ "id"
 | `keyMappingStatus` | same selector and mappings | `verified` from live service readback |
 | `restoreKeys` | none | restore owned mappings from the journal, preserving unrelated changes; `restored:true` |
 | `openPermissionSettings` | `permission:'inputMonitoring'\|'accessibility'` | `opened:true`, echoed `permission`, read-only `permissions` snapshot; opens only the corresponding System Settings page and does not grant or request access |
-| `arm` | none | `armed`, verified 17-byte `state`, `backupPath`, `verified:true` |
+| `arm` | none | `armed`, verified 17- or 22-byte `state`, `backupPath`, `verified:true` |
 | `paint` | **`colors`: exactly 84 `#rrggbb` strings**, optional `verify:true` | `painted:84`, `skipped`, `verification:readback/validatedAck/unchanged` |
 | `readColors` | none | `colors`: 104 `#rrggbb` strings, `ledCount:104` |
 | `side` | `color:'#rrggbb'`, `brightness:0…100` (default 60) | verified state; sets both bars together to a static color while preserving main-backlight bytes |
@@ -94,8 +94,9 @@ For each supported USB model the local bridge selects a candidate S4 packet
 layout. Air75 V3 ANSI keeps its 1.x revision 6 split at 1.0.17.6, with per-key
 support starting at 1.0.16.6. ANSI, ISO and JIS use the 22-byte layout on
 AIRLINK 2.x revision 7 and later, including 2.0.0.7 and 2.0.2.8. ISO remains
-main-only. NODE75 LP uses its own 17-byte layout on AIRLINK. The non-Air75
-1.x revision 6 models retain their model-specific minimum versions.
+main-only. NODE75 LP 2.0.3.8 and Kick75 5.0.3.8 also use the 22-byte layout.
+Their preceding 1.0.10.6 and 4.0.18.6 releases respectively retain the
+17-byte layout. Other 1.x revision 6 models keep their own minimum versions.
 
 Before enabling output, verify the A1 identity, A0 matrix, D1 LED count, D5
 fields, the complete D2 buffer and the final A1 session. Verify the first D8
@@ -412,3 +413,9 @@ AIR recovery compatibility while refusing cross-model restoration. Native
 self-tests run both complete AIR and Kick lease lifecycles, including legacy
 AIR records, Mac/Win profile changes, uncertain/ignored writes, disconnects,
 external edits, firmware changes and cross-model journal rejection.
+
+## USB task lighting compatibility · 2026-12-19
+
+Kick75 5.0.3.8 and NODE75 LP 2.0.3.8 use a 22-byte D5 lighting state and D8 color readback with a 200 ceiling. Kick75 4.0.18.6 and NODE75 LP 1.0.10.6 keep a 17-byte state and the 255 ceiling. Validate the model, firmware and state shape before taking ownership. Keep the complete original state for restoration. Verify the palette using the matching firmware scale. The AIR top-module green and blue adjustment does not apply to either of these keyboards.
+
+The two Kick75 USB product IDs share their lighting profile. NODE75 LP retains its 84-key write order. AIR75 V3 ISO and JIS reserve the last key LED slot for the module. ISO uses key backlighting only. Check the per-model version list in [keyboard compatibility](../docs/KEYBOARD_COMPATIBILITY.md) and run the firmware self-test plus the simulated USB tests in tests/firmware-ai-lighting.test.mjs before changing these mappings.

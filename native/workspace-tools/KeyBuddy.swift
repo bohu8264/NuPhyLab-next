@@ -1,15 +1,11 @@
 import AppKit
 import Carbon
 
-private final class BuddyPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-}
-
 final class KeyBuddy {
     private let defaults: UserDefaults
     private let layoutURL: URL
     let gallery: KeyBuddyGallery
+    let anya: KeyBuddyAnya
     private var demoStart: TimeInterval?
     private var demoStep = -1
     private let preference = "NuPhyLab.KeyBuddy"
@@ -17,7 +13,23 @@ final class KeyBuddy {
     private var position: String
     private var size: String
     private var added = false, available = true, hidden = false
-    private var panel: NSPanel?
+    private var panel: CharacterPanel?
+    private var anchor: CharacterAnchor?
+    private var width: Int
+    private var sizing=false
+    private var adjusting:Bool {sizing || positioning || panel?.releasedAt != nil}
+    private var positioning:Bool {panel?.positioning == true}
+    private var staysVisible:Bool {(enabled && !hidden) || gallery.previewID != nil}
+    var onChange: (Bool)->Void = {_ in}
+    var pointer: ()->CGPoint = {NSEvent.mouseLocation}
+    var holding: ()->Bool = {NSEvent.pressedMouseButtons & 1 != 0}
+    private let allowed: ()->Bool
+    static let baseWidth=335
+    static let widthRange=168...670
+    var visibleFrame: CGRect? {
+        guard let panel, panel.isVisible else { return nil }
+        return panel.frame
+    }
     private var drawing: KeyBuddyView?
     private var timer: Timer?
     private var tap: CFMachPort?
@@ -38,7 +50,10 @@ final class KeyBuddy {
         96:"F5",97:"F6",98:"F7",99:"F3",100:"F8",101:"F9",103:"F11",109:"F10",111:"F12",115:"Home",116:"PageUp",117:"Delete",
         118:"F4",120:"F2",121:"PageDown",122:"F1",123:"ArrowLeft",124:"ArrowRight",125:"ArrowDown",126:"ArrowUp"
     ]
-    init(defaults: UserDefaults = .standard, layoutURL: URL? = nil) {
+    init(defaults: UserDefaults = .standard, layoutURL: URL? = nil, anyaDirectory: URL? = nil,
+         allowed:@escaping ()->Bool = {CGPreflightListenEventAccess()}) {
+        self.allowed=allowed
+        anya=KeyBuddyAnya(defaults:defaults,directory:anyaDirectory)
         gallery=KeyBuddyGallery(defaults:defaults)
         self.defaults = defaults
         self.layoutURL = layoutURL ?? Bundle.main.resourceURL!.appendingPathComponent("shared/kick75-ansi.json")
@@ -48,55 +63,129 @@ final class KeyBuddy {
         position = Self.positions.contains(savedPosition) ? savedPosition : "bottomRight"
         let savedSize = stored?["size"] as? String ?? ""
         size = Self.widths[savedSize] != nil ? savedSize : "medium"
+        // Preserve exact legacy sizes, including the existing 465 pt large cat.
+        let savedWidth=stored?["width"] as? Int ?? 0
+        width=Self.widthRange.contains(savedWidth) ? savedWidth : Int(Self.widths[size] ?? 335)
+        anchor=CharacterAnchor(saved:stored)
+        anya.catFrame = { [weak self] in self?.visibleFrame }
+        anya.pointer = { [weak self] in self?.pointer() ?? .zero }
+        anya.holding = { [weak self] in self?.holding() ?? false }
         gallery.previewChanged = { [weak self] in
             guard let self else {return}
+            self.clearAdjustment()
             self.demoStart = self.gallery.previewID != nil && !self.enabled ? ProcessInfo.processInfo.systemUptime : nil
             self.demoStep = -1
             self.reconcile()
             self.drawing?.catStyle=self.gallery.activeStyle
         }
     }
-    private func save() { defaults.set(["enabled":enabled,"position":position,"size":size],forKey:preference) }
+    private func save() {
+        var values=anchor?.saved ?? [:]
+        values["enabled"]=enabled
+        values["position"]=position
+        values["size"]=size
+        values["width"]=width
+        defaults.set(values,forKey:preference)
+    }
     func setAdded(_ value: Bool) {
+        defer {anya.setAdded(value)}
         if !value && added {gallery.cancel(clearPhoto:true)}
         if !value && enabled { enabled=false; hidden=false; save() }
         guard added != value else {return}
         added=value; reconcile()
     }
     func setSessionAvailable(_ value: Bool) {
+        defer {anya.setSessionAvailable(value)}
         guard available != value else {return}
         available=value
         if !value {gallery.cancel(clearPhoto:true)}
         reconcile()
     }
-    private func screenAtPointer() -> NSScreen? {
-        NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-    }
-    private func place(on screen: NSScreen?) {
-        guard let panel, let screen else {return}
-        let f=screen.visibleFrame
-        let w=min(Self.widths[size] ?? 335, f.width-16)
-        let h=w*302/480
-        let x=position.hasSuffix("Left") ? f.minX+8 : f.maxX-w-8
-        let y=position.hasPrefix("top") ? f.maxY-h-8 : f.minY+8
-        panel.setFrame(.init(x:x,y:y,width:w,height:h),display:true)
+    private func place() {
+        guard let panel,let screen=CharacterAnchor.screen(at:pointer(),saved:anchor?.display) else {return}
+        let area=screen.visibleFrame
+        let point=anchor ?? CharacterAnchor(x:position.hasSuffix("Left") ? 0:1,y:position.hasPrefix("top") ? 0:1)
+        let space=anchor==nil ? area.insetBy(dx:8,dy:8) : area
+        let w=CGFloat(width)
+        let rect=point.frame(in:space,dimensions:CGSize(width:w,height:w*302/480))
+        if panel.frame != rect {panel.setFrame(rect,display:true)}
     }
     private func reconcile() {
-        guard added,available,((enabled && !hidden) || gallery.previewID != nil) else {shutdown();return}
+        guard added,available,staysVisible || adjusting else {stopCat();return}
         guard panel == nil, let view=KeyBuddyView(layoutURL:layoutURL) else {return}
         view.catStyle=gallery.activeStyle
-        let p=BuddyPanel(contentRect:view.bounds,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-        p.title="NuPhy Lab · Key Buddy"
-        p.isOpaque=false;p.backgroundColor = .clear;p.hasShadow=false
-        p.ignoresMouseEvents=true;p.hidesOnDeactivate=false;p.level = .floating
-        p.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
-        p.isReleasedWhenClosed=false;p.isExcludedFromWindowsMenu=true;p.contentView=view
+        let p=CharacterPanel(title:"NuPhy Lab · Key Buddy",frame:view.bounds,view:view)
         panel=p; drawing=view
-        place(on:screenAtPointer());p.orderFrontRegardless()
+        place();p.orderFrontRegardless()
         screenObserver=NotificationCenter.default.addObserver(forName:NSApplication.didChangeScreenParametersNotification,object:nil,queue:.main){[weak self] _ in
-            guard let self else {return};self.place(on:self.panel?.screen ?? self.screenAtPointer())
+            guard let self else {return}
+            if self.adjusting {self.cancelPlacement()} else {self.place()}
         }
         nextPermissionCheck=0;frame()
+    }
+    private func clearAdjustment() {
+        let moving=positioning || panel?.canRegrab == true
+        panel?.endPlacement()
+        let restore=moving || (panel?.alphaValue ?? 1)<1
+        sizing=false
+        panel?.alphaValue=1
+        if restore {place()}
+        if moving {onChange(false)}
+    }
+    private func cancelPlacement() {
+        clearAdjustment()
+        reconcile()
+    }
+    private func showAdjustment(move:Bool=false) {
+        guard available,!positioning,!IsSecureEventInputEnabled() else {return}
+        // A temporary panel never changes the switch, hidden state or permissions.
+        sizing=true
+        if panel?.releasedAt != nil {panel?.endPlacement()}
+        reconcile()
+        guard let panel else {sizing=false;return}
+        panel.alphaValue=1
+        place()
+        if move {
+            sizing=false
+            panel.beginPlacement()
+        }
+        pace(active:true)
+    }
+    private func finishAdjustment() {
+        sizing=false
+        panel?.holdPreview { [weak self] in
+            guard let self else {return}
+            self.panel?.alphaValue=1
+            self.pace(active:true)
+            self.onChange(false)
+        }
+    }
+    // Use the normal display timer. Repeated changes replace the current
+    // preview and cannot leave a delayed callback that closes a newer one.
+    private func updateAdjustment(_ now:TimeInterval) {
+        guard let panel else {return}
+        if positioning {
+            switch panel.movePlacement(pointer:pointer(),holding:holding()) {
+            case .moving:break
+            case .cancelled:cancelPlacement()
+            case .dropped(let target):
+                anchor=target
+                save()
+                finishAdjustment()
+                onChange(true)
+            }
+        } else if sizing {
+            if !holding() {finishAdjustment()}
+        } else if let elapsed=panel.exitElapsed(at:now) {
+            if panel.canRegrab {
+                panel.lockPreview()
+                onChange(false)
+            }
+            if staysVisible {panel.endPlacement();return}
+            if elapsed>=0.42 {stopCat();return}
+            let progress=elapsed/0.42
+            panel.alphaValue=1-progress*progress*(3-2*progress)
+        }
     }
     private static let activeInterval = 1.0 / 60.0
     private func pace(active: Bool) {
@@ -114,7 +203,7 @@ final class KeyBuddy {
     }
 
     private func connectKeyboard() {
-        guard enabled, tap == nil, CGPreflightListenEventAccess() else {return}
+        guard enabled, !hidden, tap == nil, allowed() else {return}
         let events:[CGEventType]=[.keyDown,.keyUp,.flagsChanged,.leftMouseDown,.rightMouseDown,.otherMouseDown,
                                   .mouseMoved,.leftMouseDragged,.rightMouseDragged,.otherMouseDragged]
         let mask=events.reduce(CGEventMask(0)){ $0 | (CGEventMask(1) << $1.rawValue) }
@@ -169,8 +258,12 @@ final class KeyBuddy {
         if drawing.motion.key(code, down: down, now: now) { wakeForGesture() }
     }
     private func frame() {
-        guard let view=drawing else {return}
         let now=ProcessInfo.processInfo.systemUptime
+        if adjusting {
+            if IsSecureEventInputEnabled() {cancelPlacement()}
+            else {updateAdjustment(now)}
+        }
+        guard let view=drawing else {return}
         if now >= nextPermissionCheck {
             connectKeyboard()
             view.motion.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -206,25 +299,40 @@ final class KeyBuddy {
                 demoStep=phase
             }
         }
-        pace(active: view.tick(now: now, pointer: pointer, cursor: polled,
-                               buttons: enabled ? NSEvent.pressedMouseButtons : 0, lookingAt:look))
+        let animated=view.tick(now:now,pointer:pointer,cursor:polled,
+                               buttons:enabled && !hidden ? NSEvent.pressedMouseButtons : 0,lookingAt:look)
+        pace(active:animated || adjusting)
     }
     func shutdown() {
+        anya.shutdown()
+        stopCat()
+    }
+    private func stopCat() {
+        let moving=positioning || panel?.canRegrab == true
+        sizing=false
+        panel?.endPlacement()
         timer?.invalidate();timer=nil
         if let tap {CGEvent.tapEnable(tap:tap,enable:false);CFMachPortInvalidate(tap)}
         if let source {CFRunLoopRemoveSource(CFRunLoopGetMain(),source,.commonModes)}
         tap=nil;source=nil;protectedInput=false
         if let screenObserver {NotificationCenter.default.removeObserver(screenObserver)}
         screenObserver=nil;panel?.orderOut(nil);panel=nil;drawing=nil
+        if moving {onChange(false)}
     }
     func handle(_ body:[String:Any], reply:@escaping(Any?,String?)->Void) {
         guard added else {reply(nil,"Key Buddy is unavailable.");return}
+        if body["companion"] as? String == "anya" {
+            reply(anya.command(body),nil)
+            return
+        }
         let english=body["language"] as? String == "en"
         func done(_ error: Error?) {
             if let error {reply(nil,gallery.message(error,english:english))}
             else {reply(status(),nil)}
         }
-        switch body["op"] as? String {
+        let op=body["op"] as? String ?? ""
+        if positioning && !["status","catalog","cancel","enable","dismiss"].contains(op) {reply(status(),nil);return}
+        switch op {
         case "catalog":
             var result=status();result["portraits"]=gallery.catalog(layout:layoutURL)
             reply(result,nil);return
@@ -244,10 +352,19 @@ final class KeyBuddy {
             if let flag=body["value"] as? Bool {
                 gallery.cancel(clearPhoto:true);enabled=flag;hidden=false;save();reconcile()
             }
-        case "position":
-            if let p=body["value"] as? String,Self.positions.contains(p) {position=p;save();place(on:panel?.screen)}
+        case "move":showAdjustment(move:true)
+        case "cancel":if adjusting {cancelPlacement()}
+        case "sizeStart":showAdjustment()
         case "size":
-            if let v=body["value"] as? String,Self.widths[v] != nil {size=v;save();place(on:panel?.screen)}
+            if let v=body["value"] as? Int,Self.widthRange.contains(v) {
+                if width != v {width=v;save()}
+                showAdjustment()
+            } else if let v=body["value"] as? String,let w=Self.widths[v] {
+                size=v;width=Int(w);save();place()
+            }
+        case "reset":
+            anchor=nil;position="bottomRight";size="medium";width=Self.baseWidth
+            save();showAdjustment()
         case "visibility":
             if enabled {gallery.cancel(clearPhoto:true);hidden.toggle();reconcile()}
         case "permission":
@@ -260,8 +377,9 @@ final class KeyBuddy {
     }
     private func status() -> [String:Any] {
         var value=gallery.status()
-        value.merge(["enabled":enabled,"position":position,"size":size,"visible":panel != nil,
-                     "listening":tap != nil,"permission":CGPreflightListenEventAccess()]) { _,new in new }
+        value.merge(["enabled":enabled,"position":position,"size":size,"visible":!hidden && panel != nil,
+                     "width":width,"custom":anchor != nil || position != "bottomRight","positioning":positioning,
+                     "placed":panel?.canRegrab == true,"listening":tap != nil,"permission":allowed()]) { _,new in new }
         return value
     }
     private func connectKeyboardIfVisible() {if panel != nil {connectKeyboard()}}

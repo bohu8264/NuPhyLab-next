@@ -111,7 +111,7 @@ export function ControlDeckSettings({entry,onModels}:{entry:{kind:string;serial:
       <div ref={editorAnchor}>{editor&&<DeckCardEditor key={editor.id} tools={tools} id={editor.id} initial={editor.initial} firstKey={editor.key} onClose={()=>setEditor(null)}/>}</div>
       {tab==='cards'?<div className="deck-cards">{selectedCards.map(([id,c])=>{const a=byID[c.action],Icon=actionIcons[c.action]||categoryIcons[a?.category as keyof typeof categoryIcons]||Grid2X2;
         return <article key={id} draggable onDragStart={()=>{drag.current=id}} onDragEnd={()=>{drag.current=''}} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();reorder(id)}} className="deck-card" style={c.color?{borderTopColor:c.color}:undefined}>
-        <div className="deck-row"><Icon size={19}/><button className="deck-icon" title={t('收藏卡片','Favorite card')} aria-pressed={c.favorite} onClick={()=>void edit([{kind:'card',id,favorite:!c.favorite}])}><Star size={15} fill={c.favorite?'currentColor':'none'}/></button></div>
+        <div className="deck-row"><Icon size={19}/><button className="deck-icon" title={t('收藏卡片','Favorite card')} aria-pressed={c.favorite} onClick={()=>void edit([{kind:'card',id,favorite:!c.favorite}])}><Star size={15} className={c.favorite?'marked-outline':undefined}/></button></div>
         <button className="deck-text" onClick={()=>setEditor({id,initial:c})}>{cardName(id,c,catalog,en)}</button>
         <small>{state.states[c.action]||state.labels[id]}</small>{state.issues[id]&&<small className="deck-warn">{state.issues[id]}</small>}
         {['play','musicInfo'].includes(c.action)&&state.artwork&&<img className="deck-cover" alt={t('当前曲目封面','Current track artwork')} src={state.artwork}/>}

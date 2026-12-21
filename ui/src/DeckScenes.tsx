@@ -33,7 +33,7 @@ export function DeckScenes({tools}:{tools:DeckTools}) {
       <div><button className="deck-text" onClick={()=>setEditing({id,draft:{...scene,apps:[...scene.apps]}})}>{scene.name||t('默认场景','Default scene')}</button>
       <small>{[state.scene===id?t('当前场景','Current scene'):'',...scene.apps].filter(Boolean).join(' · ')}</small></div>
       <div className="deck-inline"><button onClick={()=>void edit([setting('selected',id),setting('locked','true')])}>{t('切换并锁定','Switch and lock')}</button>
-      <button title={t('收藏','Favorite')} aria-pressed={scene.favorite} onClick={()=>void edit([{kind:'scene',id,favorite:!scene.favorite}])}><Star size={15} fill={scene.favorite?'currentColor':'none'}/></button>
+      <button title={t('收藏','Favorite')} aria-pressed={scene.favorite} onClick={()=>void edit([{kind:'scene',id,favorite:!scene.favorite}])}><Star size={15} className={scene.favorite?'marked-outline':undefined}/></button>
       <button title={t('复制场景','Duplicate scene')} onClick={()=>void edit([{kind:'duplicateScene',id:freshID('scene'),value:id,name:(scene.name||t('默认','Default'))+' (2)'}],true)}><Copy size={15}/></button>
       {id!=='default'&&<button title={t('删除场景','Delete scene')} onClick={()=>void edit([{kind:'removeScene',id}],true)}><Trash2 size={15}/></button>}</div></div>)}</div>
     {editing&&<form className="deck-editor" onSubmit={async e=>{e.preventDefault();if(await edit([{kind:'scene',id:editing.id,...editing.draft}]))setEditing(null)}}>

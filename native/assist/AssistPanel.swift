@@ -225,8 +225,8 @@ private struct AssistPanelView: View {
                 HStack {
                     TextField(tools.answer.isEmpty ? t("输入你的问题…","Ask a question…") : t("继续追问…","Ask a follow-up…"),text:$tools.question)
                         .textFieldStyle(.roundedBorder).focused($field).onSubmit { tools.ask(tools.question) }
-                    icon(tools.listening ? "stop.circle.fill" : "mic",tools.listening ? t("结束听写","Finish dictation") : t("说出问题","Dictate a question")) { tools.speak() }.disabled(tools.working)
-                    icon("arrow.up.circle.fill",t("发送","Send")) { tools.ask(tools.question) }.disabled(tools.question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || tools.working || tools.listening)
+                    icon(tools.listening ? "stop.circle" : "mic",tools.listening ? t("结束听写","Finish dictation") : t("说出问题","Dictate a question")) { tools.speak() }.disabled(tools.working)
+                    icon("arrow.up.circle",t("发送","Send")) { tools.ask(tools.question) }.disabled(tools.question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || tools.working || tools.listening)
                 }
             }
             if tools.working { ProgressView().controlSize(.small).accessibilityLabel(t("处理中","Working")) }
@@ -264,7 +264,7 @@ private struct AssistPanelView: View {
                                             }
                                         }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                                     }.accessibilityValue(row.id == tools.selectedID ? t("已复制","Copied") : "")
-                                    icon(row.pinned ? "pin.fill":"pin",t("收藏或取消收藏","Toggle pin")) { tools.pin(row.id) }
+                                    icon(row.pinned ? "pin.circle":"pin",row.pinned ? t("取消收藏","Unpin") : t("收藏","Pin")) { tools.pin(row.id) }
                                     icon("trash",t("删除","Delete")) { tools.delete(row.id) }
                                 }.padding(.vertical,3).padding(.horizontal,4)
                                 .background(RoundedRectangle(cornerRadius:6).fill(row.id == tools.highlight ? Color.white.opacity(0.18):.clear)).id(row.id)

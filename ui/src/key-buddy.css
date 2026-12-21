@@ -1,10 +1,82 @@
-.buddy-gallery-title{border:0}.buddy-cats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,92px),1fr));gap:9px;padding:0 20px 18px}
-.buddy-cat{overflow:hidden;border:1px solid #dededc;border-radius:9px;padding:0;background:#f5f4f1;color:#323330;font:inherit;cursor:pointer;text-align:center}
-.buddy-cat[aria-pressed=true]{outline:2px solid #3b3c3a;outline-offset:-2px}
-.buddy-cat img{display:block;width:100%;height:66px;object-fit:contain;object-position:bottom}
-.buddy-cat span{min-height:29px;display:flex;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:550;background:#fff}
-.buddy-editor{border-top:1px solid #dedede}.buddy-editor-title,.buddy-preview>div,.buddy-photo>div{display:flex;align-items:center;gap:10px}
-.buddy-editor-title{justify-content:space-between;padding:13px 20px;background:#f7f7f7;font-size:14px}
-.buddy-photo>div{flex:1 1 205px;font-size:13px;color:#555;line-height:1.55}
-.buddy-photo img,.buddy-preview img{width:54px;height:45px;object-fit:contain;background:#f3f3f1;border-radius:5px}
-.buddy-confirm{display:flex;gap:6px;align-items:center;font-size:13px}.buddy-editor .replay-row:last-child button{margin-inline-start:auto}
+.buddy-card { font-size:13px }
+.buddy-choices {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,48px),1fr));
+  gap:6px; margin:15px 0 14px;
+}
+.buddy-choices img { height:42px }
+.lab-v5 .buddy-choices .character-choice { padding:15px 1px 6px; gap:5px; border-radius:10px }
+.buddy-choices .character-choice span { font-size:11.5px; white-space:nowrap }
+.buddy-choices .character-choice > svg { width:11px; height:11px; top:4px; right:4px }
+.buddy-option { display:grid; grid-template-columns:minmax(0,1fr); align-items:center }
+.buddy-option .switch-field { grid-area:1/1 }
+.buddy-hint { grid-area:1/1; justify-self:end; margin-right:52px; display:flex; align-items:center; gap:4px; font-size:11.5px; color:var(--quiet) }
+.buddy-visibility { display:inline-flex; align-items:center; gap:5px; padding:0 4px; height:20px; cursor:pointer; font-size:12px; border:0; color:inherit; background:transparent }
+.buddy-visibility svg { width:15px; height:15px; stroke-width:1.75 }
+.buddy-visibility:hover { color:var(--ink) }
+.buddy-editor-title,.buddy-preview>div,.buddy-photo>div { display:flex; align-items:center; gap:8px }
+.buddy-card button:disabled { cursor:default }
+.buddy-card p,.buddy-photo>div,.buddy-confirm { font-size:12px; color:var(--quiet); line-height:1.5 }
+.buddy-card p { margin:4px 0 0; overflow-wrap:anywhere }
+.buddy-card .replay-row,.buddy-editor-title {
+  padding:10px 0; justify-content:space-between; border-top:1px solid var(--surface-line); gap:8px;
+}
+.buddy-card .replay-row>div { min-width:0; overflow-wrap:anywhere }
+.buddy-card .replay-row strong { font-size:12px; font-weight:550 }
+.buddy-card .replay-row .button,.buddy-editor-title .button { font-size:12px; padding-inline:9px; min-height:28px }
+.buddy-preview .replay-actions { margin-left:auto }
+.buddy-editor-title { font-weight:600 }
+.buddy-photo>div,.buddy-permission>div { flex:1 1 184px }
+.buddy-photo img,.buddy-preview img { width:46px; height:42px; object-fit:contain; border-radius:6px }
+.buddy-confirm { display:flex; gap:6px; align-items:center }
+.buddy-editor .replay-row:last-child button { margin-inline-start:auto }
+@container (max-width:335px) {
+  .buddy-choices { gap:5px }
+  .buddy-choices .character-choice span { font-size:11px }
+}
+@container (max-width:312px) {
+  .buddy-choices { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .buddy-hint { margin-right:43px }
+}
+@container (max-width:268px) {
+  .buddy-hint:not(:empty) { grid-area:2/1; justify-self:start; margin-top:8px }
+}
+
+.anya-interactions {
+  display:grid; grid-template-columns:80px minmax(0,1fr);
+  gap:18px; margin:15px 0 14px; align-items:center;
+}
+.lab-v5 .anya-interactions button.character-choice {
+  padding:5px 0; height:86px; border-radius:10px; overflow:hidden;
+  border:1px solid var(--surface-line); box-shadow:none;
+}
+.anya-interactions .character-choice img {height:100%; object-fit:contain; object-position:center}
+@media (prefers-reduced-motion:no-preference) {
+  .anya-interactions .character-choice img {transition:transform .18s ease-out}
+  .anya-interactions .character-choice:active img {transform:translateY(2px)}
+}
+.anya-tools {display:grid; gap:10px; min-width:0}
+.anya-tools>span {font-size:12px; color:var(--quiet); line-height:1.45}
+.anya-tools>div {display:flex; gap:8px; flex-wrap:wrap}
+.anya-tools button {
+  display:inline-flex; align-items:center; justify-content:center; height:32px; gap:6px;
+  font:inherit; color:var(--ink); font-size:12px; cursor:pointer; padding:0 11px;
+  border:1px solid var(--surface-line); border-radius:9px; background:transparent;
+}
+.anya-tools button:hover:not(:disabled),.anya-tools button[aria-pressed=true] {background:rgba(140,140,150,.09)}
+.anya-tools button:disabled {opacity:.58}
+.anya-tools svg {width:16px; height:16px; stroke-width:1.7}
+.anya-tools img {width:21px; height:21px; margin-left:-3px; pointer-events:none}
+.anya-tools .anya-feed {touch-action:none; user-select:none; -webkit-user-select:none}
+.anya-tools .anya-feed:active:not(:disabled) {cursor:grabbing}
+.anya-help[aria-expanded=true] { background:rgba(140,140,150,.09) }
+.anya-gestures:not([hidden]) {
+  display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 14px; align-items:baseline;
+  margin:8px 0 3px; border-top:1px solid var(--surface-line);
+  padding-top:12px; font-size:12px; line-height:1.5;
+}
+.anya-gestures dt {font-weight:550}
+.anya-gestures dd {margin:0; color:var(--quiet)}
+@container (max-width:322px) {
+  .anya-interactions {grid-template-columns:65px minmax(0,1fr); gap:10px}
+  .anya-tools button {padding:0 7px;gap:4px}
+}

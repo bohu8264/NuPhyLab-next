@@ -3,6 +3,11 @@ import AppKit
 /// A front view of the cat at its desk. Coordinates increase downward.
 final class KeyBuddyView: NSView {
     override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event:NSEvent?) -> Bool { window?.ignoresMouseEvents == false }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if window?.ignoresMouseEvents == false {addCursorRect(bounds,cursor:.openHand)}
+    }
     let keyboard: KeyBuddyKeyboard
     var centers: [String:CGPoint] { keyboard.centers }
     let motion: KeyBuddyMotion

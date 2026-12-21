@@ -19,7 +19,8 @@ export const features = [
   {id:'voice-input',zh:'语音输入',en:'Voice Input',description:['说话后自动整理语句，填入当前输入框。','Speak, refine your wording and insert it into the current text field.']},
   {id:'dock-scenes',zh:'Dock 场景',en:'Dock Scenes',description:['按场景整理 Mac 的 Dock，用快捷键切换固定应用。','Organize pinned Mac apps into scenes and switch your Dock with a shortcut.']},
   {id:'screen-awareness',zh:'AI 屏幕感知',en:'Screen Awareness',description:['用文字或语音询问屏幕上的内容。','Ask about the full display or a selected area by text or voice, then follow up.']},
-  {id:'key-buddy',zh:'键盘搭子',en:'Key Buddy',description:['桌面小猫跟你一起打字、动鼠标。','A desktop cat types on its KICK75 and follows your mouse.']},
+  {id:'key-buddy',zh:'键盘搭子',en:'Key Buddy',description:['让猫咪陪你打字，或给阿尼亚喂颗花生。','Type along with a cat or share a peanut with Anya.']},
+  {id:'egg-one',zh:'彩蛋',en:'Easter Eggs',description:['藏在日常使用里的小惊喜。','A little surprise to discover.']},
   {id:'phone-trackpad',zh:'手机触控板',en:'Phone Trackpad',description:['手机扫码，在同一局域网内控制 Mac 指针。','Scan to move, click and scroll on your Mac over the local network.']},
   {id:'control-deck',zh:'控制台',en:'Control Deck',description:['用按键或浮窗执行常用操作。','Run frequent actions from a shortcut or a floating panel.']},
   {id:'desktop-shelf',zh:'桌面临时暂存台',en:'Desktop Shelf',description:['收集文件、图片、链接与文字，再一起拖出或处理。','Collect files, images, links and text, then drag or process them together.']},
@@ -36,7 +37,7 @@ const groups = {
   files: ['文件与剪贴板', 'Files & clipboard'],
 } as const;
 const groupById:Record<FeatureId, keyof typeof groups> = {
-  studio:'creative', library:'creative', 'key-buddy':'creative', game:'creative', music:'creative',
+  studio:'creative', library:'creative', 'key-buddy':'creative', 'egg-one':'creative', game:'creative', music:'creative',
   'typing-sounds':'creative', codex:'input', 'selection-question':'input', 'screen-awareness':'input',
   'voice-input':'input', 'phone-trackpad':'desktop', 'control-deck':'desktop', 'dock-scenes':'desktop', 'screen-replay':'desktop',
   'color-picker':'desktop', 'smart-clipboard':'files', 'drag-convert':'files', 'desktop-shelf':'files',

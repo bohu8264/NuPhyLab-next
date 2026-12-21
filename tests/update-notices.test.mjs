@@ -37,17 +37,71 @@ for(const language of ['zh-CN','en'])test(`actual Updates panel shows precise fi
     './StartupGuide':{useStartupCopy:()=> (zh,en)=>language==='en'?en:zh,OFFICIAL_DRIVER_URL:'https://drive.nuphy.io/#/setting',OfficialDriverAccess:Driver},
     '../../shared/firmware-onboarding.mjs':{availableFirmwareUpdate},'../../package.json':{default:{version:'fixture-version'}},
   });
+  ui.modules['./useFirmwareCheck']=(await ui.load(new URL('../ui/src/useFirmwareCheck.ts',import.meta.url))).exports;
   const Component=(await ui.load(new URL('../ui/src/UpdatePreferences.tsx',import.meta.url))).exports.UpdatePreferences;
-  const state=old(),panel=ui.mount(Component,{state,command:async body=>commands.push(plain(body))});
+  const state=old(),panel=ui.mount(Component,{state,command:async body=>{commands.push(plain(body));state.firmware.checking=true;}});
   assert.match(textOf(panel.tree),/1\.0\.23\.6/);assert.match(textOf(panel.tree),/1\.0\.16\.6/);
-  assert.equal(walkAll(panel.tree,node=>node.type==='a')[0].props.href,'https://drive.nuphy.io/#/setting');
+  assert.equal(walkAll(panel.tree,node=>node.type==='a').length,0,'no direct link bypasses the native USB handoff');
   assert.equal(walkAll(panel.tree,node=>node.type===Driver).length,1,'reuse the native safe USB handoff');
   assert.ok(textOf(panel.tree).includes(language==='en'?'24 hours':'24 小时'));
   if(language==='en')assert.doesNotMatch(textOf(panel.tree),/[\u3400-\u9fff]/);
   const buttons=walkAll(panel.tree,node=>node.type===Button);
   buttons[0].props.onClick();await ui.settle(panel);assert.deepEqual(nativeCalls,[{kind:'checkForUpdates'}]);
   buttons[1].props.onClick();await ui.settle(panel);assert.deepEqual(commands,[{op:'checkFirmware'}]);
+  assert.match(textOf(panel.tree),/正在检查键盘固件|Checking keyboard firmware/);
+  assert.equal(walkAll(panel.tree,n=>n.type===Driver)[0].props.disabled,true);
+  Object.assign(state.firmware,{checking:false,checkedAt:1234});panel.render();
+  assert.match(textOf(panel.tree),/检查完成|Check complete/);
+  assert.match(textOf(panel.tree),/1\.0\.23\.6/);
+  assert.equal(walkAll(panel.tree,n=>n.type===Driver)[0].props.disabled,false);
   state.device.connected=false;panel.render();assert.equal(walkAll(panel.tree,node=>node.type===Driver).length,0);
   assert.equal(walkAll(panel.tree,node=>node.type===Button)[1].props.disabled,true);
+  assert.doesNotMatch(textOf(panel.tree),/检查完成|Check complete/);
   panel.unmount();
+});
+
+test('Air75 V3 manual check distinguishes official version, app compatibility and stale results',async t=>{
+  const Button=()=>null,Driver=()=>null;
+  const ui=createVMEnvironment({
+    './primitives':{Button,run:p=>ui.track(p)},'./codexKeys':{nativeCodexKeys:async()=>true},
+    './StartupGuide':{useStartupCopy:()=>zh=>zh,OfficialDriverAccess:Driver},
+    '../../shared/firmware-onboarding.mjs':{availableFirmwareUpdate},'../../package.json':{default:{version:'1.2.65'}},
+  });
+  ui.modules['./useFirmwareCheck']=(await ui.load(new URL('../ui/src/useFirmwareCheck.ts',import.meta.url))).exports;
+  const {UpdatePreferences}=(await ui.load(new URL('../ui/src/UpdatePreferences.tsx',import.meta.url))).exports;
+  const state=old(),fw=state.firmware;
+  state.device.firmware='1.0.23.6';
+  Object.assign(fw,{current:'1.0.23.6',latest:'2.0.2.8',latestSupported:true,checkedAt:100,pairedReceiverUpdate:true});
+  let commands=0,fail=false;
+  const panel=ui.mount(UpdatePreferences,{state,command:async()=>{
+    commands++;
+    if(fail)throw Error('unavailable');
+    fw.checking=true;
+  }});
+  t.after(()=>panel.unmount());
+  const check=()=>walkAll(panel.tree,n=>n.type===Button)[1].props.onClick();
+  const actions=()=>walkAll(panel.tree,n=>n.type===Driver);
+  const content=()=>textOf(panel.render());
+  assert.match(content(),/1\.0\.23\.6.*2\.0\.2\.8/);
+  assert.match(content(),/接收器/);
+  check();check();await ui.settle(panel);
+  assert.equal(commands,1);
+  assert.match(content(),/正在检查键盘固件/);
+  Object.assign(fw,{checking:false,status:'unavailable',error:'offline',stale:true,latestConfirmed:false});
+  assert.match(content(),/未能确认/);assert.equal(actions().length,0);
+  check();await ui.settle(panel);
+  Object.assign(fw,{checking:false,status:'updateAvailable',error:null,stale:false,latestConfirmed:true,checkedAt:200});
+  assert.match(content(),/检查完成.*2\.0\.2\.8/);assert.equal(actions().length,1);
+  check();await ui.settle(panel);
+  Object.assign(fw,{checking:false,checkedAt:300,latestSupported:false});
+  assert.match(content(),/保留当前固件/);assert.equal(actions().length,0);
+  state.device.connection={status:'updateRequired'};
+  state.device.firmware='2.0.2.8';
+  Object.assign(fw,{status:'current',updateAvailable:false,current:'2.0.2.8'});
+  assert.match(content(),/更新 NuPhy Lab 软件/);assert.match(content(),/2\.0\.2\.8 已是最新/);
+  assert.doesNotMatch(content(),/检查完成|接收器/);assert.equal(actions().length,0);
+  fail=true;check();await ui.settle(panel);
+  assert.match(content(),/未能确认/);assert.doesNotMatch(content(),/已是最新/);
+  state.device.connectionSessionId='new';state.device.connection={status:'ready'};
+  assert.match(content(),/已是最新/);assert.doesNotMatch(content(),/未能确认|检查完成|先更新/);
 });

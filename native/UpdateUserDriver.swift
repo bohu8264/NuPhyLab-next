@@ -224,6 +224,23 @@ final class LabUpdateUserDriver: SPUStandardUserDriver, NSWindowDelegate {
         }
     }
     override func showUpdaterError(_ error: Error, acknowledgement: @escaping () -> Void) {
+        let failure = error as NSError
+        // Sparkle uses positive 1003/1005. A URL loading error such as -1003
+        // requires different advice, even if the digits happen to match.
+        if failure.domain == SUSparkleErrorDomain && [1003,1005].contains(failure.code) {
+            show(close:"close",actions:["close":acknowledgement,"info":{ [weak self] in
+                self?.openURL(URL(fileURLWithPath:"/Applications",isDirectory:true))
+                acknowledgement()
+            }]) { [unowned self] in
+                LabUpdatePresentation(stage:"error",
+                    title:copy("请从「应用程序」打开 NuPhy Lab","Open NuPhy Lab from Applications"),
+                    message:copy("当前位置只读或仅供临时使用。请退出 NuPhy Lab，在访达中将它复制到「应用程序」，再从那里打开并检查更新。",
+                                 "NuPhy Lab can’t update from a read-only or temporary location. Quit the app, copy it to Applications in Finder, then open it there and check for app updates.")
+                        + copy("（错误代码 "," (Error ") + String(failure.code) + copy("）",")"),
+                    buttons:[button("info","打开「应用程序」","Open Applications"),button("close","关闭","Close")])
+            }
+            return
+        }
         show(close:"ok",actions:["ok":acknowledgement]) { [unowned self] in
             LabUpdatePresentation(stage:"error",title:copy("更新暂时无法完成","Unable to Update"),message:errorMessage(error),buttons:[button("ok","知道了","OK")])
         }

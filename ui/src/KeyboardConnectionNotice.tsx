@@ -40,7 +40,8 @@ export function KeyboardConnectionNotice({state,command,openDevice,onDevice}:{st
   if (dismissed || !firmware || firmware.modelId!==device.modelId) return null;
   const version=firmware.current??'—';
   let message=copy('正在核对官方固件…','Checking the official firmware…');
-  if (firmware.latestConfirmed && firmware.status==='newer') message=copy(`已装固件 ${version}，高于官方列出的 ${firmware.latest}。`,`Installed firmware ${version} is newer than the listed ${firmware.latest}.`);
+  if (firmware.checking) message=copy('正在检查键盘固件…','Checking keyboard firmware…');
+  else if (firmware.latestConfirmed && firmware.status==='newer') message=copy(`已装固件 ${version}，高于官方列出的 ${firmware.latest}。`,`Installed firmware ${version} is newer than the listed ${firmware.latest}.`);
   else if (firmware.latestConfirmed && firmware.status==='current') message=copy(`固件 ${version} 已是官方最新版。`,`Firmware ${version} is up to date.`);
   else if (firmware.latestConfirmed && firmware.updateAvailable && firmware.latestSupported===false) message=copy(`已装 ${version}，官方已列出 ${firmware.latest}。新版灯光兼容性待验证。`,`Installed ${version}. NuPhy lists ${firmware.latest}. Lighting compatibility with that release is awaiting verification.`);
   else if (firmware.latestConfirmed && firmware.updateAvailable) message=copy(`已装 ${version}，官方新版 ${firmware.latest} 可供更新。`,`Installed ${version}. Official update ${firmware.latest} is available.`);
@@ -53,9 +54,9 @@ export function KeyboardConnectionNotice({state,command,openDevice,onDevice}:{st
       && !firmware.error && !firmware.stale && !firmwarePrompt(state)) return null;
   return <div className="keyboard-connection-notice">
     <div className="keyboard-connection-line"><span role="status"><strong>{isKeyboardModel(device.modelId)?getKeyboardProfile(device.modelId).name:device.model}</strong> · {message}</span>
-      {firmwarePrompt(state)&&<Button kind="ghost" onClick={showFirmwareGuide}>{copy('更新固件','Update firmware')}</Button>}
+      {firmwarePrompt(state)&&<Button kind="ghost" disabled={firmware.checking} onClick={showFirmwareGuide}>{copy('查看固件更新','Review firmware update')}</Button>}
       {!onDevice&&<Button kind="ghost" onClick={openDevice}>{copy('设备详情','Device details')}</Button>}
-      {firmware.error&&!firmware.checking&&<Button kind="ghost" onClick={()=>run(command({op:'checkFirmware'}))}>{copy('重新检查','Check again')}</Button>}
+      {firmware.error&&!firmware.checking&&<Button kind="ghost" onClick={()=>run(command({op:'checkFirmware'}))}>{copy('重新检查固件','Check firmware again')}</Button>}
       <button type="button" className="dismiss-connection" aria-label={copy('关闭连接提示','Dismiss connection notice')} onClick={()=>setDismissed(true)}><X size={14}/></button>
     </div>
     {unknown&&!onDevice&&<div className="keyboard-keycap-question"><span>{copy('已识别欧配。请选择和键帽一致的版本。','ISO detected. Select the version printed on your keycaps.')}</span><KeycapPicker state={state} command={command}/></div>}

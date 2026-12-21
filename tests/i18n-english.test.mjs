@@ -117,6 +117,7 @@ test('actual device component translates firmware, storage, connection and actio
     './connection-copy-v7':{connectionCopy:pair=>pair?.en??''},
     './i18n':{t:en},
   });
+  ui.modules['./useFirmwareCheck']=(await ui.load(new URL('../ui/src/useFirmwareCheck.ts',import.meta.url))).exports;
   const Device=(await ui.load(new URL('../ui/src/Device.tsx',import.meta.url))).exports.Device;
   const state={settings:{},playback:{},device:{connected:true,modelId:'air75-v3',error:'键盘连接正在恢复，请稍候。',storageWarning:'无法保存本机数据，请稍后重试。'},firmware:{current:'1.0.23.6',error:'暂时无法检查官方最新固件，请稍后重试。'}};
   const instance=ui.mount(Device,{state,layout:[],serviceError:'',command:async()=>{throw new Error('设置未保存，请重试。');}});

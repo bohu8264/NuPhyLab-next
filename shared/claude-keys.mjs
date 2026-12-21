@@ -1,5 +1,5 @@
 import keys from './trigger-keys.json' with {type:'json'};
-import {layout} from './layout.mjs';
+import {agentLEDIndex} from './layout.mjs';
 
 // The recorder catalogue is shared with Codex mode and key triggers: single
 // ordinary keys only. Fn and modifier-only bindings stay unavailable because the
@@ -9,7 +9,7 @@ export const DEFAULT_CLAUDE_TASK_KEYS = Object.freeze(Array.from({length:6},(_,i
 export const DEFAULT_CLAUDE_COMMAND_KEYS = Object.freeze(Array.from({length:6},(_,i)=>`F${i+7}`));
 export function claudeBindings(settings={}) {
   return [...(settings.claudeTaskKeys ?? DEFAULT_CLAUDE_TASK_KEYS), ...(settings.claudeCommandKeys ?? DEFAULT_CLAUDE_COMMAND_KEYS)]
-    .map((code,index)=>({index, ...CLAUDE_KEYS.find(key=>key.code===code), ledIndex:layout.find(key=>key.code===code)?.index ?? null}));
+    .map((code,index,codes)=>({index, ...CLAUDE_KEYS.find(key=>key.code===code), ledIndex:agentLEDIndex(codes,index)}));
 }
 export function validateClaudeKeys(settings) {
   const groups=[settings.claudeTaskKeys === undefined ? DEFAULT_CLAUDE_TASK_KEYS : settings.claudeTaskKeys,

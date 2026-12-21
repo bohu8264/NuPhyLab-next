@@ -6,20 +6,24 @@
 
 NuPhy Lab supports the following USB profiles. Use a USB data cable and select wired mode. Keep other keyboard control software closed while NuPhy Lab controls the keyboard.
 
-| Model | Qualified firmware | Per-key LEDs | Function row |
+| Model | USB lighting firmware | Per-key LEDs | Function row |
 | --- | --- | --- | --- |
-| AIR75 V3 ANSI | 1.0.23.6, 2.0.0.7 | 84 | F1–F12 |
+| AIR75 V3 ANSI | 1.0.16.6, 1.0.23.6, 2.0.0.7, 2.0.2.8 | 84 | F1–F12 |
 | AIR75 V3 ISO | 2.0.0.7, 2.0.2.8 | 85 | F1–F12 |
-| AIR75 V3 JIS | 2.0.0.7 | 88 | F1–F12 |
-| Kick75 | 4.0.18.6 | 80 | F1–F12 |
-| NODE75 LP | 1.0.10.6 | 84 | F1–F12 |
+| AIR75 V3 JIS | 2.0.0.7, 2.0.2.8 | 88 | F1–F12 |
+| Kick75 | 4.0.18.6, 5.0.3.8 | 80 | F1–F12 |
+| NODE75 LP | 1.0.10.6, 2.0.3.8 | 84 | F1–F12 |
 | NODE75 HP | 1.0.10.6 | 82 | F1–F12 |
 | NODE100 LP | 1.0.7.6 | 103 | F1–F12 |
 | NODE100 HP | 1.0.7.6 | 109 | F1–F12 |
 | AIR65 V3 | 1.0.5.6 | 68 | No physical F row |
 | AIR100 V3 | 1.0.6.6 | 99 | F1–F12 |
 
-The table lists supported firmware versions. Use the app's firmware check or [official NuPhyIO](https://drive.nuphy.io/) to see available official updates. Unsupported firmware stays read-only. Follow the guidance for the matching model and layout. Existing AIR75 V3 compatibility and Kick75 stock effects remain available where supported.
+The last version in each row was the latest official keyboard firmware on 2026-12-19. All listed versions passed simulated USB tests with Codex and Claude Code. A recommended update leaves status lights available when the keyboard passes the read-only probe. New firmware still needs physical testing.
+
+AIR75 V3 ISO uses the key backlight for task status and keeps your side-light preference for other keyboards. AIR65 V3 shows task slots F1–F6 on number keys 1–6 without rebinding those keys.
+
+Use the app's firmware check or [official NuPhyIO](https://drive.nuphy.io/) to see available official updates. Unsupported firmware stays read-only. Follow the guidance for the matching model and layout. Existing AIR75 V3 compatibility and Kick75 stock effects remain available where supported.
 
 ### AIR75 V3 2.0.0.7
 
@@ -35,26 +39,26 @@ All profiles include model-specific drawing, animation, game and audio canvases,
 
 AIR65 V3 does not offer automatic F1–F12 takeover. NODE75 / NODE100 touch gestures are kept separate from AI function-key inputs; custom key assignments are preserved.
 
-Except for AIR75 V3, the profiles in the table use ANSI layouts. AIR75 V3 ISO was tested over USB on firmware 2.0.2.8. It has 84 drawable keys and a separate top-module slot. AIR75 V3 JIS has 87 drawable keys and a top-module slot. Its key layout, firmware data, simulated USB output and editor have been checked. Physical JIS testing is pending. NODE75 LP has also been tested on hardware. First-install permission behavior on another Mac and actual AI command effects must be checked separately.
+Except for AIR75 V3, the profiles in the table use ANSI layouts. AIR75 V3 ISO was tested over USB on firmware 2.0.2.8. It has 84 drawable keys and a separate top-module slot. AIR75 V3 JIS has 87 drawable keys and a top-module slot. Its key layout, firmware data, simulated USB output and editor have been checked. Physical JIS testing is pending. The earlier NODE75 LP hardware test covered the previous firmware. First-install permission behavior on another Mac and actual AI command effects must be checked separately.
 
 ## 中文
 
 NuPhy Lab 支持以下通过 USB 连接的键盘布局。请使用数据线并选择有线档位；Lab 控制键盘时，请关闭其他键盘控制软件。
 
-| 型号 | 已适配固件 | 按键灯位 | F 区 |
+| 型号 | USB 灯效固件 | 按键灯位 | F 区 |
 | --- | --- | --- | --- |
-| AIR75 V3 ANSI | 1.0.23.6, 2.0.0.7 | 84 | F1–F12 |
+| AIR75 V3 ANSI | 1.0.16.6, 1.0.23.6, 2.0.0.7, 2.0.2.8 | 84 | F1–F12 |
 | AIR75 V3 ISO | 2.0.0.7, 2.0.2.8 | 85 | F1–F12 |
-| AIR75 V3 JIS | 2.0.0.7 | 88 | F1–F12 |
-| Kick75 | 4.0.18.6 | 80 | F1–F12 |
-| NODE75 LP | 1.0.10.6 | 84 | F1–F12 |
+| AIR75 V3 JIS | 2.0.0.7, 2.0.2.8 | 88 | F1–F12 |
+| Kick75 | 4.0.18.6, 5.0.3.8 | 80 | F1–F12 |
+| NODE75 LP | 1.0.10.6, 2.0.3.8 | 84 | F1–F12 |
 | NODE75 HP | 1.0.10.6 | 82 | F1–F12 |
 | NODE100 LP | 1.0.7.6 | 103 | F1–F12 |
 | NODE100 HP | 1.0.7.6 | 109 | F1–F12 |
 | AIR65 V3 | 1.0.5.6 | 68 | 无实体 F 区 |
 | AIR100 V3 | 1.0.6.6 | 99 | F1–F12 |
 
-表内列出已适配固件。可通过软件的固件检查或官方 NuPhyIO 查看可用更新；不在支持范围的固件保持只读，请按对应型号和布局的指引操作。AIR75 V3 原有兼容范围及 Kick75 已支持的原生灯效保留。
+表内列出USB 灯效固件。可通过软件的固件检查或官方 NuPhyIO 查看可用更新；不在支持范围的固件保持只读，请按对应型号和布局的指引操作。AIR75 V3 原有兼容范围及 Kick75 已支持的原生灯效保留。
 
 ### AIR75 V3 2.0.0.7
 
@@ -70,4 +74,4 @@ Air75 V3 使用 2.0.0.7 固件时，NuPhy Lab 会在接管前核对键盘原有�
 
 AIR65 V3 不提供 F1–F12 自动接管。NODE75 / NODE100 的触摸手势与 AI 功能键输入分开处理，保留自定义键位。
 
-表中除 AIR75 V3 外均为美配。AIR75 V3 欧配已在固件 2.0.2.8 上通过 USB 试灯，有 84 个可绘制键位。日配有 87 个可绘制键位，两者各有一个独立的顶部模块灯位。日配已核对键位、固件资料、模拟 USB 输出和编辑器，实体键盘待测。NODE75 LP 亦已通过实机检查。另一台 Mac 的首次安装授权流程，以及 AI 命令的实际效果，需要分别验收。
+表中除 AIR75 V3 外均为美配。AIR75 V3 欧配已在固件 2.0.2.8 上通过 USB 试灯，有 84 个可绘制键位。日配有 87 个可绘制键位，两者各有一个独立的顶部模块灯位。日配已核对键位、固件资料、模拟 USB 输出和编辑器，实体键盘待测。此前 NODE75 LP 的实机检查针对旧固件。另一台 Mac 的首次安装授权流程，以及 AI 命令的实际效果，需要分别验收。

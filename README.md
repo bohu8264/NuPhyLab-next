@@ -37,7 +37,7 @@ The installer is signed with NuPhy's Developer ID and notarized by Apple.
 2. Connect the keyboard by USB and select wired mode. Follow the Input Monitoring and Accessibility prompts. The app may automatically close and reopen once to apply newly granted permissions.
 3. The app checks for updates automatically. You can also use **Settings → About & updates → Check for Updates**. Users on 1.1.x need to install the current version once manually.
 
-Lighting uses USB. AIR75 V3 supports firmware 2.0.0.7 on ANSI, ISO and JIS, and 2.0.2.8 on ISO. Open **Device → Firmware management** for NuPhyIO update guidance.
+Lighting uses USB. AIR75 V3 supports 2.0.0.7 and 2.0.2.8 on ANSI, ISO and JIS. AI status lights also work with Kick75 4.0.18.6 and 5.0.3.8, and NODE75 LP 1.0.10.6 and 2.0.3.8. Open **Device → Firmware management** for NuPhyIO update guidance.
 
 [Keyboard compatibility and firmware](docs/KEYBOARD_COMPATIBILITY.md). AIR65 V3 has no physical function row and does not offer automatic F1–F12 takeover.
 
@@ -200,7 +200,7 @@ Enable **Feature Center → Add Drag Convert**, drag files from Finder, press Sh
 2. 用 USB 数据线连接键盘并切到有线模式。按软件提示授予输入监控和辅助功能权限；首次授权后，软件可能自动关闭并重新打开一次，使新权限生效。
 3. 软件会自动检查更新，也可打开 **设置 → 关于与更新 → 检查更新**。旧 1.1.x 用户需先手动安装一次新版。
 
-灯效使用 USB 连接。AIR75 V3 的美配、欧配和日配支持固件 2.0.0.7，欧配还支持 2.0.2.8。需要更新时，可从「设备 → 固件管理」前往 NuPhyIO。
+灯效使用 USB 连接。AIR75 V3 美配、欧配和日配均支持 2.0.0.7 和 2.0.2.8。AI 状态灯也支持 Kick75 的 4.0.18.6 和 5.0.3.8，以及 NODE75 LP 的 1.0.10.6 和 2.0.3.8。需要更新时，可从「设备 → 固件管理」前往 NuPhyIO。
 
 [各型号固件与兼容范围](docs/KEYBOARD_COMPATIBILITY.md#中文)。AIR65 V3 无实体 F 区，不提供 F1–F12 自动接管。
 

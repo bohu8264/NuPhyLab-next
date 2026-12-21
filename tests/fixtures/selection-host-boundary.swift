@@ -309,7 +309,24 @@ final class FixtureKeyBuddyGallery {
     func cancel(clearPhoto: Bool) {}
 }
 
+final class EggOne {
+    var avoidFrame: () -> CGRect? = { nil }
+    var onChange: (Bool) -> Void = {_ in}
+    var canPlay: () -> Bool = { false }
+    func setAdded(_ added: Bool) {}
+    func setSessionAvailable(_ value: Bool) {}
+    func shutdown() {}
+    func command(_ body: [String:Any]) -> [String:Any] { [:] }
+}
+
+final class FixtureAnya {
+    var onChange: (Bool) -> Void = {_ in}
+    var occupiedFrame: CGRect? { nil }
+}
 final class KeyBuddy {
+    let anya = FixtureAnya()
+    var onChange: (Bool) -> Void = {_ in}
+    var visibleFrame: CGRect? { nil }
     let gallery = FixtureKeyBuddyGallery()
     func setAdded(_ added: Bool) {}
     func setSessionAvailable(_ available: Bool) {}

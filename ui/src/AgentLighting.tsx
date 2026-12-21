@@ -74,7 +74,9 @@ export function BacklightLighting({source,state,command,focusColors,serviceUnkno
         <Button kind="ghost" icon={<Moon size={16}/>} onClick={()=>window.dispatchEvent(new CustomEvent('nuphylab:navigate',{detail:'lighting'}))}>{t('普通作品休眠设置')}</Button><p id={`${source}-brightness-help`} className="v7-agent-brightness-help">{t('状态灯亮度还会叠加全局逐键输出亮度。')}</p><p className="v7-agent-brightness-help">{t('页面预览不受全局亮度影响。')}</p><p className="v7-agent-brightness-help">{t('对话状态灯持续显示，关闭模式后停止。')}</p></div>
       {!connectionWakeActive&&!ownsOutput&&hasZeroBrightness&&<p className="agent-note" role="status">{copy('此来源的状态灯或全局亮度为 0%，开始显示后也会保持熄灭。','This source or global brightness is 0%. Starting display will keep its lights off.')}</p>}
       {(unavailable||bluetooth)&&<p className="agent-note" role="status">{t(bluetooth?'实时灯光需要 USB 连接。':lightingUnavailableMessage(state))}</p>}
-      {bindings.some(binding=>binding.ledIndex===null)&&<p className="agent-note">{t('Del 可执行按键动作，但该位置没有可独立控制的灯。')}</p>}
+      {!whole&&getLayoutModel()==='air65-v3'&&bindings.slice(0,6).some(b=>/^F[1-6]$/.test(b.code)&&b.ledIndex!==null)&&
+        <p className="agent-note">{copy('Air65 V3 用数字键 1–6 的灯显示对应的 F1–F6 任务状态，数字键的输入功能保持不变。','Air65 V3 shows F1–F6 task lights on 1–6. Number keys still type normally.')}</p>}
+      {bindings.some(binding=>binding.code==='Delete'&&binding.ledIndex===null)&&<p className="agent-note">{t('Del 可执行按键动作，但该位置没有可独立控制的灯。')}</p>}
       </div>
     </div><fieldset className="agent-light-inspector" disabled={!state||unavailable||serviceUnknown}>
       <h3>{t('状态显示')}</h3><select aria-label={t('状态显示')} value={whole?'whole':'keys'} onChange={e=>set({[`${source}LightMode`]:e.target.value})}><option value="keys">{t('分别显示多个任务')}</option><option value="whole">{t('单任务全键盘')}</option></select>

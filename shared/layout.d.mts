@@ -11,6 +11,7 @@ export const airLayout: KeyboardKey[];
 export const kickLayout: KeyboardKey[];
 export let layout: KeyboardKey[];
 export function getLayoutModel(): KeyboardModel;
+export function agentLEDIndex(codes: readonly string[], index: number): number|null;
 export function setLayoutModel(modelId: KeyboardModel | "air75v3" | "air75-v3-ansi", region?: string|null, profile?: number): KeyboardKey[];
 export function getLayoutForModel(modelId?:string): KeyboardKey[];
 export function blank(modelId?:string): string[];

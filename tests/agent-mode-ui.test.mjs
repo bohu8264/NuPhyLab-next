@@ -136,6 +136,22 @@ for(const source of['codex','claude'])test(`actual ${source} setup enables the s
   assert.deepEqual(f.commands.at(-1),{op:'agentMode',source,enabled:true});assert.equal(textOf(instance.tree).includes('启用功能键'),false);instance.unmount();f.instance.unmount();
 });
 
+for(const source of ['codex','claude']) test(`${source} setup allows an optional firmware update and blocks only below the minimum`,async()=>{
+  const f=await fixture({source});
+  const Setup=(await f.ui.load(new URL('../ui/src/CodexSetup.tsx',import.meta.url))).exports.CodexSetup;
+  f.current.firmware={modelId:'air75-v3',current:'1.0.23.6',latest:'2.0.2.8',upgradeRecommended:true,updateRequired:false,compatible:true};
+  const instance=f.ui.mount(Setup,{source,state:f.current,command:f.command});
+  const label=source==='claude'?'开启 Claude Code 模式':'开启 Codex 模式';
+  const button=()=>walkAll(instance.tree,node=>node.type===f.nodes.Button&&textOf(node)===label)[0];
+  assert.ok(button());
+  Object.assign(f.current.firmware,{current:'1.0.14.6',updateRequired:true,compatible:false});
+  instance.render();assert.equal(button(),undefined);assert.ok(textOf(instance.tree).includes('前往更新'));
+  Object.assign(f.current.firmware,{current:'1.0.23.6',updateRequired:false,compatible:true});
+  instance.render();button().props.onClick();await f.flush();await f.ui.settle(instance);
+  assert.deepEqual(f.commands.at(-1),{op:'agentMode',source,enabled:true});
+  instance.unmount();f.instance.unmount();
+});
+
 test('setup confirms the six registered task keys by identity during a reactive work',async()=>{
   const f=await fixture({enabled:true});
   const Setup=(await f.ui.load(new URL('../ui/src/CodexSetup.tsx',import.meta.url))).exports.CodexSetup;

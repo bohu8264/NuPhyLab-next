@@ -24,7 +24,7 @@ export function sidebarDeviceIdentity(state) {
   return {modelName:null,transport:null};
 }
 export function lightingUnavailableMessage(state) {
-  if(state?.firmware?.upgradeRecommended===true || nativeLightingOnly(state))
+  if(state?.firmware?.updateRequired===true || nativeLightingOnly(state))
     return '请前往 NuPhyIO 更新键盘固件。作品可继续编辑和保存。';
   if(state?.device?.connection?.status==='updateRequired')
     return '请检查 NuPhy Lab 更新。作品可继续编辑和保存。';

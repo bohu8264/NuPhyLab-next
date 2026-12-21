@@ -1,6 +1,6 @@
 // D2 returns the light currently visible on the Air75, after firmware dimming.
 // Convert it back to a custom-palette input at full brightness so acquiring
-// the six function LEDs does not dim the other 78 keys a second time.
+// the six function LEDs does not dim the remaining keys a second time.
 export function sideIdleFrame({colors,customColorScale = 255}, layout, count, moving = false) {
   if (!Number.isInteger(count) || count < 1 || !Array.isArray(colors) || colors.length < count ||
       ![200,255].includes(customColorScale)) throw new Error('无法读取原有键灯颜色。');
@@ -16,7 +16,7 @@ export function sideIdleFrame({colors,customColorScale = 255}, layout, count, mo
   return frame.map((color,index) => '#' + [1,3,5].map(start => {
     let channel = parseInt(color.slice(start,start+2),16);
     // The final auxiliary LED also scales its green and blue channels.
-    if (index === 83 && start !== 1) channel = Math.ceil(channel * 255 / 150);
+    if (index === count - 1 && start !== 1) channel = Math.ceil(channel * 255 / 150);
     return Math.min(255,Math.ceil(channel * 255 / 200)).toString(16).padStart(2,'0');
   }).join(''));
 }

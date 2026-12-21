@@ -396,7 +396,14 @@ enum USBKeyboardModel: String, CaseIterable {
     var isAir75Family: Bool { self == .air75 || self == .air75ISO || self == .air75JIS }
     var globalPalette: Bool { !isAir75Family }
     func usesAirLinkPalette(_ firmware: [UInt8]) -> Bool {
-        isAir75Family && S4.isAirLinkLighting(firmware)
+        guard S4.hasS4Header(firmware) else { return false }
+        // D5 now returns 22 bytes on these two releases. D8 is profile-aware
+        // and D2 reports scaled channels. Do not infer this from a major alone.
+        switch self {
+        case .kick75: return firmware.prefix(6).elementsEqual([3,0,5,170,8,0])
+        case .node75LP: return firmware.prefix(6).elementsEqual([3,0,2,170,8,0])
+        default: return isAir75Family && S4.isAirLinkLighting(firmware)
+        }
     }
     var protocolName: String { self == .air75 ? "air75-s4" : rawValue + "-s4" }
     var sideModeLimit: UInt8 { sideCount == 5 ? 3 : 4 }
@@ -466,8 +473,6 @@ enum S4 {
     static func stateLength(_ firmware: [UInt8], model: USBKeyboardModel = .air75) -> Int? {
         guard hasS4Header(firmware) else { return nil }
         if model.usesAirLinkPalette(firmware) {return 22}
-        // The Node uses its own 17-byte global palette, including on AIRLINK.
-        if model == .node75LP && isAirLinkLighting(firmware) { return 17 }
         guard firmware[4] == 6 else { return nil }
         if model == .kick75 {
             return firmware[2] == 4 && (firmware[1] > 0 || firmware[0] >= 15) ? 17 : nil
@@ -487,16 +492,18 @@ enum S4 {
     static func supportsPerKey(_ firmware: [UInt8], model: USBKeyboardModel = .air75) -> Bool {
         guard stateLength(firmware, model: model) != nil else { return false }
         // D5 and D2 are readable even before D8 was introduced.
-        if model == .kick75 { return firmware[1] > 0 || firmware[0] >= 18 }
+        if model == .kick75 { return model.usesAirLinkPalette(firmware) || firmware[1] > 0 || firmware[0] >= 18 }
         if model == .air75 { return isAirLinkLighting(firmware) || firmware[1] > 0 || firmware[0] >= 16 }
         return true
     }
+    static func renderedChannel(_ byte: UInt8, value: Int, index: Int, model: USBKeyboardModel) -> UInt8 {
+        let scaled = Int(byte) * value / 255
+        // Only Air75 has the extra G/B attenuation on its last (module) LED.
+        return UInt8(model.isAir75Family && index > (model.keyCount - 1) * 3 ? scaled * 150 / 255 : scaled)
+    }
     static func renderedCustomByte(_ value: UInt8, index: Int, firmware: [UInt8], model: USBKeyboardModel = .air75) -> UInt8 {
-        guard model.isAir75Family, stateLength(firmware, model: model) == 22 else { return value }
-        // 1.0.23.6's palette renderer (0x9bb0) uses HSV value capped at 200
-        // (0xce80). The unlabelled final LED additionally scales green/blue.
-        let scaled = Int(value) * 200 / 255
-        return UInt8(index > (model.keyCount - 1) * 3 ? scaled * 150 / 255 : scaled)
+        guard stateLength(firmware, model: model) == 22 else { return value }
+        return renderedChannel(value, value: 200, index: index, model: model)
     }
     static func renderedCustomColors(_ colors: [UInt8], firmware: [UInt8], model: USBKeyboardModel = .air75) -> [UInt8] {
         colors.enumerated().map { renderedCustomByte($0.element, index: $0.offset, firmware: firmware, model: model) }
@@ -525,8 +532,7 @@ enum S4 {
             var raw = [UInt8]()
             for i in full.indices {
                 guard let candidate = (low[i]...high[i]).first(where: {
-                    let channel = Int($0) * value / 255
-                    return (i > (model.keyCount - 1) * 3 ? channel * 150 / 255 : channel) == Int(original[i])
+                    renderedChannel($0, value: value, index: i, model: model) == original[i]
                 }) else { break }
                 raw.append(candidate)
             }
@@ -540,7 +546,8 @@ enum S4 {
     }
     static func validState(_ state: [UInt8], firmware: [UInt8], model: USBKeyboardModel = .air75) -> Bool {
         guard let length = stateLength(firmware, model: model), state.count == length else { return false }
-        return state[0] <= (model == .kick75 ? (supportsPerKey(firmware,model:model) ? 21 : 20) : (length == 22 ? 22 : 21)) && state[1] <= 100 && state[2] <= 4 &&
+        let maxMode: UInt8 = length == 22 ? 22 : (supportsPerKey(firmware,model:model) ? 21 : 20)
+        return state[0] <= maxMode && state[1] <= 100 && state[2] <= 4 &&
             state[3] <= 3 && state[4] <= 1 && state[9] <= model.sideModeLimit && state[10] <= 100 &&
             state[11] <= 4 && state[12] <= 1 && (length == 17 || (state[17] <= 7 && state[21] <= 4))
     }
@@ -1187,7 +1194,7 @@ final class Air75Device {
         return LightingJournals(legacyURL: base, model: model, productID: productID)
     }
     var keyLedCount: Int { model.keyCount }
-    var customColorScale: Int { model.isAir75Family && S4.stateLength(firmware, model: model) == 22 ? 200 : 255 }
+    var customColorScale: Int { S4.stateLength(firmware, model: model) == 22 ? 200 : 255 }
     var backupURL: URL { journals.url(lightingProfile) }
     var functionKeyBackupURL: URL { historicalAirFunctionKey ?? journals.legacyURL.deletingLastPathComponent().appendingPathComponent("function-key-backup.json") }
     // Keep all keyboard originals in the same physical-device directory.
@@ -2286,8 +2293,8 @@ final class Air75Device {
     private func ensureBackup(requirePerKey: Bool = true, sideOnly: Bool = false, expectedProfile: UInt8? = nil) throws {
         _ = try requireConnected()
         if protocolReady { try refreshVerifiedIdentity() }
-        if requirePerKey, model.globalPalette, !deferredProfiles.isEmpty {
-            // Kick's D8 palette is global, while D5/D6 state is per profile.
+        if requirePerKey, model.globalPalette, !model.usesAirLinkPalette(firmware), !deferredProfiles.isEmpty {
+            // Legacy Kick and NODE share a D8 palette across both profiles.
             // Do not create a second profile's baseline from a leased palette.
             throw failure("RECOVERY_REQUIRED", "请先切回原 Mac/Win 档位恢复灯效，再控制另一档位。")
         }
@@ -2915,7 +2922,7 @@ final class Air75Device {
             try writeRGB(colors)
             // The inspected new firmware debounces palette persistence for
             // one second. Leave that idle window before completing recovery.
-            if model.isAir75Family && saved.customColors != nil { pump(1.15) }
+            if current.count == 22 && saved.customColors != nil { pump(1.15) }
             guard Array(try readRGB().prefix(model.keyCount * 3)) == S4.renderedCustomColors(colors, firmware: firmware, model: model) else {
                 throw failure("RESTORE_COLOR_MISMATCH", "The original custom palette did not verify. Backup retained.")
             }
@@ -5321,10 +5328,30 @@ func testAirLinkColorGuard(_ check:@escaping (Bool,String)throws->Void) throws {
     }
 }
 
-func testAirLinkCustomTakeover(_ check: @escaping (Bool,String) throws -> Void, model: USBKeyboardModel = .air75) throws {
-    for fw: [UInt8] in [[0,0,2,170,7,0,0,0], [2,0,2,170,8,0,227,227]] {
+func testAirLinkLighting(_ check: @escaping (Bool,String) throws -> Void) throws {
+    let kick: [UInt8] = [3,0,5,170,8,0,227,227], node: [UInt8] = [3,0,2,170,8,0,227,227]
+    for model in [USBKeyboardModel.air75,.air75ISO,.air75JIS] {
+        for fw: [UInt8] in [[0,0,2,170,7,0,0,0], [2,0,2,170,8,0,227,227]] {
+            try testAirLinkCustomTakeover(check,model:model,fw:fw)
+        }
+    }
+    for (model, fw, legacy) in [(USBKeyboardModel.kick75,kick,[UInt8(18),0,4,170,6,0,0,0]),
+                                (.node75LP,node,[UInt8(10),0,1,170,6,0,0,0])] {
+        let preset: [UInt8] = [22,65,3,0,1,2,255,255,255,2,50,3,1,0,255,0,0,2,7,8,9,4]
+        try check(S4.validState(preset,firmware:fw,model:model) && S4.supportsPerKey(fw,model:model), "\(model) 22-byte presets and D8")
+        try check(!S4.readableState(Array(preset.prefix(17)),firmware:fw,model:model), "\(model) truncated preset rejected")
+        try check(!model.supportsBoardSleep(fw) && !model.supportsWakeAnimation(fw), "\(model) manual lighting cannot grant automatic or sleep writes")
+        try check(S4.stateLength(legacy,model:model) == 17 && S4.supportsPerKey(legacy,model:model), "\(model) legacy D8 retained")
+        let white = [UInt8](repeating:255,count:model.keyCount*3)
+        try check(S4.renderedCustomColors(white,firmware:legacy,model:model) == white, "\(model) original palette remains unscaled")
+        try check(S4.renderedCustomColors(white,firmware:fw,model:model).allSatisfy{$0 == 200}, "\(model) every key uses value 200, without AIR module dimming")
+        for i in [0,2,3,4,5] {
+            var invalid = fw; invalid[i] &+= 1
+            try check(S4.stateLength(invalid,model:model) == nil, "\(model) unreviewed schema rejected")
+        }
         try testAirLinkCustomTakeover(check,model:model,fw:fw)
     }
+    try check(S4.stateLength(node,model:.node75HP) == nil && S4.stateLength(kick,model:.node75LP) == nil, "no cross-model extension")
 }
 func testAirLinkCustomTakeover(_ check: @escaping (Bool,String) throws -> Void, model: USBKeyboardModel, fw:[UInt8]) throws {
     let keyBytes = model.keyCount * 3
@@ -5333,7 +5360,7 @@ func testAirLinkCustomTakeover(_ check: @escaping (Bool,String) throws -> Void, 
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let path = dir.appendingPathComponent("lighting.json")
-        let original: [UInt8] = [21,37,2,0,1,0,64,0,14,4,60,2,1,0,255,0,0,3,12,34,56,2]
+        let original: [UInt8] = [21,37,2,0,1,3,64,0,14,model.sideModeLimit,60,2,1,0,255,0,0,3,12,34,56,2]
         let originalRaw = (0..<keyBytes).map { UInt8(($0 * 31 + 13) % 256) }
         var state = original, raw = originalRaw, profile: UInt8 = 0
         let dimmed = ["brightnessLast", "restart", "roundingRecovery"].contains(scenario)
@@ -5342,7 +5369,7 @@ func testAirLinkCustomTakeover(_ check: @escaping (Bool,String) throws -> Void, 
         func pixels() -> [UInt8] {
             raw.enumerated().map { index, byte in
                 let scaled = Int(byte) * value / 255
-                return UInt8(index >= keyBytes - 2 ? scaled * 150 / 255 : scaled)
+                return UInt8(model.isAir75Family && index >= keyBytes - 2 ? scaled * 150 / 255 : scaled)
             }
         }
         let originalPixels = pixels()
@@ -5353,17 +5380,20 @@ func testAirLinkCustomTakeover(_ check: @escaping (Bool,String) throws -> Void, 
             let payload: [UInt8]
             switch op {
             case 0xa1: payload = fw
-            case 0xa0: payload = [profile,8,4,6,16,2,0,0]
+            case 0xa0: payload = [profile,8,4,model.rows,model.columns,UInt8(128+model.extraKeys),0,0]
             case 0xd1: payload = [UInt8(model.totalCount)]
-            case 0xd5: payload = state
+            case 0xd5:
+                guard n == 22 else { throw failure("SELF_TEST","AIRLINK D5 length") }
+                payload = state
             case 0xd2:
-                var output = pixels() + [UInt8](repeating:0, count:60)
+                var output = pixels() + [UInt8](repeating:0, count:model.sideCount*3)
                 if address == 0 { readsAtZero += 1 }
                 if scenario == "unstable" && readsAtZero.isMultiple(of: 2) { output[0] ^= 1 }
                 if scenario == "unrepresentable" && value == 200 { output[1] = 211 }
                 payload = Array(output[address..<(address+n)])
             case 0xd6:
                 payload = Array(frame[8..<(8+n)])
+                try check(address+n <= 17 && (address != 0 || n <= 5 || payload[5] == state[5]), "D6 preserves firmware-owned preset and alias")
                 if model == .air75ISO {
                     try check(address+n <= 9 || (recoveringLegacySide && address == 9 && n == 8), "ISO side writes restricted to recovery of a legacy lease")
                 }
@@ -5381,7 +5411,8 @@ func testAirLinkCustomTakeover(_ check: @escaping (Bool,String) throws -> Void, 
                 try check(allowRGB && profile == 0 && frame[7] == 0, "D8 can only follow durable palette capture")
                 payload = Array(frame[8..<(8+n)])
                 for i in stride(from: 0, to: n, by: 4) {
-                    let offset = Int(payload[i]) * 3
+                    guard let logical = model.rgbWriteIndices.firstIndex(of:Int(payload[i])) else { throw failure("SELF_TEST","D8 outside key matrix") }
+                    let offset = logical * 3
                     raw.replaceSubrange(offset..<(offset+3), with: payload[(i+1)..<(i+4)])
                 }
                 writes.append(op)
@@ -5421,7 +5452,9 @@ func testAirLinkCustomTakeover(_ check: @escaping (Bool,String) throws -> Void, 
         let journal = try JSONDecoder().decode(LightingBackup.self, from:data)
         try check(journal.schema == 3 && journal.customColors?.count == keyBytes && journal.brightnessLast == dimmed, "original palette and verified brightness path saved before first paint")
         allowRGB = true
-        _ = try device.paint([UInt8](repeating: 192, count:keyBytes), verify:true)
+        let frame = (0..<keyBytes).map { UInt8(($0 * 17 + 101) % 256) }
+        _ = try device.paint(frame, verify:true)
+        try check(raw == frame, "\(model) all logical keyboard pixels accounted for")
         if scenario == "roundingRecovery" {
             // Model a durably captured table whose full readback is exact but
             // whose ambiguous raw entries differ at the original brightness.
@@ -7090,7 +7123,6 @@ func testAdditionalModelLifecycles(_ check: (Bool,String) throws -> Void) throws
         var revisions = [board.firmware, board.firmware]
         revisions[0][0] -= 1
         revisions[1][0] += 1
-        if model == .node75LP { revisions.append([3,0,2,170,8,0,0,0]) }
         for (i, revision) in revisions.enumerated() {
             let unqualified=Board(model);unqualified.firmware=revision
             let reader=Air75Device(backupURL:dir.appendingPathComponent("unknown.json"),testModel:model,testExchange:unqualified.exchange)
@@ -7661,7 +7693,7 @@ func selfTest() throws {
     try testBoardSleepLifecycle(check)
     try testConnectionWakeLifecycle(check)
     try testAirLinkColorGuard(check)
-    for model in [USBKeyboardModel.air75,.air75ISO,.air75JIS] { try testAirLinkCustomTakeover(check, model:model) }
+    try testAirLinkLighting(check)
     try testAirLinkKeyRecovery(check)
     try testFirmwareUpgradeLifecycle(check)
     try testFunctionKeyLifecycle(check)
@@ -7682,7 +7714,7 @@ enum HIDBridgeMain {
                     guard value else {throw failure("SELF_TEST",message)};count+=1
                 }
                 try testAirLinkColorGuard(check)
-                for model in [USBKeyboardModel.air75,.air75ISO,.air75JIS] { try testAirLinkCustomTakeover(check, model:model) }
+                try testAirLinkLighting(check)
                 try testAirLinkKeyRecovery(check)
                 for model in USBKeyboardModel.allCases where model != .air65 {try testFunctionKeyLifecycle(check,model:model)}
                 try testFunctionKeyRecoveryLifecycle(check,model:.air75)

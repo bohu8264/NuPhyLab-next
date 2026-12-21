@@ -48,6 +48,14 @@ test('legacy Kick startup displays a local update guide before API success and a
   assert.ok(modal());assert.ok(textOf(modal()).includes('4.0.18.6'));
   assert.equal(requests.length,0,'showing the guide must not seize USB or open a browser');
   modal().props.onClose();instance.render();assert.equal(modal(),undefined);
+  assert.equal(walkAll(instance.tree,n=>n.props?.className==='startup-notice firmware-notice').length,0,
+    'the connection notice already offers the update after Later');
+  state.native={inputMonitoring:false,accessibility:false,canPostEvents:false};
+  state.firmware.status='unavailable';state.firmware.error='offline';
+  state.device.firmware=state.firmware.current='4.0.18.6';instance.render();
+  assert.equal(modal(),undefined,'a failed firmware check cannot block Retry with a permissions modal');
+  assert.equal(walkAll(instance.tree,n=>n.props?.className==='startup-notice').length,1);
+  state.device.firmware=state.firmware.current='4.0.12.6';state.firmware.error=null;instance.render();
   state.device.connectionSessionId='usb-2';instance.render();assert.ok(modal());
   assert.equal(requests.length,0);
   Object.assign(state.device,{firmware:'4.0.18.6'});Object.assign(state.firmware,{current:'4.0.18.6',compatible:true});instance.render();assert.equal(modal(),undefined);

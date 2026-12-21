@@ -134,7 +134,7 @@ For AIR75 V3, open NuPhyIO from **Device → Firmware management** or the side-l
 
 NuPhy Lab includes signed in-app updates. It checks for new releases automatically, or you can choose **Check for Updates** in the application menu or **Settings → About & updates**. Artwork, drafts and settings are retained. Users on 1.1.x need to install the current app once manually.
 
-Lighting uses USB. AIR75 V3 supports firmware 2.0.0.7 on ANSI, ISO and JIS, and 2.0.2.8 on ISO.
+Lighting uses USB. AIR75 V3 supports 2.0.0.7 and 2.0.2.8 on ANSI, ISO and JIS. AI status lights also work with Kick75 4.0.18.6 and 5.0.3.8, and NODE75 LP 1.0.10.6 and 2.0.3.8.
 
 Diagnostics stay on the Mac. Update checks do not upload task contents, artwork or keyboard input.
 

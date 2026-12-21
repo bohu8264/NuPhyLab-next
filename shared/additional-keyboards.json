@@ -11,7 +11,11 @@
     "rows": 6,
     "columns": 16,
     "extraKeys": 5,
-    "qualifiedFirmware": "1.0.10.6",
+    "qualifiedFirmware": "2.0.3.8",
+    "qualifiedFirmwares": [
+      "1.0.10.6",
+      "2.0.3.8"
+    ],
     "minimumVersion": "1.0.10.6",
     "businessId": "1981637685720875010",
     "globalPalette": true,
@@ -6471,9 +6475,10 @@
     "rows": 6,
     "columns": 16,
     "extraKeys": 2,
-    "qualifiedFirmware": "2.0.0.7",
+    "qualifiedFirmware": "2.0.2.8",
     "qualifiedFirmwares": [
-      "2.0.0.7"
+      "2.0.0.7",
+      "2.0.2.8"
     ],
     "minimumVersion": "2.0.0.7",
     "businessId": "1935604567612428290",

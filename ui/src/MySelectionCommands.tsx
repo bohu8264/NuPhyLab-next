@@ -95,7 +95,7 @@ export function MySelectionCommands() {
     {status?.commands.map((c, i, all) => <div key={c.id} className="mc-command">
       <div className="sl-row-copy"><h3>{c.name}</h3><p>{c.instruction}</p></div>
       <div className="mc-tools">{[
-        { label: l('固定','Pin'), icon:<Pin size={15} fill={c.pinned ? 'currentColor' : 'none'}/>, op: () => action('pin', {id:c.id}), pressed:c.pinned },
+        { label: l('固定','Pin'), icon:<Pin size={15} className={c.pinned?'marked-outline':undefined}/>, op: () => action('pin', {id:c.id}), pressed:c.pinned },
         { label: l('上移','Move up'), icon:<ArrowUp size={15}/>, op: () => action('move', {id:c.id, offset:-1}), disabled:!all[i-1] || all[i-1].pinned !== c.pinned },
         { label: l('下移','Move down'), icon:<ArrowDown size={15}/>, op: () => action('move', {id:c.id, offset:1}), disabled:!all[i+1] || all[i+1].pinned !== c.pinned },
         { label: l('创建副本','Duplicate'), icon:<Copy size={15}/>, op: () => action('duplicate', {id:c.id}) },

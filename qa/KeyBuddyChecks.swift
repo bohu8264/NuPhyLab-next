@@ -10,7 +10,7 @@ import Carbon
         defer { defaults.removePersistentDomain(forName:suite) }
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
-        let buddy=KeyBuddy(defaults:defaults,layoutURL:layoutURL)
+        let buddy=KeyBuddy(defaults:defaults,layoutURL:layoutURL,allowed:{args.count>3 && CGPreflightListenEventAccess()})
         var passed=[String]()
         func check(_ name:String,_ value:Bool) throws {
             guard value else {throw NSError(domain:"Key Buddy: "+name,code:1)}
@@ -62,12 +62,23 @@ import Carbon
         try checkVisibleWrist(layoutURL, check:check)
         try check("red dial and Esc occupy opposite corners of the function row",view.keyboard.dial.x<space.x && esc.x>space.x && abs(view.keyboard.dial.y-esc.y)<7)
         try checkTwoPaws(centers: centers, check: check)
+        let original=p.frame
+        _=state("position","topLeft")
+        _=state("drag")
+        try check("legacy placement commands stay locked",p.frame==original && p.ignoresMouseEvents)
+        // Existing installations must still load all four legacy corners.
+        let preference="NuPhyLab.KeyBuddy", snapshot=defaults.dictionary(forKey:"NuPhyLab.KeyBuddy")
         for pos in KeyBuddy.positions {
-            _=state("position",pos)
-            guard let rect=p.screen?.visibleFrame else {throw NSError(domain:"missing screen",code:3)}
-            try check("on screen "+pos,rect.contains(p.frame) && ((pos.hasSuffix("Left") ? p.frame.minX-rect.minX : rect.maxX-p.frame.maxX)-8).magnitude<2)
+            defaults.set(["enabled":true,"position":pos,"size":"large"],forKey:preference)
+            let old=KeyBuddy(defaults:defaults,layoutURL:layoutURL,allowed:{false})
+            old.setAdded(true)
+            defer {old.shutdown()}
+            guard let rect=p.screen?.visibleFrame,let frame=old.visibleFrame else {throw NSError(domain:"missing screen",code:3)}
+            try check("on screen "+pos,rect.contains(frame) &&
+                ((pos.hasSuffix("Left") ? frame.minX-rect.minX : rect.maxX-frame.maxX)-8).magnitude<2 &&
+                ((pos.hasPrefix("top") ? rect.maxY-frame.maxY : frame.minY-rect.minY)-8).magnitude<2)
         }
-        _=state("position","bottomRight")
+        defaults.set(snapshot,forKey:preference)
         let big=p.frame.width;_=state("size","small");try check("resizes",p.frame.width < big);_=state("size","large")
         for key in view.centers.keys {
             view.motion.key(key,down:true,now:ProcessInfo.processInfo.systemUptime)

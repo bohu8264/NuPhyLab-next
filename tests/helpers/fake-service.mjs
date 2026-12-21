@@ -69,7 +69,7 @@ export async function fakeService(t, initialControl = {}, options = {}) {
 import {createInterface} from 'node:readline';
 import {readFileSync,appendFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {getKeyboardProfile} from ${JSON.stringify(modelsURL)};
+import {getKeyboardProfile,isAir75V3} from ${JSON.stringify(modelsURL)};
 const controlFile=${JSON.stringify(controlFile)}, logFile=${JSON.stringify(logFile)};
 const configuration=()=>{try{return JSON.parse(readFileSync(controlFile,'utf8'));}catch{return {};}};
 const profile=()=>getKeyboardProfile(configuration().modelId??'air75-v3');
@@ -247,7 +247,7 @@ input.on('line',line=>{
    }else answer(request,{sent:true});
    break;
   }
-  case 'readColors':answer(request,{customColorScale:configuration().customColorScale??255,colors:colors.map((color,index)=>configuration().mismatchIndex===index?'#010203':configuration().customColorScale===200?'#'+[1,3,5].map((start,c)=>{let v=Math.floor(parseInt(color.slice(start,start+2),16)*200/255);if(index===83&&c>0)v=Math.floor(v*150/255);return v.toString(16).padStart(2,'0')}).join(''):color)});break;
+  case 'readColors':answer(request,{customColorScale:configuration().customColorScale??255,colors:colors.map((color,index)=>configuration().mismatchIndex===index?'#010203':configuration().customColorScale===200?'#'+[1,3,5].map((start,c)=>{let v=Math.floor(parseInt(color.slice(start,start+2),16)*200/255);if(isAir75V3(configuration().modelId??'air75-v3')&&index===profile().keyCount-1&&c>0)v=Math.floor(v*150/255);return v.toString(16).padStart(2,'0')}).join(''):color)});break;
   case 'openPermissionSettings':
    if(!['inputMonitoring','accessibility'].includes(request.permission)){reject(request,'unsupported permission');break;}
    answer(request,{opened:true,permission:request.permission,permissions:permissions()});break;

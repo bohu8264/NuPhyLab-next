@@ -196,7 +196,7 @@ const REASON_COPY = freeze({
   },
   "appUpdateRequired": {
     "title": {
-      "zh": "需要更新NuPhy Lab",
+      "zh": "需要更新 NuPhy Lab 软件",
       "en": "NuPhy Lab update required"
     },
     "short": {
@@ -204,8 +204,8 @@ const REASON_COPY = freeze({
       "en": "App update required"
     },
     "body": {
-      "zh": "请检查NuPhy Lab更新后重试。",
-      "en": "Check for a NuPhy Lab update and try again."
+      "zh": "当前的 NuPhy Lab 暂不支持这版键盘固件，请先检查软件更新。",
+      "en": "This version of NuPhy Lab does not support the keyboard firmware. Check for an app update."
     },
     "action": "checkAppUpdates"
   },
@@ -340,7 +340,7 @@ const ACTION_COPY = freeze({
     "en": "Reconnect"
   },
   "checkAppUpdates": {
-    "zh": "检查应用更新",
+    "zh": "检查软件更新",
     "en": "Check app updates"
   },
   "restore": {

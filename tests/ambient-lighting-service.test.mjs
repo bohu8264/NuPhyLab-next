@@ -28,10 +28,11 @@ test('ambient samples fade static artwork over the ordinary RAM renderer, preser
   for(let i=0;i<3;i++)await sample(0);await wait(150);
   assert.equal((await s.operations()).filter(x=>x.op==='arm').length,before,'a sample must not rearm a manually restored keyboard');
 });
-test('old Kick firmware keeps its update guide while per-key controls remain unavailable',async t=>{
-  const s=await fakeService(t,{modelId:'kick75',firmwareVersion:'4.0.12.6',readOnly:true,storedSettings:{autoConnect:false}});
-  await s.command({op:'connect'});const state=await s.state();
-  const prompt=firmwarePrompt(state);assert.equal(prompt.target,'4.0.18.6');assert.equal(prompt.required,true);
+for(const firmwareOffline of [false,true])test('old Kick requires an update and uses the '+(firmwareOffline?'offline minimum':'confirmed latest')+' without granting per-key control',async t=>{
+  const s=await fakeService(t,{modelId:'kick75',firmwareVersion:'4.0.12.6',firmwareOffline,latestFirmware:'5.0.3.8',readOnly:true,storedSettings:{autoConnect:false}});
+  await s.command({op:'connect'});await s.command({op:'checkFirmware'});
+  const state=await until(s.state,v=>v.firmware.latestConfirmed||v.firmware.error,'firmware lookup did not settle');
+  const prompt=firmwarePrompt(state);assert.equal(prompt.target,firmwareOffline?'4.0.18.6':'5.0.3.8');assert.equal(prompt.required,true);
   assert.equal(state.firmware.compatible,false);
   assert.equal((await s.operations()).some(x=>['arm','paint','nativeLighting'].includes(x.op)),false);
 });

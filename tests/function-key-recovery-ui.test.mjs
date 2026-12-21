@@ -89,6 +89,7 @@ async function deviceFixture(current=state()){
     './StartupGuide':{firmwarePrompt:()=>null,showFirmwareGuide(){},useStartupCopy:()=>zh=>zh},'./KeyRecoveryPanel':{friendlyConnectionError:value=>value,keyRecoveryProblem:()=>null},'./codexKeys':{nativeCodexKeys:async()=>{}},'./connection-copy-v7':{connectionCopy:value=>value},'./i18n':{t:value=>value}});
   ui.modules['./KeyboardConnectionNotice']={KeycapPicker:stub('KeycapPicker')};
   ui.modules['./FirmwareManagement']={FirmwareManagement:stub('FirmwareManagement')};
+  ui.modules['./useFirmwareCheck']=(await ui.load(new URL('../ui/src/useFirmwareCheck.ts',import.meta.url))).exports;
   const Device=(await ui.load(new URL('../ui/src/Device.tsx',import.meta.url))).exports.Device,props={state:current,command:async body=>commands.push(body),serviceError:''},instance=ui.mount(Device,props);
   return{nodes,commands,current,props,instance};
 }

@@ -79,6 +79,22 @@ test('side and backlight priority can be changed during the same triggered work,
   await s.mode(false);assert.deepEqual(await s.read(),original);
 });
 
+for(const [modelId,count] of [['air75-v3',84],['air75-v3-jis',88]]) {
+  test(modelId+' side idle preserves every non-task LED, including the actual module slot',()=>{
+    const keys=getLayoutForModel(modelId);
+    const taskLEDs=new Set(keys.filter(key=>/^F[1-6]$/.test(key.code)).map(key=>key.index));
+    const visible=Array(count).fill('#425268');
+    const frame=sideIdleFrame({colors:visible,customColorScale:200},keys,count);
+    for(let i=0;i<count;i++){
+      const channels=[1,3,5].map(start=>{
+        const full=Math.floor(parseInt(frame[i].slice(start,start+2),16)*200/255);
+        return i===count-1&&start>1?Math.floor(full*150/255):full;
+      });
+      assert.deepEqual(channels,taskLEDs.has(i)?[0,0,0]:[66,82,104],'logical LED '+i);
+    }
+  });
+}
+
 test('invalid or incomplete hardware readings never produce a partial standby mask',()=>{
   assert.throws(()=>sideIdleFrame({colors:original.slice(0,30)},layout,84));
   assert.throws(()=>sideIdleFrame({colors:original},layout.filter(k=>k.code!=='F3'),84));

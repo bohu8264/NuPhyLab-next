@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {ArrowUpRight,Check,CircleAlert,Clock,Info,Keyboard,ShieldCheck} from 'lucide-react';
+import {ArrowUpRight,Check,Clock,Info,Keyboard,ShieldCheck} from 'lucide-react';
 import {nativeCodexKeys,nativeCodexRequest} from './codexKeys';
 import {useLanguage,t} from './i18n';
 import {Button,Modal,run} from './primitives';
@@ -40,11 +40,11 @@ export async function openOfficialDriver():Promise<OfficialDriverResult>{
   if(!result||typeof result!=='object'||!('opened' in result)||result.opened!==true)throw new Error('The official driver could not be opened.');
   return {...result,url:officialUpdateURL(result)} as OfficialDriverResult;
 }
-export function OfficialDriverAccess({compact=false,label}:{prepared?:boolean;compact?:boolean;label?:string}){
+export function OfficialDriverAccess({compact=false,label,disabled=false}:{prepared?:boolean;compact?:boolean;label?:string;disabled?:boolean}){
   const copy=useStartupCopy();const [busy,setBusy]=useState(false),[result,setResult]=useState<OfficialDriverResult|null>(null),[failed,setFailed]=useState(false);
   const open=async()=>{setBusy(true);setFailed(false);try{setResult(await openOfficialDriver());}catch{setFailed(true);}finally{setBusy(false);}};
   return <div className={`official-driver-access ${compact?'is-compact':''}`}>
-    <Button icon={<ArrowUpRight size={14}/>} busy={busy} onClick={()=>run(open())}>{label??copy('前往 NuPhyIO 更新','Update in NuPhyIO')}</Button>
+    <Button icon={<ArrowUpRight size={14}/>} busy={busy} disabled={disabled} onClick={()=>run(open())}>{label??copy('前往 NuPhyIO 更新固件','Update firmware in NuPhyIO')}</Button>
     {result?.opened&&<p role="status">{copy('完成更新后，关闭 NuPhyIO，再返回软件。','After updating, close NuPhyIO and return here.')}</p>}
     {result?.prepareError&&<p className="error-text" role="alert">{copy('请关闭其他键盘设置程序，重新插拔键盘后再更新。','Close other keyboard apps and reconnect the cable before updating.')}</p>}
     {(failed||result?.manual)&&<p role="status">{copy('请使用 Chrome 或 Edge 打开：','Open this address in Chrome or Edge: ')}<a href={OFFICIAL_DRIVER_URL}>{OFFICIAL_DRIVER_URL}</a></p>}
@@ -65,6 +65,9 @@ export function StartupGuide({state,command,disabled=false}:{state:AppState|null
   // Showing a reminder never opens a browser or changes the USB connection.
   useEffect(()=>{
     if(disabled||!candidate||!promptSession||attempted.current.has(promptSession))return;
+    // Keep permissions available inline. A failed firmware retry must not
+    // uncover an unrelated modal over the retry button.
+    prompted.current=true;setPermissionOpen(false);
     attempted.current.clear();attempted.current.add(promptSession);setFirmware(candidate);setFirmwareOpen(true);setDriver(null);setOpenFailed(false);setReconnectFailed(false);
   },[promptSession,disabled]);
   useEffect(()=>{
@@ -105,18 +108,21 @@ export function StartupGuide({state,command,disabled=false}:{state:AppState|null
   </div>;
   if(disabled)return null;
   return <>
-    {awaitingUpdate&&!ready&&!firmwareOpen?<div className="startup-notice firmware-notice" role="status"><Keyboard size={17}/><span>{copy('完成更新后，关闭 NuPhyIO，再返回软件。','After updating, close NuPhyIO and return here.')}{driver?.prepareError&&<small>{copy('请关闭其他键盘设置程序，重新插拔键盘后再更新。','Close other keyboard apps and reconnect the cable before updating.')}</small>}{reconnectFailed&&<small>{copy('暂时无法连接，请重新插拔键盘后再试。','Could not connect. Reconnect the cable and try again.')}</small>}</span><Button busy={reconnecting} onClick={()=>run(reconnect())}>{copy('已更新，重新连接','Updated — reconnect')}</Button></div>:candidate&&!firmwareOpen&&<div className="startup-notice firmware-notice" role="status"><CircleAlert size={17}/><span>{copy('请前往 NuPhyIO 更新键盘固件。','Update your keyboard firmware in NuPhyIO.')}</span><Button onClick={()=>{setFirmware(candidate);setFirmwareOpen(true);}}>{copy('前往更新','Update firmware')}</Button></div>}
+    {/* KeyboardConnectionNotice owns the reminder after Later. */}
+    {awaitingUpdate&&!ready&&!firmwareOpen&&<div className="startup-notice firmware-notice" role="status"><Keyboard size={17}/><span>{copy('完成更新后，关闭 NuPhyIO，再返回软件。','After updating, close NuPhyIO and return here.')}{driver?.prepareError&&<small>{copy('请关闭其他键盘设置程序，重新插拔键盘后再更新。','Close other keyboard apps and reconnect the cable before updating.')}</small>}{reconnectFailed&&<small>{copy('暂时无法连接，请重新插拔键盘后再试。','Could not connect. Reconnect the cable and try again.')}</small>}</span><Button busy={reconnecting} onClick={()=>run(reconnect())}>{copy('已更新，重新连接','Updated — reconnect')}</Button></div>}
     {permissionKnown&&!permissionsReady&&!permissionOpen&&!firmwareOpen&&!awaitingUpdate&&(!permissionNoticeHidden||applying||needsReopen)&&<div className="startup-notice" role="status"><ShieldCheck size={17}/><span>{applying?t('正在应用系统授权…'):needsReopen?t('系统授权已开启，快捷操作尚未就绪。'):copy('完成 macOS 授权后即可使用功能键和快捷操作。','Allow macOS permissions to use function keys and shortcuts.')}</span><Button kind="ghost" onClick={()=>setPermissionOpen(true)}>{copy('授权设置','Permission setup')}</Button>
         {!applying&&!needsReopen&&<Button kind="ghost" onClick={()=>hidePermissionNotice(true)}>{copy('关闭提示','Dismiss')}</Button>}
       </div>}
-    {firmwareOpen&&firmware&&!ready&&<Modal title={copy('请更新键盘固件','Update keyboard firmware')} width={560} busy={opening} initialFocus="title" className="settings-overlay-v6" onClose={closeFirmware} footer={<>
-      <Button kind="ghost" disabled={opening} onClick={closeFirmware}>{copy('稍后','Later')}</Button><Button kind="primary" busy={opening} onClick={()=>run(visit())}>{copy(opening?'正在打开…':'前往 NuPhyIO 更新',opening?'Opening…':'Update in NuPhyIO')}</Button>
+    {firmwareOpen&&firmware&&!ready&&<Modal title={firmware.required?copy('请更新键盘固件','Update keyboard firmware'):copy('键盘固件有可用更新','Keyboard firmware update available')} width={560} busy={opening} initialFocus="title" className="settings-overlay-v6" onClose={closeFirmware} footer={<>
+      <Button kind="ghost" disabled={opening} onClick={closeFirmware}>{copy('稍后','Later')}</Button><Button kind="primary" busy={opening} onClick={()=>run(visit())}>{copy(opening?'正在打开…':'前往 NuPhyIO 更新固件',opening?'Opening…':'Update firmware in NuPhyIO')}</Button>
     </>}>
       <div className="settings-v6-firmware-guide">
         <h3>{firmware.model}</h3>
         <div className="settings-v6-firmware-row"><Clock size={16}/><div><strong>{copy('当前固件','Current firmware')}</strong><p>{firmware.current}</p></div></div>
         <div className="settings-v6-firmware-row"><Clock size={16}/><div><strong>{firmware.officialLatest?copy('最新官方固件','Latest official firmware'):copy('最低支持固件','Minimum supported firmware')}</strong><p>{firmware.target}</p></div></div>
-        <p>{firmware.latestUnverified?copy('官网的最新固件尚未完成 Lab 兼容验证。请仅使用下列已支持版本；若 NuPhyIO 未提供该版本，请等待 Lab 兼容更新。','The latest official firmware is not yet verified with Lab. Use only the supported version shown below; if NuPhyIO does not offer it, wait for a compatible Lab update.'):copy('当前固件需要更新。完成更新后，关闭 NuPhyIO，再返回软件。','This firmware needs an update. After updating, close NuPhyIO and return here.')}</p>
+        <p>{firmware.latestUnverified?copy('最新固件尚未通过兼容验证。请只选择上方支持的版本。若 NuPhyIO 未提供该版本，请等待 Lab 更新。','The latest firmware is unverified. Use only the supported version shown above. If NuPhyIO does not offer it, wait for a compatible Lab update.')
+          :firmware.required?copy('请在 NuPhyIO 中更新键盘固件，完成后关闭网页并返回。','Update the keyboard firmware in NuPhyIO, then close the page and return here.')
+          :copy('可继续使用当前固件。如需更新，请在 NuPhyIO 中完成，关闭网页后返回。','You can keep using this firmware. To update, use NuPhyIO, then close the page and return here.')}</p>
         {firmware.pairedReceiverUpdate&&<div className="overlay-notice" role="note"><Info size={14}/><div>{copy('使用 2.4G 时，键盘和接收器固件需要配套更新。在 NuPhyIO 的设置中，分别完成键盘与接收器更新；只更新一端可能无法连接。','For 2.4G, update both the keyboard and receiver firmware in NuPhyIO Settings. Updating only one may prevent the wireless connection.')}</div></div>}
         {(openFailed||driver?.manual||driver?.needsSupportedBrowser)&&<div className={openFailed?'overlay-error':'overlay-notice'} role={openFailed?'alert':'status'}><Info size={14}/><div>{copy('请使用 Chrome 或 Edge 打开：','Open this address in Chrome or Edge: ')}<a href={OFFICIAL_DRIVER_URL}>{OFFICIAL_DRIVER_URL}</a></div></div>}
         {driver?.prepareError&&<div className="overlay-error" role="alert">{copy('请关闭其他键盘设置程序，重新插拔键盘后再更新。','Close other keyboard apps and reconnect the cable before updating.')}</div>}

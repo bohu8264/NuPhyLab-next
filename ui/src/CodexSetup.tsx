@@ -21,7 +21,8 @@ export function CodexSetup({state,command,source='codex'}:{state:AppState|null;c
   const permissionMessage=applying?'正在应用系统授权…':needsReopen?'若重新检查后仍不可用，请重新打开 NuPhy Lab。':
     input==='unknown'||access==='unknown'?'正在检查权限…':'完成下面两项授权后继续。';
   const wireless=state?.bluetooth?.connected===true&&!state?.device.connected,connected=state?.device.connected===true||wireless;
-  const firmwareUpdate=state?.firmware?.upgradeRecommended===true;
+  // Optional NuPhyIO updates must never intercept AI setup on a working board.
+  const firmwareUpdate=state?.firmware?.updateRequired===true;
   const registered=keys?.enabled===true&&bindings.length>0&&host?.registered?.length===bindings.length
     &&bindings.every(binding=>host.registered?.includes(binding.code))&&host.failed?.length===0;
   const paused=Boolean(host?.suspended || enabled&&keys?.enabled===false);
