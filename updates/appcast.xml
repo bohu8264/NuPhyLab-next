@@ -6,33 +6,35 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>NuPhy Lab</title>
         <item>
-            <title>1.2.65</title>
-            <pubDate>Tue, 15 Dec 2026 22:25:02 +0800</pubDate>
+            <title>1.2.66</title>
+            <pubDate>Mon, 21 Dec 2026 14:48:47 +0800</pubDate>
             <link>https://github.com/bohu8264/NuPhyLab-next</link>
-            <sparkle:version>1.2.65</sparkle:version>
-            <sparkle:shortVersionString>1.2.65</sparkle:shortVersionString>
+            <sparkle:version>1.2.66</sparkle:version>
+            <sparkle:shortVersionString>1.2.66</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.5</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <description sparkle:format="plain-text"><![CDATA[NUPHY-RELEASE-NOTES 1
-version:1.2.65
+version:1.2.66
 [zh-CN]
-NuPhy Lab 1.2.65
+NuPhy Lab 1.2.66
 
-• 手机触控板支持语音输入了。按住手机底部的按钮说话，松手后文字会填入 Mac 上的输入框。找不到输入框时，文字会复制到 Mac 剪贴板。
-• 在 Mac 的「手机触控板」中打开麦克风，按首次使用提示完成设置，再扫码确认配对。连接后可在手机上关闭麦克风。如果准备时间过长，可以先用触控板。
-• 已完整配置「语音输入」时，录音和文字将交给你选择的服务处理。未配置完整时，在支持的 Mac 和语言下使用 Apple 本机语音识别。
+• AI 助手状态灯已适配 Kick75 5.0.3.8、NODE75 LP 2.0.3.8 和 Air75 V3 日配 2.0.2.8 固件。
+• 使用兼容的旧固件时，即使有可选更新，也能继续使用 Codex 和 Claude Code 的状态灯。
+• Air65 V3 默认用数字键 1–6 显示前六个任务的状态。数字键照常输入，原有快捷键保持不变。
+• Air75 V3 欧配自动使用键面背光显示任务状态，并为其他键盘保留侧灯偏好。日配切换到侧灯时，其余按键的颜色会正确保留。
 [en]
-NuPhy Lab 1.2.65
+NuPhy Lab 1.2.66
 
-• Phone Trackpad now supports dictation. Hold the button at the bottom of your phone and release to type on your Mac. If no text field is available, the text goes to the Mac clipboard.
-• Turn on Mic in Phone Trackpad on your Mac, review the first-time setup, then scan the code and confirm pairing. You can switch the mic off on your phone. If setup takes too long, you can keep using the trackpad.
-• Dictation uses your configured Voice Input services for audio and text. Without a complete setup, it uses Apple on-device recognition on supported Macs and languages.
+• AI Assistant status lights now work with Kick75 firmware 5.0.3.8, NODE75 LP 2.0.3.8 and Air75 V3 JIS 2.0.2.8.
+• You can keep using Codex and Claude Code status lights on compatible older firmware, even when a firmware update is available.
+• Air65 V3 shows the first six task lights on number keys 1–6. The keys still type numbers, and your shortcuts stay the same.
+• Air75 V3 ISO uses key backlighting for task status and remembers your side light preference for other keyboards. On the JIS layout, switching to side lights now preserves the colors of the other keys.
 ]]></description>
-            <enclosure url="https://github.com/bohu8264/NuPhyLab-next/releases/download/v1.2.65/NuPhyLab-1.2.65-macOS-AppleSilicon.dmg" length="51892218" type="application/octet-stream" sparkle:edSignature="d9kT0YCTj/LFNdQYSHgKPdXM3CzyhErfriFKnQZcMytgO/9w1N4Mq/ohQLI7Ti8R9L+4ZJiXD9YI7dxW746gBA=="/>
+            <enclosure url="https://github.com/bohu8264/NuPhyLab-next/releases/download/v1.2.66/NuPhyLab-1.2.66-macOS-AppleSilicon.dmg" length="69196516" type="application/octet-stream" sparkle:edSignature="Q+bodbirEWRVTTJ3+z6D4jBHEekq04WZfp5qVj50LKvNTHqvI3o2jdXFPG3VUh8VVMIoo2ffwDyDzkoAhpb7Dg=="/>
         </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: kj1z7FVLgoD4vqEawo7Iy3WRCvHZtSDTeIzCZTOJ9zKY/iZz0a3rleM2nheCZ1dmJlc6+QfDX37r33vL9Ac5CQ==
-length: 2530
+edSignature: VVMWK4hD1eG3w0e10oM2XG8fXMR/9WinPvXP98jQCKRajWb7uk1P4PuGdEE7WCsaiiW2zzdN8tVCexlmb+F7AA==
+length: 2476
 -->
