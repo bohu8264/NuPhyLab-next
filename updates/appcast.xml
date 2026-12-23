@@ -6,35 +6,31 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>NuPhy Lab</title>
         <item>
-            <title>1.2.66</title>
-            <pubDate>Mon, 21 Dec 2026 14:48:47 +0800</pubDate>
+            <title>1.2.67</title>
+            <pubDate>Wed, 23 Dec 2026 14:17:37 +0800</pubDate>
             <link>https://github.com/bohu8264/NuPhyLab-next</link>
-            <sparkle:version>1.2.66</sparkle:version>
-            <sparkle:shortVersionString>1.2.66</sparkle:shortVersionString>
+            <sparkle:version>1.2.67</sparkle:version>
+            <sparkle:shortVersionString>1.2.67</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.5</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <description sparkle:format="plain-text"><![CDATA[NUPHY-RELEASE-NOTES 1
-version:1.2.66
+version:1.2.67
 [zh-CN]
-NuPhy Lab 1.2.66
+NuPhy Lab 1.2.67
 
-• AI 助手状态灯已适配 Kick75 5.0.3.8、NODE75 LP 2.0.3.8 和 Air75 V3 日配 2.0.2.8 固件。
-• 使用兼容的旧固件时，即使有可选更新，也能继续使用 Codex 和 Claude Code 的状态灯。
-• Air65 V3 默认用数字键 1–6 显示前六个任务的状态。数字键照常输入，原有快捷键保持不变。
-• Air75 V3 欧配自动使用键面背光显示任务状态，并为其他键盘保留侧灯偏好。日配切换到侧灯时，其余按键的颜色会正确保留。
+• 调整了功能中心的分组和排序，「全部功能」与「已添加」按相同的分组顺序显示。
+• 可用中文或英文分组名搜索功能。你排好的侧边栏顺序会保留。
 [en]
-NuPhy Lab 1.2.66
+NuPhy Lab 1.2.67
 
-• AI Assistant status lights now work with Kick75 firmware 5.0.3.8, NODE75 LP 2.0.3.8 and Air75 V3 JIS 2.0.2.8.
-• You can keep using Codex and Claude Code status lights on compatible older firmware, even when a firmware update is available.
-• Air65 V3 shows the first six task lights on number keys 1–6. The keys still type numbers, and your shortcuts stay the same.
-• Air75 V3 ISO uses key backlighting for task status and remembers your side light preference for other keyboards. On the JIS layout, switching to side lights now preserves the colors of the other keys.
+• Feature Center has a new layout. All features and Added follow the same group order.
+• You can search by group name in English or Chinese. Your sidebar keeps its current order.
 ]]></description>
-            <enclosure url="https://github.com/bohu8264/NuPhyLab-next/releases/download/v1.2.66/NuPhyLab-1.2.66-macOS-AppleSilicon.dmg" length="69196516" type="application/octet-stream" sparkle:edSignature="Q+bodbirEWRVTTJ3+z6D4jBHEekq04WZfp5qVj50LKvNTHqvI3o2jdXFPG3VUh8VVMIoo2ffwDyDzkoAhpb7Dg=="/>
+            <enclosure url="https://github.com/bohu8264/NuPhyLab-next/releases/download/v1.2.67/NuPhyLab-1.2.67-macOS-AppleSilicon.dmg" length="66902507" type="application/octet-stream" sparkle:edSignature="WaUh0emSPvBV4lDxBISCNaMoRyFn6gw/K1+fjGX22kg1+++rQV1szKso+GmsP+B4NuMNHkx2+LJlM6kDNx5oDA=="/>
         </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: VVMWK4hD1eG3w0e10oM2XG8fXMR/9WinPvXP98jQCKRajWb7uk1P4PuGdEE7WCsaiiW2zzdN8tVCexlmb+F7AA==
-length: 2476
+edSignature: 3k6U+Q2inuZKLd1x5EV3TyszEG+JsJIMHS0CaKnrLqlYQwa5cHYFNk91LjVVPMI8/cmHHxlWRKRbmItpXA98AQ==
+length: 1768
 -->
