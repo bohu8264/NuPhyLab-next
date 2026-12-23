@@ -271,8 +271,19 @@ try {
  checks.push('Presets first on every category click; confirmed open starts the selected animation, editor shows Pause and paint defaults to Current pattern');
  await click('功能中心');await page('features');await until(()=>evaluate(`document.querySelectorAll('.feature-card').length`),n=>n===FEATURE_IDS.length,'feature cards');await shot('feature-center-zh');
  const cardCount = expected => until(()=>evaluate("document.querySelectorAll('.feature-card').length"),n=>n===expected,'feature count '+expected);
+ const centerOrder = () => evaluate("Array.from(document.querySelectorAll('.feature-card'),el=>el.dataset.feature)");
+ assert.deepEqual((await centerOrder()).slice(-2),['key-buddy','egg-one']);
+ assert.deepEqual((await centerOrder()).sort(),[...FEATURE_IDS].sort());
  await click('已添加 · 4');await cardCount(4);
+ assert.equal((await centerOrder()).at(-1),'key-buddy');
  await click('全部功能');await cardCount(FEATURE_IDS.length);
+ for(const text of ['趣味互动','Just for fun']){
+   await evaluate("document.querySelector('.feature-search input').focus()");
+   await send('Input.insertText',{text});await cardCount(2);
+   assert.deepEqual(await centerOrder(),['key-buddy','egg-one']);
+   for(const type of ['keyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape'});
+   await cardCount(FEATURE_IDS.length);
+ }
  await evaluate("document.querySelector('.feature-search input').focus()");
  await send('Input.insertText',{text:'AI 与输入'});await cardCount(4);
  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.feature-card'),el=>el.dataset.feature).sort()"),['codex','screen-awareness','selection-question','voice-input']);

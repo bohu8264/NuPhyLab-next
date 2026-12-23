@@ -60,6 +60,8 @@ final class CharacterPanel: NSPanel {
     // A resident can reserve transparent space for adjacent controls. Grab,
     // constrain and save just the portrait, in bottom-left window coordinates.
     var placementBounds: CGRect?
+    // A large sticker can extend past the work area as it approaches full screen.
+    var placementArea: ((NSScreen) -> CGRect)?
     var placementFrame: CGRect {
         guard let placementBounds else { return frame }
         return placementBounds.offsetBy(dx:frame.minX,dy:frame.minY)
@@ -132,7 +134,7 @@ final class CharacterPanel: NSPanel {
         guard positioning,ProcessInfo.processInfo.systemUptime<deadline else {return .cancelled}
         guard let offset else {return .moving}
         guard let display=CharacterAnchor.screen(at:pointer) else {return .cancelled}
-        let area=display.visibleFrame
+        let area=placementArea?(display) ?? display.visibleFrame
         let centre=CGPoint(x:pointer.x+offset.x,y:pointer.y+offset.y)
         let next=CharacterAnchor(at:centre,in:area).frame(in:area,dimensions:placementFrame.size)
         if let bounds=placementBounds {

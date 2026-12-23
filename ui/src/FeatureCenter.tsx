@@ -19,8 +19,6 @@ export const features = [
   {id:'voice-input',zh:'语音输入',en:'Voice Input',description:['说话后自动整理语句，填入当前输入框。','Speak, refine your wording and insert it into the current text field.']},
   {id:'dock-scenes',zh:'Dock 场景',en:'Dock Scenes',description:['按场景整理 Mac 的 Dock，用快捷键切换固定应用。','Organize pinned Mac apps into scenes and switch your Dock with a shortcut.']},
   {id:'screen-awareness',zh:'AI 屏幕感知',en:'Screen Awareness',description:['用文字或语音询问屏幕上的内容。','Ask about the full display or a selected area by text or voice, then follow up.']},
-  {id:'key-buddy',zh:'键盘搭子',en:'Key Buddy',description:['让猫咪陪你打字，或给阿尼亚喂颗花生。','Type along with a cat or share a peanut with Anya.']},
-  {id:'egg-one',zh:'彩蛋',en:'Easter Eggs',description:['藏在日常使用里的小惊喜。','A little surprise to discover.']},
   {id:'phone-trackpad',zh:'手机触控板',en:'Phone Trackpad',description:['手机扫码，在同一局域网内控制 Mac 指针。','Scan to move, click and scroll on your Mac over the local network.']},
   {id:'control-deck',zh:'控制台',en:'Control Deck',description:['用按键或浮窗执行常用操作。','Run frequent actions from a shortcut or a floating panel.']},
   {id:'desktop-shelf',zh:'桌面临时暂存台',en:'Desktop Shelf',description:['收集文件、图片、链接与文字，再一起拖出或处理。','Collect files, images, links and text, then drag or process them together.']},
@@ -28,6 +26,8 @@ export const features = [
   {id:'screen-replay',zh:'刚刚怎么了',en:'Instant Replay',description:['保存并回看最近 15 秒的屏幕画面。','Save the last 15 seconds of your screen to see what just happened.']},
   {id:'color-picker',zh:'取色器',en:'Color Picker',description:['从屏幕取色，将 HEX 色号复制到剪贴板。','Pick a color anywhere on screen and copy its hex code.']},
   {id:'keyboard-pocket',zh:'键盘口袋',en:'Keyboard Pocket',description:['随手收纳文字、图片与文件，用快捷键取用。','Keep text, images and files ready to use with a shortcut.']},
+  {id:'key-buddy',zh:'键盘搭子',en:'Key Buddy',description:['让猫咪陪你打字，或给阿尼亚喂颗花生。','Type along with a cat or share a peanut with Anya.']},
+  {id:'egg-one',zh:'彩蛋',en:'Easter Eggs',description:['藏在日常使用里的小惊喜。','A little surprise to discover.']},
 ] satisfies {id:FeatureId;zh:string;en:string;description:string[]}[];
 
 const groups = {
@@ -35,13 +35,15 @@ const groups = {
   input: ['AI 与输入', 'AI & input'],
   desktop: ['桌面工具', 'Desktop tools'],
   files: ['文件与剪贴板', 'Files & clipboard'],
+  fun: ['趣味互动', 'Just for fun'],
 } as const;
 const groupById:Record<FeatureId, keyof typeof groups> = {
-  studio:'creative', library:'creative', 'key-buddy':'creative', 'egg-one':'creative', game:'creative', music:'creative',
+  studio:'creative', library:'creative', game:'creative', music:'creative',
   'typing-sounds':'creative', codex:'input', 'selection-question':'input', 'screen-awareness':'input',
   'voice-input':'input', 'phone-trackpad':'desktop', 'control-deck':'desktop', 'dock-scenes':'desktop', 'screen-replay':'desktop',
   'color-picker':'desktop', 'smart-clipboard':'files', 'drag-convert':'files', 'desktop-shelf':'files',
   'keyboard-pocket':'files',
+  'key-buddy':'fun', 'egg-one':'fun',
 };
 
 export function FeatureCenter({added,busy,onToggle,onOpen}:{added:FeatureId[];busy:boolean;onToggle:(id:FeatureId)=>void;onOpen:(id:FeatureId)=>void}) {

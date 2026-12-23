@@ -51,6 +51,10 @@ private final class EggBridge: NSObject,WKScriptMessageHandlerWithReply {
 extension EggOne {
     fileprivate var riseStart:TimeInterval? {clock?.startOfFirstRise}
     fileprivate func dimTestOverlay() { panel?.alphaValue=0.002 }
+    fileprivate var sizeFrame:CGRect? {
+        guard let panel, let view=panel.contentView as? EggView,let frame=view.sizePreview else {return nil}
+        return frame.offsetBy(dx:panel.frame.minX,dy:panel.frame.minY)
+    }
     @MainActor static func runChecks(){
         let app=NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -146,6 +150,17 @@ extension EggOne {
             let left=time-ProcessInfo.processInfo.systemUptime
             if left>0 {try await Task.sleep(nanoseconds:UInt64(left*1e9))}
         }
+        // Check the physical code used by the native listener against every
+        // key the editor can save, not just those used by the sample bindings.
+        struct KeyRow:Decodable {let code:String;let keyCode:CGKeyCode}
+        let table=layout.deletingLastPathComponent().appendingPathComponent("trigger-keys.json")
+        let rows=try JSONDecoder().decode([KeyRow].self,from:Data(contentsOf:table))
+        for row in rows {
+            let binding=EggBindings(["main1":row.code])
+            let event=CGEvent(keyboardEventSource:nil,virtualKey:row.keyCode,keyDown:true)!
+            event.flags=[]
+            require(row.code=="Escape" ? binding==nil:binding?.trigger(for:event) == .shared,"native key matches editor \(row.code)")
+        }
         // A fresh profile should neither open a panel nor install a tap.
         egg.setAdded(false)
         require(defaults.object(forKey:egg.preference)==nil && egg.localMonitor==nil,"initial sidebar sync keeps first-use defaults")
@@ -174,10 +189,42 @@ extension EggOne {
         require(try await web.evaluateJavaScript("document.querySelectorAll('.feature-card .lab-symbol').length>=20 && "+outlines) as? Bool == true,"every feature and sidebar symbol uses visible outlines")
         try await Task.sleep(nanoseconds:180_000_000)
         try save(try await web.takeSnapshot(configuration:nil),"features-"+a[4])
+        let lastPair = """
+        (() => {
+          const cards = [...document.querySelectorAll('.feature-card')]
+          const sections = [...document.querySelectorAll('.feature-section')]
+          const end = sections.at(-1)
+          return end?.dataset.section === 'fun' &&
+            end.querySelector('h2').textContent === '\(chinese ? "趣味互动" : "Just for fun")' &&
+            end.querySelectorAll('.feature-card').length === 2 &&
+            cards.slice(-2).map(card=>card.dataset.feature).join() === 'key-buddy,egg-one' &&
+            new Set(cards.map(card=>card.dataset.feature)).size === cards.length &&
+            cards.every(card=>card.scrollWidth <= card.clientWidth + 1)
+        })()
+        """
+        require(try await web.evaluateJavaScript(lastPair) as? Bool == true,"last two cards in All, no duplicates or overflow")
+        _=try await web.evaluateJavaScript("document.querySelector('[data-feature=egg-one]').scrollIntoView({block:'end',behavior:'instant'})")
+        try await Task.sleep(nanoseconds:220_000_000)
+        try save(try await web.takeSnapshot(configuration:nil),"bottom-"+a[4])
+        let totalCards = try await web.evaluateJavaScript("document.querySelectorAll('.feature-card').length") as! Int
+        for query in ["趣味互动","just FOR fun",""] {
+            _=try await web.evaluateJavaScript("""
+            (()=>{const input=document.querySelector('.feature-search input')
+              Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'\(query)')
+              input.dispatchEvent(new Event('input',{bubbles:true}))})()
+            """)
+            try await waitFor("document.querySelectorAll('.feature-card').length===\(query.isEmpty ? totalCards : 2)")
+            require(try await web.evaluateJavaScript(lastPair) as? Bool == true,"filtered order \(query)")
+        }
         try await click("[data-feature=egg-one] .feature-add")
         try await waitFor("document.querySelector('[data-feature=egg-one] .feature-remove:not(:disabled)')")
+        try await click(".feature-scopes button:last-of-type")
+        try await waitFor("!document.querySelector('.feature-card .feature-add')")
+        require(try await web.evaluateJavaScript(lastPair) as? Bool == true,"last two cards in Added")
+        try await click(".feature-scopes button:first-of-type")
+        try await waitFor("document.querySelector('.feature-card .feature-add')")
         try await click("[data-feature=egg-one] button:not(.feature-remove)")
-        try await waitFor("document.querySelector('.egg-one [role=switch]:not(:disabled)')?.ariaChecked==='true'")
+        try await waitFor("document.querySelector('.egg-one [role=switch]:not(:disabled)')?.ariaChecked==='false'")
         require(try await web.evaluateJavaScript("document.querySelector('.lab-page-header h1').innerText==='\(title)' && document.querySelector('.sidebar .active').innerText.trim()==='\(title)' && document.querySelector('.egg-one').innerText.trim()==='\(label)' && !document.querySelector('.egg-one img,.egg-one kbd,.egg-one button:not([role=switch])')") as? Bool == true,"only the named switch is visible")
         require(egg.tap==nil && egg.panel==nil && egg.command(["op":"preview"])["visible"] as? Bool == false,"opening and obsolete preview are inert")
         try await Task.sleep(nanoseconds:250_000_000)
@@ -187,9 +234,11 @@ extension EggOne {
         require(egg.command(["op":"select","value":"shock"])["expression"]==nil && egg.expression == .cheer,"locked page does not expose or select stickers")
         require(egg.command(["op":"mode","value":"random"])["mode"]==nil && egg.mode == .fixed && egg.upcoming==nil,"no shuffle or prefetch before reveal")
         require(try await web.evaluateJavaScript(outlines) as? Bool == true,"active icon stays outlined")
-        require(egg.enabled && egg.localMonitor != nil && !egg.revealed,"first add is enabled without disclosing the surprise")
-        try await click(".egg-one [role=switch]")
-        try await waitFor("document.querySelector('.egg-option [aria-checked=false]:not(:disabled)')")
+        require(!egg.enabled && egg.localMonitor==nil && egg.art==nil && !egg.revealed,"first add is off without listeners, art or disclosure")
+        require(egg.command(["op":"editKeys","value":true])["slots"]==nil && !egg.editingKeys,"mapping is unavailable before discovery")
+        require(egg.command(["op":"fullScreen","value":true])["fullScreen"]==nil && !egg.fullScreen,"full-screen setting remains hidden before discovery")
+        for k:CGKeyCode in [18,19,20,83,84,85] {NSApp.sendEvent(NSEvent(cgEvent:key(k))!)}
+        require(egg.panel==nil && !egg.revealed,"all six default positions are inert before opt-in")
         egg.pressed()
         let off=EggOne(defaults:defaults,directory:art,allowed:{false},secure:{false})
         off.setAdded(true)
@@ -197,14 +246,10 @@ extension EggOne {
         off.shutdown()
         try await click(".egg-one [role=switch]")
         try await waitFor("document.querySelector('.egg-option [aria-checked=true]:not(:disabled)')")
-        require(egg.panel==nil && !egg.revealed && egg.localMonitor != nil,"enabling does not play or unlock")
-        NSApp.sendEvent(NSEvent(cgEvent:key(18,true,.maskCommand))!)
-        NSApp.sendEvent(NSEvent(cgEvent:key(21))!)
-        require(egg.panel==nil,"a shortcut and the 4 key leave the surprise hidden")
-        NSApp.sendEvent(NSEvent(cgEvent:key(chinese ? 18 : 85,true,chinese ? [] : .maskNumericPad))!)
+        require(egg.premiere && !egg.revealed && egg.localMonitor != nil,"a switch click immediately plays before any key or unlock")
         egg.dimTestOverlay()
-        guard let panel=egg.panel,let view=panel.contentView as? EggView else {print("No panel after local key");exit(5)}
-        require(egg.enabled && egg.tap==nil && panel.isVisible && !defaults.bool(forKey:egg.unlockedKey),"a local key starts the premiere without writing the reveal")
+        guard let panel=egg.panel,let view=panel.contentView as? EggView else {print("No panel after enabling");exit(5)}
+        require(egg.enabled && egg.tap==nil && panel.isVisible && !defaults.bool(forKey:egg.unlockedKey),"the switch starts playback without permission or writing the reveal")
         require(panel.ignoresMouseEvents && !panel.canBecomeKey && !panel.canBecomeMain && !panel.isKeyWindow && !panel.isOpaque,"transparent click-through non-activating panel")
         let area=panel.screen!.visibleFrame
         let display=panel.screen!.frame
@@ -213,10 +258,10 @@ extension EggOne {
         require(try await web.evaluateJavaScript("!document.querySelector('.egg-details,.egg-access,.egg-hint,.egg-one img') && document.querySelector('.egg-one').innerText.trim()==='\(label)'") as? Bool == true,"no spoilers until the first animation finishes")
         for _ in 1...6 {egg.pressed()}
         require(egg.panel===panel && panel.frame==display && egg.clock?.beat(at:ProcessInfo.processInfo.systemUptime)==nil,"key burst does not extend reveal")
-        let track=view.layer!.sublayers![0]
+        let track=view.stage.sublayers![0]
         let group = track.animation(forKey:"play") as! CAAnimationGroup
         let positions=(group.animations![0] as! CAKeyframeAnimation).values as! [NSValue]
-        let samples=positions[2...30].map{$0.pointValue.y}
+        let samples=positions[0...30].map{$0.pointValue.y}
         require(zip(samples,samples.dropFirst()).allSatisfy{$0 < $1},"no plateau across the first half second of display keyframes")
         let reduced=view.art.poses(at:0.2,reduced:true)
         require(reduced[0].point==view.art.poses(at:1.1,reduced:true)[0].point && reduced.dropFirst(4).allSatisfy{$0.opacity==0},"reduce motion is a stationary fade")
@@ -237,7 +282,10 @@ extension EggOne {
         let initialDelay=ProcessInfo.processInfo.systemUptime-sampleStart
         var samplesY=[Double]()
         while ProcessInfo.processInfo.systemUptime-sampleStart < 0.5 {
-            if let presentation=track.presentation(),presentation.opacity>0 {
+            // An initial compositor sample can be quantized below the
+            // display. Test every visible frame here and all keyframes above.
+            if let presentation=track.presentation(),presentation.opacity>0,
+               presentation.frame.intersects(view.bounds) {
                 samplesY.append(presentation.position.y)
             }
             try await Task.sleep(nanoseconds:9_000_000)
@@ -255,8 +303,8 @@ extension EggOne {
         try save(try await web.takeSnapshot(configuration:nil),"settings-"+a[4])
         require(try await web.evaluateJavaScript("""
           (()=>{const card=document.querySelector('.egg-card');
-            const thumbs=[...card.querySelectorAll('.egg-choices button')];
-            return card.scrollWidth<=card.clientWidth && card.offsetWidth<=415 && card.offsetHeight<=360 &&
+            const thumbs=[...card.querySelectorAll('.egg-choices .character-choice')];
+            return card.scrollWidth<=card.clientWidth && card.offsetWidth<=415 && card.offsetHeight<=440 &&
               document.querySelectorAll('.egg-choices img').length===10 &&
               new Set(thumbs.map(el=>el.offsetTop)).size===2 &&
               thumbs.every(el=>el.scrollWidth<=el.clientWidth && el.querySelector('span').offsetHeight<=17) &&
@@ -264,13 +312,19 @@ extension EggOne {
               card.querySelector('[data-mode=random]').ariaPressed==='false' &&
               [...document.querySelectorAll('.egg-choices img')].every(img=>img.naturalHeight===168) &&
               document.querySelectorAll('.egg-choices [aria-pressed=true]').length===1 &&
-              document.querySelector('.egg-size input').value==='100' && document.querySelectorAll('.egg-hint kbd').length===3 &&
+              document.querySelector('.egg-size input').value==='100' && document.querySelectorAll('.egg-shared [data-bound=true]').length===3 &&
+              document.querySelectorAll('.egg-sticker .egg-key[data-bound=false]').length===10 && card.querySelector('.egg-hint').innerText.includes('0/10') &&
               !document.querySelector('.egg-grid,.egg-screen,.egg-demo') && document.querySelector('.egg-reset').disabled;
           })()
         """) as? Bool == true,"ten stickers in two rows, two modes and a single fixed selection in one compact card")
-        egg.pressed()
+        NSApp.sendEvent(NSEvent(cgEvent:key(18,true,.maskCommand))!)
+        NSApp.sendEvent(NSEvent(cgEvent:key(21))!)
+        require(egg.panel==nil,"a shortcut and the 4 key are ignored after discovery")
+        NSApp.sendEvent(NSEvent(cgEvent:key(chinese ? 18 : 85,true,chinese ? [] : .maskNumericPad))!)
+        egg.dimTestOverlay()
         let corner=egg.panel!.frame
-        require(corner.size==CGSize(width:224,height:224) && abs(corner.minY-area.minY)<1 && abs(corner.maxX-area.maxX)<1 && !egg.premiere,"second trigger is the smaller bottom-right edition")
+        let currentArea=egg.panel!.screen!.visibleFrame
+        require(corner.size==CGSize(width:224,height:224) && abs(corner.minY-currentArea.minY)<1 && abs(corner.maxX-currentArea.maxX)<1 && !egg.premiere,"first ordinary key after switch reveal uses saved size")
         try await click(".egg-one [role=switch]")
         try await waitFor("document.querySelector('.egg-option [aria-checked=false]')")
         require(!egg.enabled && egg.panel==nil && egg.timer==nil,"switch off clears animation")
@@ -279,12 +333,15 @@ extension EggOne {
         require(egg.expression == .sleep && egg.art==nil && egg.panel==nil && egg.tap==nil,"choose while off without starting a listener or animation")
         _=egg.command(["op":"sizeStart"])
         egg.dimTestOverlay()
-        print("Locked size preview",egg.panel?.frame as Any,"expected",corner,"enabled",egg.enabled,"added",egg.added,"available",egg.available,"canPlay",egg.canPlay(),"tap",egg.tap != nil,"asset",egg.art != nil)
-        require(egg.panel?.frame==corner && egg.tap==nil && !egg.enabled,"slider can preview a revealed sticker without enabling it")
+        require(egg.sizeFrame==corner && egg.tap==nil && !egg.enabled,"slider can preview a revealed sticker without enabling it")
         egg.dismiss()
         try await click(".egg-one [role=switch]")
         try await waitFor("document.querySelector('.egg-option [aria-checked=true]')")
-        require(egg.panel==nil && egg.revealed,"turning on again neither replays nor resets the reveal")
+        require(egg.panel?.frame==display && egg.revealed && !egg.premiere && !egg.fullScreen && egg.size==224 && egg.art?.expression == .sleep,"manual re-enable plays a full-size greeting without changing the user's settings")
+        let greeting=egg.panel
+        _=egg.command(["op":"enable","value":true])
+        _=egg.command(["op":"status"])
+        require(egg.panel===greeting,"status and duplicate enable cannot replay the greeting")
         try await click(".egg-preview")
         try await waitFor("document.querySelector('.egg-preview:not(:disabled)')")
         require(egg.panel?.frame==corner && !egg.premiere && (egg.panel?.contentView as? EggView)?.art.expression == .sleep,"preview uses the persisted choice")
@@ -397,7 +454,7 @@ extension EggOne {
         try await pause(until:firstRelease+0.4)
         try save(try await web.takeSnapshot(configuration:nil),"egg-resume-"+a[4])
         egg.pressed()
-        require(egg.clock==nil && dropped.contentView?.layer?.sublayers?.first?.animation(forKey:"play")==nil,"ordinary trigger does not steal a placement")
+        require(egg.clock==nil && (dropped.contentView as? EggView)?.stage.sublayers?.first?.animation(forKey:"play")==nil,"ordinary trigger does not steal a placement")
         try await pickUp(dropped,kind:"egg")
         try await pause(until:firstRelease+2.85)
         require(egg.anchor==originalAnchor && egg.positioning && egg.panel===dropped && egg.clock==nil,"long second hold outlives first expiry without committing early")
@@ -414,18 +471,29 @@ extension EggOne {
         target=dropped.frame
         let savedPoint=egg.anchor
         let savedArea=dropped.screen!.visibleFrame
+        // A changing Dock can move the bottom of the visible area during the
+        // ten animations. Match the original point in the current work area.
+        func expectedDrop(_ side:CGFloat) -> CGRect? {
+            guard let screen=egg.panel?.screen,CharacterAnchor.displayID(screen)==savedPoint.display,
+                  egg.anchor==savedPoint else {return nil}
+            let live=screen.visibleFrame
+            if live==savedArea {return target.insetBy(dx:(target.width-side)/2,dy:(target.height-side)/2)}
+            return CGRect(x:(live.minX+savedPoint.x*live.width-side/2).rounded(),
+                          y:(live.maxY-savedPoint.y*live.height-side/2).rounded(),width:side,height:side)
+        }
         try await pause(until:secondRelease+2.65)
         require(egg.panel==nil && egg.timer==nil && dropped.ignoresMouseEvents,"final exit releases panel and timer")
         egg.pressed()
-        require(egg.panel?.frame==target && egg.panel?.ignoresMouseEvents==true,"keyboard playback follows exact drop and passes clicks through")
+        print("DROP",savedArea,target,"live",String(describing:egg.panel?.screen?.visibleFrame),"actual",String(describing:egg.panel?.frame),"expected",String(describing:expectedDrop(224)))
+        require(egg.panel?.frame==expectedDrop(224) && egg.panel?.ignoresMouseEvents==true,"keyboard playback follows exact drop and passes clicks through")
         egg.dismiss()
         down=true
         try await slide("egg",60)
         let scaled=egg.panel!
-        require(egg.resizing && scaled.frame.width==134 && scaled.ignoresMouseEvents,"slider immediately previews actual size")
+        require(egg.resizing && scaled.frame==display && egg.sizeFrame?.width==134 && scaled.ignoresMouseEvents,"slider immediately previews actual size on a fixed canvas")
         try await slide("egg",90)
         try await slide("egg",150)
-        require(egg.panel===scaled && scaled.frame==target.insetBy(dx:-56,dy:-56) && egg.clock==nil,"slider reuses overlay at the saved point while pressed")
+        require(egg.panel===scaled && egg.sizeFrame==expectedDrop(336) && egg.clock==nil,"slider reuses overlay at the saved point while pressed")
         try capturePanel(scaled.contentView!,"slider")
         down=false
         egg.tick()
@@ -448,8 +516,8 @@ extension EggOne {
             let currentArea=egg.panel?.screen?.visibleFrame
             let displayed=(egg.panel?.contentView as? EggView)?.art.expression
             print("PLAY",kind.rawValue,displayed?.rawValue ?? "nil","screen",currentArea as Any,"on drop",savedArea,
-                  "actual",egg.panel?.frame as Any,"expected",target.insetBy(dx:-56,dy:-56),"unchanged",savedPoint==egg.anchor)
-            require((egg.panel?.contentView as? EggView)?.art.expression==kind && egg.panel?.frame==target.insetBy(dx:-56,dy:-56),"trigger plays selected art at drop point \(kind)")
+                  "actual",egg.panel?.frame as Any,"expected",expectedDrop(336) as Any,"unchanged",savedPoint==egg.anchor)
+            require(displayed==kind && egg.panel?.frame==expectedDrop(336),"trigger plays selected art at drop point \(kind)")
             try await Task.sleep(nanoseconds:880_000_000)
             try capturePanel(egg.panel!.contentView!,kind.rawValue)
         }
@@ -459,7 +527,7 @@ extension EggOne {
         egg.dismiss()
         try await click(".egg-preview")
         try await Task.sleep(nanoseconds:800_000_000)
-        require(egg.panel?.frame==target.insetBy(dx:-56,dy:-56),"resizing keeps the chosen centre")
+        require(egg.panel != nil && egg.panel?.frame==expectedDrop(336),"resizing keeps the chosen centre")
         try capturePanel(egg.panel!.contentView!,"custom")
         try save(try await web.takeSnapshot(configuration:nil),"custom-settings-"+a[4])
         egg.dismiss()
@@ -474,6 +542,8 @@ extension EggOne {
         second.pressed()
         require(second.panel?.frame.width==336 && !second.premiere,"first trigger after relaunch stays small")
         second.shutdown()
+        try await egg.checkControls(web:web,defaults:defaults,folder:art,click:click,wait:waitFor,check:require,
+            save:save,screen:display,suffix:a[4],key:{key($0)})
         try await egg.checkShuffle(web:web,defaults:defaults,folder:art,click:click,wait:waitFor,check:require)
         try save(try await web.takeSnapshot(configuration:nil),"shuffle-"+a[4])
         try await click("[data-mode=fixed]")
@@ -520,13 +590,13 @@ extension EggOne {
         for code in keys {
             egg.dismiss()
             let e=key(code,true,code>80 ? .maskNumericPad:[])
-            if EggOne.matches(e) { egg.pressed() }
+            if let action=egg.trigger(for:e) { egg.pressed(action) }
             require(egg.panel != nil && e.getIntegerValueField(.keyboardEventKeycode)==Int64(code),"simulated key \(code) and unchanged keycode")
             e.setIntegerValueField(.keyboardEventAutorepeat,value:1)
-            require(!EggOne.matches(e) && !EggOne.matches(key(code,false)) &&
-                [CGEventFlags.maskAlternate,.maskCommand,.maskControl,.maskShift,.maskSecondaryFn].allSatisfy{!EggOne.matches(key(code,true,$0))},"repeat, release and modified keys excluded")
+            require(egg.trigger(for:e)==nil && egg.trigger(for:key(code,false))==nil &&
+                [CGEventFlags.maskAlternate,.maskCommand,.maskControl,.maskShift,.maskSecondaryFn].allSatisfy{egg.trigger(for:key(code,true,$0))==nil},"repeat, release and modified keys excluded")
         }
-        require((0...127).allSatisfy{EggOne.matches(key(CGKeyCode($0))) == keys.contains(CGKeyCode($0))},"only six physical positions")
+        require((0...127).allSatisfy{(egg.trigger(for:key(CGKeyCode($0))) != nil) == keys.contains(CGKeyCode($0))},"only six physical positions")
         let only=egg.panel
         for _ in 0..<30 { egg.pressed() }
         require(egg.panel === only,"burst reuses one panel")
@@ -800,7 +870,8 @@ extension EggOne {
         reset.setAdded(true)
         defer {reset.shutdown()}
         require(reset.command(["op":"status"])["expression"]==nil && reset.upcoming==nil,"reset hides saved choices without prefetch")
-        NSApp.sendEvent(NSEvent(cgEvent:key(19))!)
+        _=reset.command(["op":"enable","value":false])
+        _=reset.command(["op":"enable","value":true])
         reset.dimTestOverlay()
         require(reset.premiere && reset.art?.expression == .cheer && reset.panel?.frame==display,"reset always opens with the full-screen original")
         try await Task.sleep(nanoseconds:3_000_000_000)
@@ -894,5 +965,286 @@ extension EggOne {
         check(panel==nil && replayAt==nil && art==nil && upcoming==nil && warming==nil && timer==nil,"suspension releases both sets of layers and pending play")
         setSessionAvailable(true)
         try await wait("document.querySelector('[data-mode=random]')?.ariaPressed==='true'")
+    }
+}
+
+private extension EggOne {
+    @MainActor func checkSizeSweep(web:WKWebView, check:(Bool,String)->Void) async throws {
+        // Reproduce the old 480% plateau, plus a side Dock, an ultra-wide
+        // secondary screen and portrait orientation. Compare rendered size,
+        // bottom edge and centre rather than just inspecting the slider value.
+        let layouts=[
+            EggSizing(display:CGRect(x:0,y:0,width:1710,height:1107),visible:CGRect(x:0,y:80,width:1710,height:993)),
+            EggSizing(display:CGRect(x:-1440,y:-60,width:1440,height:900),visible:CGRect(x:-1360,y:-60,width:1360,height:875)),
+            EggSizing(display:CGRect(x:0,y:0,width:3440,height:1440),visible:CGRect(x:0,y:110,width:3440,height:1300)),
+            EggSizing(display:CGRect(x:0,y:0,width:900,height:1600),visible:CGRect(x:0,y:80,width:900,height:1490))]
+        let corner=EggAnchor(x:0.94444,y:0.90394,display:"qa")
+        for layout in layouts {
+            for point in [corner,EggAnchor(x:0,y:0),EggAnchor(x:0.5,y:0.5),EggAnchor()] {
+                var last:CGFloat=0, prior: CGRect = .zero
+                var continuous=true, peak:CGFloat=0
+                for pct in 50...layout.maxPercent {
+                    let side=Int((CGFloat(pct)*224/100).rounded())
+                    let frame=pct==layout.maxPercent ? layout.display:layout.frame(side,anchor:point,avoiding:nil)
+                    let drawn=min(frame.height,frame.width*920/810)
+                    if pct>50 {
+                        peak=max(peak,drawn-last)
+                        continuous = continuous && drawn>last && drawn-last<=4
+                        if pct==layout.maxPercent {
+                            continuous = continuous && abs(prior.midX-frame.midX)<3 && abs(prior.minY-frame.minY)<5
+                        }
+                    }
+                    prior=frame
+                    last=drawn
+                }
+                print("SWEEP",layout.display.size,point.x,point.y,"max",layout.maxPercent,"largest height step",peak)
+                check(continuous,"every percentage advances artwork continuously through the endpoint")
+            }
+        }
+        let previous=holding, original=anchor, oldSize=size
+        defer {holding=previous;anchor=original;size=oldSize;fullScreen=false;savePlacement();dismiss()}
+        holding={true}
+        anchor=EggAnchor(x:corner.x,y:corner.y,display:original.display)
+        let top=maxPercent()
+        let actualStep=try await web.evaluateJavaScript("document.querySelector('.egg-size input').step")
+        check(actualStep as? String=="1","egg size control uses single-percent increments")
+        _=command(["op":"sizeStart"])
+        dimTestOverlay()
+        guard let overlay=panel,let view=overlay.contentView as? EggView else {check(false,"size panel");return}
+        let fixedWindow=overlay.frame
+        let artLayer=view.stage
+        let parts=artLayer.sublayers
+        var shape=CGRect.zero
+        var steady=true
+        // Send the last 25 distinct slider values over the actual WebKit bridge.
+        func setValue(_ percent:Int) async throws {
+            _=try await web.evaluateJavaScript("""
+                (()=>{const r=document.querySelector('.egg-size input');
+                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(r,'\(percent)');
+                 r.dispatchEvent(new Event('input',{bubbles:true}));return true})()
+                """)
+            try await Task.sleep(nanoseconds:24_000_000)
+        }
+        for percent in top-24...top {
+            try await setValue(percent)
+            let frame=sizeFrame ?? CGRect.zero
+            steady = steady && panel===overlay && panel?.frame==fixedWindow && overlay.ignoresMouseEvents && frame.height>shape.height
+            if shape != .zero {
+                steady = steady && frame.height-shape.height<=4 && abs(frame.midX-shape.midX)<7 && abs(frame.minY-shape.minY)<6
+            }
+            shape=frame
+        }
+        check(steady && shape==fixedWindow && fullScreen && size==oldSize && parts==artLayer.sublayers,"real slider near maximum never plateaus, swaps layers or moves its window")
+        try await Task.sleep(nanoseconds:160_000_000)
+        func sample() -> CGFloat { (artLayer.presentation()?.transform.m11 ?? 0)*920 }
+        let peak=sample()
+        let fullHeight=min(fixedWindow.height,fixedWindow.width*920/810)
+        check(abs(peak-fullHeight)<1,"composited artwork reaches the premiere scale")
+        try await setValue(150)
+        var back=[CGFloat]()
+        for _ in 0..<24 { back.append(sample());try await Task.sleep(nanoseconds:7_000_000) }
+        print("REVERSE",peak,back.map{Int($0.rounded())})
+        check(!fullScreen && panel===overlay && abs(sample()-336)<1 && zip(back,back.dropFirst()).allSatisfy{$0+1 >= $1},"fast reverse settles at the original size with no overshoot")
+        try await setValue(top)
+        var growth=[CGFloat]()
+        for _ in 0..<24 { growth.append(sample());try await Task.sleep(nanoseconds:7_000_000) }
+        print("FORWARD",growth.map{Int($0.rounded())})
+        check(fullScreen && panel===overlay && abs(sample()-peak)<1 && zip(growth,growth.dropFirst()).allSatisfy{$0<=$1+1},"fast advance converges to full screen")
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            check([growth,back].allSatisfy { seq in seq.contains {$0>340 && $0<peak-4} },"the compositor displays intermediate sizes in both directions")
+        }
+        try await setValue(150)
+        holding={false}
+        tick()
+        check(panel===overlay && panel?.releasedAt != nil && !resizing && panel?.canRegrab==false,"release keeps the current size on a non-interactive canvas")
+    }
+
+    @MainActor func checkControls(web:WKWebView,defaults:UserDefaults,folder:URL,click:(String) async throws -> Void,
+        wait:(String) async throws -> Void,check:(Bool,String)->Void,save:(NSImage,String) throws->Void,
+        screen:CGRect,suffix:String,key:(CGKeyCode)->CGEvent) async throws {
+        let original=anchor
+        func local(_ code:CGKeyCode) {
+            NSApp.sendEvent(NSEvent(cgEvent:key(code))!)
+            dimTestOverlay()
+        }
+        func record(_ code:String,extra:String="") async throws {
+            _=try await web.evaluateJavaScript("""
+              window.dispatchEvent(new KeyboardEvent('keydown',{code:'\(code)',key:'\(code)',bubbles:true,cancelable:true,\(extra)}))
+              """)
+        }
+        func arm(_ slot:String) async throws {
+            try await click("[data-slot=\(slot)]:not(:disabled)")
+            try await wait("document.querySelector('[data-slot=\(slot)]').ariaPressed==='true'")
+        }
+        func saved(_ slot:String,_ label:String) async throws {
+            try await wait("document.querySelector('[data-slot=\(slot)]:not(:disabled) kbd')?.textContent==='\(label)' && !document.querySelector('.egg-key[aria-pressed=true]')")
+            check(!editingKeys && panel==nil,"\(slot) saves and resumes listening without Done")
+        }
+        func bind(_ slot:String,_ code:String,_ label:String) async throws {
+            try await arm(slot)
+            try await record(code)
+            try await saved(slot,label)
+        }
+        func fits() async throws -> Bool {
+            let issue=try await web.evaluateJavaScript("""
+                [...document.querySelectorAll('.egg-card,.egg-sticker,.egg-key,.egg-mode,.egg-shared,.egg-key-status,.egg-sticker span')]
+                .filter(e=>e.scrollWidth>e.clientWidth+1)
+                .map(e=>[e.className,e.scrollWidth,e.clientWidth].join(' ')).join(', ') ||
+                document.querySelector('.egg-keys-done,.egg-transfer,.egg-edit-keys,.egg-one [role=alert]')?.outerHTML || ''
+                """) as? String
+            if issue != "" {print("CLIPPING",issue ?? "missing page")}
+            return issue==""
+        }
+        try await click(".egg-fullscreen")
+        try await wait("document.querySelector('.egg-fullscreen').ariaPressed==='true' && document.querySelector('.egg-position').disabled")
+        check(fullScreen && panel?.frame==screen && panel?.ignoresMouseEvents==true && size==336,"full-screen button uses the whole display without changing saved size")
+        _=command(["op":"move"])
+        check(!positioning && panel?.ignoresMouseEvents==true,"full screen cannot create a desktop-sized drag target")
+        try save(try await web.takeSnapshot(configuration:nil),"full-"+suffix)
+        dismiss()
+        local(84)
+        check(panel?.frame==screen && !premiere && (panel?.contentView as? EggView)?.art.expression == .shock,"full-screen mapped keypad playback after discovery")
+        dismiss()
+        let restored=EggOne(defaults:defaults,directory:folder,allowed:{false},secure:{false})
+        check(restored.fullScreen && restored.size==336 && restored.anchor==original,"fullscreen survives restart with its prior placement")
+        try await click(".egg-fullscreen")
+        try await wait("document.querySelector('.egg-fullscreen').ariaPressed==='false'")
+        check(!fullScreen && sizeFrame?.width==336 && anchor==original,"restore windowed size")
+        _=try await web.evaluateJavaScript("""
+          (()=>{const r=document.querySelector('.egg-size input');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(r,r.max);
+            r.dispatchEvent(new Event('input',{bubbles:true}));return true})()
+          """)
+        try await wait("document.querySelector('.egg-fullscreen').ariaPressed==='true'")
+        check(fullScreen && panel?.frame==screen && anchor==original,"maximum slider value matches full-screen button")
+        dismiss()
+        try await click(".egg-preview")
+        try await Task.sleep(nanoseconds:100_000_000)
+        check(fullScreen && panel?.frame==screen && panel?.ignoresMouseEvents==true,"full-screen preview uses the same frame as a real trigger")
+        _=try await web.evaluateJavaScript("""
+          (()=>{const r=document.querySelector('.egg-size input');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(r,'150');
+            r.dispatchEvent(new Event('input',{bubbles:true}));return true})()
+          """)
+        try await wait("document.querySelector('.egg-fullscreen').ariaPressed==='false'")
+        check(!fullScreen && size==336 && sizeFrame?.width==336 && anchor==original,"sliding left exits full-screen without losing anchor")
+        try await checkSizeSweep(web:web,check:check)
+        try await arm("main1")
+        check(editingKeys && panel==nil,"key editing dismisses the size preview")
+        local(18)
+        check(panel==nil && trigger(for:key(18))==nil,"no playback during key recording")
+        try await record("KeyB",extra:"metaKey:true")
+        try await record("KeyB",extra:"repeat:true")
+        try await record("CapsLock")
+        check(bindings.slots==EggBindings.initial && editingKeys,"modified, held and unsupported keys cannot overwrite a binding")
+        try await record("Escape")
+        try await wait("document.querySelector('[data-slot=main1]').ariaPressed==='false'")
+        try await arm("grin")
+        _=try await web.evaluateJavaScript("document.querySelector('.egg-mode').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))")
+        try await wait("!document.querySelector('.egg-key[aria-pressed=true]')")
+        check(!editingKeys && bindings.slots==EggBindings.initial,"clicking elsewhere cancels recording")
+        _=try await web.evaluateJavaScript("""
+            document.querySelector('[data-slot=main1]').click();
+            window.dispatchEvent(new Event('nuphylab:egg-change'));
+            queueMicrotask(()=>window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyA',key:'a',bubbles:true,cancelable:true})))
+            """)
+        try await saved("main1","A")
+        check(bindings.slots["main1"]=="KeyA","an immediate keystroke survives a concurrent status refresh")
+        try await bind("smile","Numpad2","2")
+        check(bindings.slots["main2"]==nil && bindings.slots["smile"]=="Digit2","occupied key transfers immediately to the new sticker")
+        try await click(".egg-undo")
+        try await saved("main2","2")
+        check(bindings.slots["smile"]==nil,"undo restores the previous owner")
+        try await bind("smile","Digit2","2")
+        try await bind("sleep","KeyS","S")
+        try await arm("sleep")
+        try await click(".egg-unbind")
+        try await wait("document.querySelector('[data-slot=sleep][data-bound=false]:not(:disabled)')")
+        check(!editingKeys && bindings.slots["sleep"]==nil,"clear immediately unbinds the sticker")
+        try await bind("sleep","KeyS","S")
+        try await bind("sleep","KeyS","S")
+        try await bind("sleep","Digit2","2")
+        check(bindings.slots["smile"]==nil && trigger(for:key(1))==nil,"transfer between stickers frees the previous key")
+        try await click(".egg-undo")
+        try await saved("sleep","S")
+        check(bindings.slots["smile"]=="Digit2","undo restores both affected stickers")
+        try await arm("smug")
+        _=try await web.evaluateJavaScript("window.dispatchEvent(new Event('blur'))")
+        try await wait("!document.querySelector('.egg-key[aria-pressed=true]')")
+        check(!editingKeys && bindings.slots["smug"]==nil,"leaving the window cancels recording")
+        try await arm("smile")
+        try await Task.sleep(nanoseconds:120_000_000)
+        try save(try await web.takeSnapshot(configuration:nil),"keys-"+suffix)
+        check(try await fits(),"inline recording controls fit without clipping")
+        try await click(".egg-stop")
+        try await saved("smile","2")
+        check(!editingKeys && mode == .fixed && expression == .shock,"bindings preserve selected mode and sticker")
+        let reloaded=EggOne(defaults:defaults,directory:folder,allowed:{false},secure:{false})
+        check(reloaded.bindings.slots==bindings.slots,"bindings survive restart")
+        try await Task.sleep(nanoseconds:160_000_000)
+        try save(try await web.takeSnapshot(configuration:nil),"mapped-"+suffix)
+        local(18);local(83)
+        check(panel==nil,"removed number and keypad aliases no longer play")
+        local(0)
+        check((panel?.contentView as? EggView)?.art.expression == .shock,"custom shared key follows fixed mode")
+        local(84)
+        local(1)
+        check(replayAt != nil && pending == .sticker(.sleep),"a burst coalesces to the last named sticker")
+        try await Task.sleep(nanoseconds:1_150_000_000)
+        check((panel?.contentView as? EggView)?.art.expression == .sleep && expression == .shock,"queued direct reaction plays without changing the configured sticker")
+        dismiss()
+        for code:CGKeyCode in [19,84] {
+            local(code)
+            check((panel?.contentView as? EggView)?.art.expression == .smile && expression == .shock,"number and keypad aliases use direct sticker")
+            dismiss()
+        }
+        try await click("[data-mode=random]")
+        try await wait("document.querySelector('[data-mode=random]:not(:disabled)')?.ariaPressed==='true'")
+        let order=shuffle.remaining
+        local(1)
+        check((panel?.contentView as? EggView)?.art.expression == .sleep && shuffle.remaining==order && mode == .random,"direct reaction bypasses shuffle without consuming the round")
+        dismiss()
+        local(0)
+        check(shuffle.remaining.count==order.count-1 && (panel?.contentView as? EggView)?.art.expression==order.last,"shared key resumes next shuffled sticker")
+        dismiss()
+        try await click("[data-mode=fixed]")
+        try await wait("document.querySelector('[data-mode=fixed]:not(:disabled)')?.ariaPressed==='true'")
+        let savedKeys=bindings.slots
+        for invalid in [[:],["unknown":"KeyQ"],["main2":"Fn"],["cheer":"Egg"],["cheer":"KeyQ","main1":"KeyQ"],["sleep":"Escape"],["main11":"KeyB"],["main01":"Digit4"]] {
+            _=command(["op":"editKeys","value":true])
+            _=command(["op":"keys","slots":invalid])
+            check(bindings.slots==savedKeys && !editingKeys,"invalid assignment rejected")
+        }
+        try await click(".egg-keys-reset:not(:disabled)")
+        try await saved("main1","1")
+        let digits:[CGKeyCode]=[18,19,20,21,23,22,26,28,25,29]
+        for (index,id) in EggExpression.allCases.enumerated() {
+            let digit=String((index+1)%10)
+            try await bind(id.rawValue,"Digit"+digit,digit)
+            check(bindings.slots[id.rawValue]=="Digit"+digit && trigger(for:key(digits[index])) == .sticker(id),"one click and one key bind \(id.rawValue)")
+        }
+        try await wait("document.querySelector('.egg-hint').innerText.includes('10/10')")
+        check(bindings.slots.count==10 && !editingKeys && expression == .shock && mode == .fixed,"all ten sticker keys coexist without a shared key")
+        let persisted=EggOne(defaults:defaults,directory:folder,allowed:{false},secure:{false})
+        check(persisted.bindings.slots==bindings.slots,"ten independent bindings persist on relaunch")
+        try await Task.sleep(nanoseconds:120_000_000)
+        try save(try await web.takeSnapshot(configuration:nil),"ten-"+suffix)
+        for (id,code) in zip(EggExpression.allCases,digits) {
+            local(code)
+            check((panel?.contentView as? EggView)?.art.expression==id && size==336,"dedicated key plays \(id.rawValue)")
+            dismiss()
+        }
+        for (i,code) in [0,1,2,3,4,5,6,7,8,9].enumerated() {
+            let keyName=KeyBuddy.keys[Int64(code)]!
+            try await bind("main"+String(i+1),keyName,String(keyName.dropFirst(3)))
+            check(trigger(for:key(CGKeyCode(code))) == .shared,"shared key \(i+1) uses the selected mode")
+        }
+        check(bindings.slots.count==20 && EggOne(defaults:defaults,directory:folder,allowed:{false},secure:{false}).bindings.slots==bindings.slots,"ten shared and ten direct bindings persist together")
+        check(try await fits(),"all shared keys fit and all ten stickers remain individually editable")
+        try await Task.sleep(nanoseconds:120_000_000)
+        try save(try await web.takeSnapshot(configuration:nil),"all-"+suffix)
+        try await click(".egg-keys-reset:not(:disabled)")
+        try await saved("main1","1")
+        check(bindings.slots==EggBindings.initial && anchor==original && size==336 && expression == .shock,"reset keys independently restores 1, 2, 3")
     }
 }

@@ -3,8 +3,7 @@
 .egg-option { display:grid; grid-template-columns:minmax(0,1fr); align-items:center; min-width:0 }
 .egg-card[data-revealed=false] .switch-field { font-size:13px }
 .egg-card[data-revealed=true] .switch-field { grid-area:1/1 }
-.egg-mode { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:14px 0 12px }
-.egg-mode > span { font-size:11.5px; color:var(--quiet) }
+.egg-mode { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:11px 0 10px }
 .egg-mode [role=group] { display:flex; gap:4px }
 .lab-v5 .egg-mode button {
   display:inline-flex; align-items:center; justify-content:center; gap:5px; padding:5px 11px;
@@ -17,13 +16,11 @@
 .lab-v5 .egg-mode button:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px }
 .lab-v5 .egg-mode button:disabled { cursor:default; opacity:.55 }
 .egg-choices { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px }
-.lab-v5 .egg-choices .character-choice { padding:7px 2px 5px; gap:4px; border-radius:10px }
-.egg-choices img { height:48px }
+.egg-choices img { height:44px }
 .egg-choices .character-choice span { font-size:11.5px }
 .egg-choices .character-choice > svg { top:4px; right:4px; width:11px; height:11px }
 .egg-hint { grid-area:1/1; justify-self:end; display:flex; align-items:center; gap:4px; color:var(--quiet); font-size:11.5px; margin-right:53px; line-height:1.3 }
-.egg-hint kbd { font:inherit; font-size:11px; line-height:16px; width:17px; text-align:center; border:1px solid #d7d7db; border-radius:5px; color:#49494d }
-.egg-hint kbd:first-child { margin-left:3px }
+
 .egg-card p { margin:0; font-size:12px; color:var(--quiet); line-height:1.5 }
 .egg-access { display:flex; align-items:center; gap:8px; border-top:1px solid var(--surface-line); padding-top:10px; margin-top:10px }
 .egg-access .button { flex-shrink:0; font-size:12px; padding-inline:5px }
@@ -36,10 +33,63 @@
   .egg-choices .character-choice > svg { top:3px; right:2px; width:11px }
 }
 @container (max-width:290px) {
-  .egg-mode > span { display:none }
-  .egg-choices { grid-template-columns:repeat(3,minmax(0,1fr)) }
+    .egg-choices { grid-template-columns:repeat(3,minmax(0,1fr)) }
 }
 @container (max-width:268px) {
   .egg-hint { grid-area:2/1; justify-self:start; margin-top:8px }
   .egg-choices { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+
+/* Keep the selection and its key as separate controls in one sticker. */
+.egg-sticker {
+  display:flex; flex-direction:column; min-width:0; border:1px solid var(--surface-line);
+  border-radius:10px; background:transparent; padding-bottom:3px;
+}
+.egg-sticker:has(.egg-thumb) { border-color:var(--ink); box-shadow:inset 0 0 0 .5px var(--ink) }
+.lab-v5 .egg-sticker button.character-choice {
+  border:0; box-shadow:none; padding:6px 1px 2px; gap:3px; border-radius:9px 9px 3px 3px;
+}
+.egg-card button:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px }
+.lab-v5 .egg-key, .lab-v5 .egg-fullscreen, .lab-v5 .egg-keys-reset, .lab-v5 .egg-key-status button {
+  display:inline-flex; align-items:center; justify-content:center; white-space:nowrap;
+  gap:4px; background:transparent; color:var(--quiet); border:1px solid transparent;
+  font:inherit; line-height:1.3; padding:3px 5px; border-radius:7px; cursor:pointer;
+}
+.lab-v5 .egg-key { min-width:0; padding:2px; font-size:11px; border:0 }
+.egg-key kbd {
+  display:block; min-width:25px; padding:0 5px; font:inherit; line-height:20px;
+  border:1px solid var(--surface-line); border-radius:6px; text-align:center;
+}
+.egg-sticker .egg-key kbd { min-width:46px }
+.egg-key[data-bound=false] kbd { border-style:dashed }
+.egg-key[data-bound=true] kbd { font-weight:600; color:var(--ink) }
+.egg-key[aria-pressed=true] kbd, .egg-key:hover:not(:disabled) kbd {
+  border:1px solid currentColor; color:var(--ink); background:rgba(140,140,150,.08)
+}
+.egg-keys-reset svg,.egg-fullscreen svg { width:13px; height:13px; stroke-width:1.8 }
+.egg-key-status, .egg-shared { display:flex; align-items:center; color:var(--quiet); font-size:11.5px }
+.egg-key-status { gap:4px; flex-wrap:wrap; justify-content:flex-end; line-height:1.4 }
+.lab-v5 .egg-key-status button { padding:3px 4px; color:var(--ink); font-weight:500 }
+.egg-shared { margin-top:9px; gap:10px }
+.egg-shared > span { white-space:nowrap }
+.egg-shared [role=group] { display:flex; flex:1; flex-wrap:wrap; align-items:center; gap:1px }
+.lab-v5 .egg-shared .egg-key[data-bound=false] kbd { font-size:15px }
+.lab-v5 .egg-keys-reset { padding-inline:3px }
+.egg-size { grid-template-columns:auto minmax(0,1fr) 36px auto; gap:10px; margin:9px 0 8px }
+.lab-v5 .egg-fullscreen { font-size:11.5px; border-color:var(--surface-line); min-height:24px; gap:5px; color:var(--ink); padding-inline:7px }
+.lab-v5 .egg-fullscreen[aria-pressed=true] { border-color:currentColor; color:var(--ink); font-weight:600 }
+.egg-card :is(.egg-key,.egg-fullscreen,.egg-keys-reset,.egg-key-status button):disabled { opacity:.45; cursor:default }
+.egg-card :is(.egg-fullscreen,.egg-keys-reset,.egg-key-status button):hover:not(:disabled) {
+  color:var(--ink); background:rgba(140,140,150,.08)
+}
+@container (max-width:350px) {
+  .egg-mode { flex-wrap:wrap; gap:4px }
+  .egg-key-status { font-size:11px }
+  .egg-shared { gap:6px; flex-wrap:wrap }
+  .egg-size { gap:6px; font-size:12px }
+}
+@container (max-width:300px) {
+  .egg-size { grid-template-columns:auto 1fr auto; row-gap:5px }
+  .egg-size input { grid-area:2/1/3/4 }
+  .egg-fullscreen { grid-column:3 }
 }

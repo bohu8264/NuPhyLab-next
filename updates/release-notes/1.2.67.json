@@ -1,0 +1,11 @@
+{
+  "version": "1.2.67",
+  "en": [
+    "Feature Center has a new layout. All features and Added follow the same group order.",
+    "You can search by group name in English or Chinese. Your sidebar keeps its current order."
+  ],
+  "zh-CN": [
+    "调整了功能中心的分组和排序，「全部功能」与「已添加」按相同的分组顺序显示。",
+    "可用中文或英文分组名搜索功能。你排好的侧边栏顺序会保留。"
+  ]
+}

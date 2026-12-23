@@ -7,6 +7,8 @@ import Carbon
 private final class EggView: NSView {
     let art: EggOneArt
     private let canvas = CALayer()
+    fileprivate let stage = CALayer()
+    private(set) var sizePreview:CGRect?
     private let parts: [CALayer]
     private let reduced: Bool
     override func acceptsFirstMouse(for event:NSEvent?) -> Bool { window?.ignoresMouseEvents == false }
@@ -37,7 +39,11 @@ private final class EggView: NSView {
             mask.endPoint=CGPoint(x:0.5,y:0.11)
             canvas.mask=mask
         }
-        parts.forEach {canvas.addSublayer($0)}
+        stage.anchorPoint=CGPoint(x:0.5,y:0)
+        stage.frame=bounds
+        stage.masksToBounds=true
+        canvas.addSublayer(stage)
+        parts.forEach {stage.addSublayer($0)}
         layer=canvas
         wantsLayer=true
     }
@@ -45,22 +51,70 @@ private final class EggView: NSView {
     override var isOpaque:Bool {false}
 
     private func point(_ pose:EggOneArt.Pose, scale:CGFloat) -> CGPoint {
-        CGPoint(x:bounds.midX+(pose.point.x-460)*scale,y:(920-pose.point.y)*scale)
+        CGPoint(x:stage.bounds.midX+(pose.point.x-460)*scale,y:(920-pose.point.y)*scale)
     }
     private func transform(_ pose:EggOneArt.Pose, scale:CGFloat) -> CATransform3D {
         let factor=scale*pose.scale
         return CATransform3DScale(CATransform3DMakeRotation(-pose.rotation,0,0,1),factor,factor*pose.opening,1)
     }
 
+    // During a slider sweep the transparent panel stays fixed on the display.
+    // Retarget one composited layer from its current presentation, without
+    // resizing a window or reconstructing the individual poses on every input.
+    func showSize(_ rect:CGRect, from previous:CGRect?=nil, duration:CFTimeInterval) {
+        let fresh=sizePreview==nil
+        let origin=previous ?? sizePreview ?? rect
+        if !fresh && rect==sizePreview && stage.animation(forKey:"resize")==nil {return}
+        func center(_ r:CGRect) -> CGPoint {CGPoint(x:r.midX,y:r.minY)}
+        func zoom(_ r:CGRect) -> CATransform3D {
+            let factor=min(r.width/810,r.height/920)
+            return CATransform3DMakeScale(factor,factor,1)
+        }
+        let current=fresh ? nil : stage.presentation()
+        let start=current?.position ?? center(origin)
+        let startTransform=current?.transform ?? zoom(origin)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if fresh {
+            stage.bounds=CGRect(x:0,y:0,width:920,height:920)
+            holdPose()
+        }
+        sizePreview=rect
+        stage.position=center(rect)
+        stage.transform=zoom(rect)
+        if !reduced && duration>0 && origin != rect {
+            let position=CABasicAnimation(keyPath:"position")
+            position.fromValue=NSValue(point:start)
+            position.toValue=NSValue(point:stage.position)
+            let scale=CABasicAnimation(keyPath:"transform")
+            scale.fromValue=NSValue(caTransform3D:startTransform)
+            scale.toValue=NSValue(caTransform3D:stage.transform)
+            let resize=CAAnimationGroup()
+            resize.animations=[position,scale]
+            resize.duration=duration
+            resize.timingFunction=CAMediaTimingFunction(name:.easeOut)
+            stage.add(resize,forKey:"resize")
+        }
+        CATransaction.commit()
+    }
+
     // Keep the same point of the artwork under the pointer throughout a drag.
     func showPlacement() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stage.removeAnimation(forKey:"resize")
+        sizePreview=nil
+        stage.transform=CATransform3DIdentity
+        stage.frame=bounds
+        holdPose()
+        CATransaction.commit()
+    }
+    private func holdPose() {
         canvas.removeAnimation(forKey:"retire")
-        let scale=min(bounds.width/810,bounds.height/920)
+        let scale=min(stage.bounds.width/810,stage.bounds.height/920)
         // Hold the exact starting pose of the exit, so the sticker does
         // not shift on release or restart its entrance on the next grab.
         let poses=art.poses(at:EggOneArt.exitStart,reduced:reduced)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
         canvas.mask?.frame=bounds
         for (layer,pose) in zip(parts,poses) {
             layer.removeAnimation(forKey:"play")
@@ -68,7 +122,6 @@ private final class EggView: NSView {
             layer.transform=transform(pose,scale:scale)
             layer.opacity=Float(pose.opacity)
         }
-        CATransaction.commit()
     }
 
     // End the current reaction in-place before the next one rises. The
@@ -91,8 +144,8 @@ private final class EggView: NSView {
     }
 
     func animate(clock:EggOneClock, now:TimeInterval) {
-        let scale=min(bounds.width/810,bounds.height/920)
-        let spread=max(0,(bounds.width/scale-920)/2)
+        let scale=min(stage.bounds.width/810,stage.bounds.height/920)
+        let spread=max(0,(stage.bounds.width/scale-920)/2)
         var sample=clock, time=now
         var frames=[[EggOneArt.Pose]]()
         repeat {
@@ -173,12 +226,103 @@ extension CharacterAnchor {
         self = CharacterAnchor(saved:prefs) ?? CharacterAnchor(legacy:prefs?["position"] as? Int ?? 8)
     }
     func frame(in area:CGRect, size:Int) -> CGRect {
-        let w=CGFloat(min(448,max(112,size)))
+        let w=CGFloat(min(EggOne.sizeRange.upperBound,max(EggOne.sizeRange.lowerBound,size)))
         return frame(in:area,dimensions:CGSize(width:w,height:w))
     }
 }
 
 enum EggMode: String {case fixed, random}
+
+// Use the same size curve when scrubbing, playing and dropping a sticker.
+// A windowed point is still a point at small sizes. At the upper end let
+// the available canvas grow through the Dock and menu bar and converge on
+// the full display's bottom centre. Keep the artwork's aspect ratio intact.
+private struct EggSizing {
+    let display:CGRect
+    let visible:CGRect
+    var limit:CGFloat {min(display.height,display.width*920/810)}
+    var maxPercent:Int {max(51,Int((limit*100/224).rounded()))}
+    private var start:CGFloat {floor(min(limit*0.52,min(visible.width,visible.height)*0.65))}
+    private func blend(_ size:Int) -> CGFloat {
+        let t=min(1,max(0,(CGFloat(size)-start)/max(1,limit-start)))
+        return t*t*(3-2*t)
+    }
+    func area(_ size:Int) -> CGRect {
+        let f=blend(size)
+        if f==0 {return visible}
+        let height=min(CGFloat(size),limit)
+        let width=max(height*810/920,visible.width+(display.width-visible.width)*f)
+        let availableHeight=max(height,visible.height+(limit-visible.height)*f)
+        let x=min(display.maxX-width,visible.minX+(display.minX-visible.minX)*f)
+        let y=min(display.maxY-availableHeight,visible.minY+(display.minY-visible.minY)*f)
+        return CGRect(x:x,y:y,width:width,height:availableHeight)
+    }
+    func frame(_ size:Int, anchor:EggAnchor, avoiding buddy:CGRect?) -> CGRect {
+        let f=blend(size)
+        if f==0 {return EggOne.placement(in:visible,avoiding:buddy,anchor:anchor,size:size)}
+        let work=area(size)
+        let height=min(CGFloat(size),limit)
+        let width=min(work.width,height+max(0,work.width-height)*f)
+        let dimensions=CGSize(width:width,height:height)
+        let frame=anchor.frame(in:work,dimensions:dimensions)
+        guard anchor.display==nil, let buddy else {return frame}
+        // Fade the small sticker's avoidance offset instead of flipping sides
+        // when a larger sticker can no longer fit next to the companion.
+        let original=anchor.frame(in:visible,size:Int(start))
+        let clear=EggOne.placement(in:visible,avoiding:buddy,anchor:anchor,size:Int(start))
+        let dx=(clear.minX-original.minX)*(1-f)
+        let dy=(clear.minY-original.minY)*(1-f)
+        return CGRect(x:max(work.minX,min(work.maxX-frame.width,frame.minX+dx)).rounded(),
+                      y:max(work.minY,min(work.maxY-frame.height,frame.minY+dy)).rounded(),
+                      width:frame.width,height:frame.height)
+    }
+}
+
+// One physical key has one owner. Shared slots follow the current
+// playback mode. Direct bindings never change the selection or consume a draw.
+private enum EggTrigger: Equatable {
+    case shared
+    case sticker(EggExpression)
+}
+
+private struct EggBindings {
+    static let initial = ["main1":"Digit1","main2":"Digit2","main3":"Digit3"]
+    static let sharedSlots = Set((1...10).map { "main" + String($0) })
+    private static let positions:[Int64:String] = {
+        var map=KeyBuddy.keys.filter { !(53...63).contains($0.key) }
+        map[114]="Insert"
+        map[119]="End"
+        for (digit,key) in [82,83,84,85,86,87,88,89,91,92].enumerated() {
+            map[Int64(key)]="Digit"+String(digit)
+        }
+        return map
+    }()
+    let slots:[String:String]
+    private let actions:[String:EggTrigger]
+    init?(_ slots:[String:String]) {
+        guard !slots.isEmpty, slots.count<=Self.sharedSlots.count+EggExpression.allCases.count else {return nil}
+        var result=[String:EggTrigger]()
+        for (slot,code) in slots {
+            guard Self.positions.values.contains(code), result[code]==nil else {return nil}
+            if Self.sharedSlots.contains(slot) {result[code] = .shared}
+            else if let id=EggExpression(rawValue:slot) {result[code] = .sticker(id)}
+            else {return nil}
+        }
+        self.slots=slots
+        actions=result
+    }
+
+    func trigger(for event:CGEvent) -> EggTrigger? {
+        guard event.type == .keyDown,
+              event.getIntegerValueField(.keyboardEventAutorepeat)==0,
+              event.flags.intersection([.maskCommand,.maskAlternate,.maskControl,.maskShift]).isEmpty,
+              let code=Self.positions[event.getIntegerValueField(.keyboardEventKeycode)] else {return nil}
+        // macOS also sets the Fn flag on dedicated arrows and function keys.
+        if event.flags.contains(.maskSecondaryFn), !code.hasPrefix("Arrow"), !code.hasPrefix("F"),
+           !["Insert","Home","PageUp","Delete","End","PageDown"].contains(code) {return nil}
+        return actions[code]
+    }
+}
 
 // Looking ahead for decoding is not a draw. Only a new playback consumes
 // the next sticker. Keep the last one away from the next round's first slot.
@@ -211,6 +355,13 @@ final class EggOne {
     private var warming:EggExpression?
     private let decoder=DispatchQueue(label:"lab.egg.next",qos:.userInitiated)
     private var replayAt:TimeInterval?
+    private var pending:EggTrigger = .shared
+    private let keysPreference="NuPhyLab.EggOne.Bindings"
+    private var bindings:EggBindings
+    private var editingKeys=false
+    private static let firstKeys=EggBindings(EggBindings.initial)!
+    static let sizeRange=112...16384
+    private var fullScreen:Bool
     private var revealed: Bool
     private var premiere = false
     private var anchor: EggAnchor
@@ -218,6 +369,7 @@ final class EggOne {
     var onChange: (_ placed:Bool) -> Void = {_ in}
     private var positioning:Bool {panel?.positioning == true}
     private var resizing=false
+    private var sweepStart:Int?
     private var pointer: () -> CGPoint = { NSEvent.mouseLocation }
     private var holding: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
     private var enabled: Bool
@@ -248,16 +400,18 @@ final class EggOne {
         mode = EggMode(rawValue:defaults.string(forKey:modeKey) ?? "") ?? .fixed
         let placement = defaults.dictionary(forKey:placementKey)
         anchor = EggAnchor(placement)
-        size = min(448,max(112,placement?["size"] as? Int ?? 224))
+        let width=placement?["size"] as? Int ?? 224
+        size=Self.sizeRange.contains(width) ? width : 224
+        fullScreen=placement?["fullScreen"] as? Bool ?? false
+        bindings=EggBindings(defaults.dictionary(forKey:keysPreference) as? [String:String] ?? [:]) ?? Self.firstKeys
     }
 
     func setAdded(_ value:Bool) {
         if !value && enabled { setEnabled(false) }
         guard added != value else { return }
         added = value
-        // Initial sidebar sync may run before the feature has ever been added.
-        // An explicit off (including removal) must survive subsequent launches.
-        if value && defaults.object(forKey:preference) == nil { enabled=true }
+        // Adding a sidebar shortcut is not consent to start listening.
+        // Only a saved, explicit opt-in enables the trigger.
         reconcile()
     }
     func setSessionAvailable(_ value:Bool) {
@@ -268,6 +422,7 @@ final class EggOne {
     private func setEnabled(_ value:Bool) {
         dismiss()
         enabled = value
+        editingKeys=false
         defaults.set(value,forKey:preference)
         reconcile()
     }
@@ -336,9 +491,9 @@ final class EggOne {
                 let host = Unmanaged<EggOne>.fromOpaque(context).takeUnretainedValue()
                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
                     if let tap = host.tap { CGEvent.tapEnable(tap:tap,enable:true) }
-                } else if type == .keyDown && EggOne.matches(event) {
-                    // Rendering must never block the keyboard callback.
-                    DispatchQueue.main.async { [weak host] in host?.pressed() }
+                } else if type == .keyDown,let action=host.trigger(for:event) {
+                    // Resolve only mapped keys. Never retain the event or block input.
+                    DispatchQueue.main.async { [weak host] in host?.pressed(action) }
                 }
             }
             return Unmanaged.passUnretained(event)
@@ -358,19 +513,13 @@ final class EggOne {
         guard localMonitor == nil else {return}
         disconnect()
         localMonitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
-            if let key=event.cgEvent, EggOne.matches(key) { self?.pressed() }
+            if let key=event.cgEvent, let action=self?.trigger(for:key) { self?.pressed(action) }
             return event
         }
     }
-    static func matches(_ event: CGEvent) -> Bool {
-        guard event.type == .keyDown,
-              event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
-              event.flags.intersection([.maskCommand,.maskAlternate,.maskControl,.maskShift,.maskSecondaryFn]).isEmpty
-              else { return false }
-        switch event.getIntegerValueField(.keyboardEventKeycode) {
-        case 18,19,20,83,84,85: return true // Number row and numeric keypad
-        default: return false
-        }
+    private func trigger(for event:CGEvent) -> EggTrigger? {
+        guard added, enabled, available, !editingKeys, !premiere, !secure() else {return nil}
+        return (revealed ? bindings : Self.firstKeys).trigger(for:event)
     }
     private func disconnect() {
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
@@ -381,9 +530,9 @@ final class EggOne {
         tap = nil
     }
 
-    private func pressed() {
-        guard enabled else { return }
-        play()
+    private func pressed(_ action:EggTrigger = .shared) {
+        guard enabled, !editingKeys else {return}
+        play(action)
     }
     static func placement(in area:CGRect, avoiding buddy:CGRect?, anchor:EggAnchor=EggAnchor(), size:Int=224) -> CGRect {
         let frame=anchor.frame(in:area,size:size)
@@ -398,9 +547,21 @@ final class EggOne {
     private func screen(at pt:CGPoint, useSaved:Bool) -> NSScreen? {
         CharacterAnchor.screen(at:pt,saved:useSaved ? anchor.display : nil)
     }
+    private static func sizing(_ display:NSScreen) -> EggSizing {
+        EggSizing(display:display.frame,visible:display.visibleFrame)
+    }
+    private func maxPercent() -> Int {
+        guard let screen=screen(at:pointer(),useSaved:true) else {return 400}
+        return Self.sizing(screen).maxPercent
+    }
+    private func playbackFrame(_ display:NSScreen) -> CGRect {
+        if fullScreen || premiere {return display.frame}
+        return Self.sizing(display).frame(size,anchor:anchor,avoiding:avoidFrame())
+    }
     private func savePlacement() {
         var values=anchor.saved
         values["size"]=size
+        values["fullScreen"]=fullScreen
         defaults.set(values,forKey:placementKey)
     }
     private func makePanel(_ frame:CGRect, view:EggView) -> CharacterPanel {
@@ -408,16 +569,19 @@ final class EggOne {
         panel=overlay
         return overlay
     }
-    private func play() {
-        guard added, enabled, available, !positioning, !resizing, panel?.releasedAt == nil, canPlay(), !secure() else { return }
+    private func play(_ action:EggTrigger = .shared, fromSwitch:Bool=false) {
+        guard added, enabled, available, !editingKeys, !positioning, !resizing, panel?.releasedAt == nil, canPlay(), !secure() else { return }
+        let direct:EggExpression?
+        if case .sticker(let id)=action, revealed {direct=id} else {direct=nil}
         if clock != nil {
             // The reveal plays once to completion, even if the user keeps typing.
             guard !premiere else {return}
             let now=ProcessInfo.processInfo.systemUptime
-            if mode == .random, let clock {
-                // Merge a burst into one follow-up instead of stacking windows
-                // or swapping faces mid-rise. No work survives a cancellation.
-                guard replayAt == nil else {return}
+            let next=direct ?? (mode == .fixed ? expression : nil)
+            if replayAt != nil {pending=action;return}
+            if next == nil || next != (panel?.contentView as? EggView)?.art.expression, let clock {
+                // Merge a burst into one follow-up, keeping the latest intent.
+                pending=action
                 let delay=max(0,0.72-clock.phase)
                 let duration=min(0.18,max(0,EggOneArt.duration-clock.phase))
                 (panel?.contentView as? EggView)?.retire(after:delay,duration:duration)
@@ -429,13 +593,19 @@ final class EggOne {
             }
             return
         }
-        guard let screen=screen(at:pointer(),useSaved:revealed) else {return}
+        guard let screen=screen(at:pointer(),useSaved:revealed && !fromSwitch) else {return}
         prepareArt()
-        if mode == .random && revealed {drawNext()}
-        guard let art else {return}
+        if direct == nil && mode == .random && revealed && !fromSwitch {drawNext()}
+        // A direct reaction belongs to this window only. Keep the normal art
+        // and the prefetched shuffle round untouched for the next shared key.
+        let sticker:EggOneArt?
+        if let direct, direct != art?.expression {
+            sticker = upcoming?.expression == direct ? upcoming : EggOneArt(directory:directory,expression:direct)
+        } else {sticker=art}
+        guard let sticker else {return}
         premiere = !revealed
-        let frame = premiere ? screen.frame : Self.placement(in:screen.visibleFrame,avoiding:avoidFrame(),anchor:anchor,size:size)
-        let view=EggView(art:art,size:frame.size,softenEdge:!premiere && frame.minY>screen.visibleFrame.minY)
+        let frame=fromSwitch ? screen.frame : playbackFrame(screen)
+        let view=EggView(art:sticker,size:frame.size,softenEdge:!premiere && !fullScreen && !fromSwitch && frame.minY>screen.visibleFrame.minY)
         let overlay=makePanel(frame,view:view)
         let now=ProcessInfo.processInfo.systemUptime
         let timeline=EggOneClock(start:now)
@@ -446,35 +616,46 @@ final class EggOne {
     }
     // Keep the decoded art and window during a slider sweep, even when the
     // keyboard trigger is off. No tap is created by an explicit preview.
-    private func showAdjustment(move:Bool=false) {
-        guard available, !positioning, canPlay(), !secure(),
+    private func showAdjustment(move:Bool=false, from previous:CGRect?=nil) {
+        guard available, !positioning, !editingKeys, (!move || !fullScreen), canPlay(), !secure(),
               let display=screen(at:pointer(),useSaved:true) else {return}
         replayAt=nil
         prepareArt()
         guard let art else {return}
-        let area=display.visibleFrame
-        let frame=Self.placement(in:area,avoiding:avoidFrame(),anchor:anchor,size:size)
+        let frame=playbackFrame(display)
+        let window=move ? frame : display.frame
         let overlay:CharacterPanel
         let view:EggView
-        if let panel,let current=panel.contentView as? EggView,current.art === art {
+        if let panel,let current=panel.contentView as? EggView,current.art === art,
+           clock==nil, (current.sizePreview==nil)==move {
             overlay=panel
             if panel.releasedAt != nil {panel.endPlacement()}
             view=current
-            overlay.setFrame(frame,display:false)
+            current.layer?.mask=nil
+            if overlay.frame != window {overlay.setFrame(window,display:false)}
         } else {
-            view=EggView(art:art,size:frame.size,softenEdge:false)
-            overlay=makePanel(frame,view:view)
+            if panel != nil {dismiss()}
+            view=EggView(art:art,size:window.size,softenEdge:false)
+            overlay=makePanel(window,view:view)
         }
         clock=nil
-        view.showPlacement()
+        if move {
+            view.showPlacement()
+            overlay.placementArea={ [size] screen in Self.sizing(screen).area(size) }
+            overlay.beginPlacement()
+        } else {
+            let local=frame.offsetBy(dx:-window.minX,dy:-window.minY)
+            let initial=previous?.offsetBy(dx:-window.minX,dy:-window.minY)
+            view.showSize(local,from:initial,duration:previous==nil ? 0.075 : 0.22)
+        }
         resizing = !move
-        if move {overlay.beginPlacement()}
         if !overlay.isVisible {overlay.orderFrontRegardless()}
         startTimer(rate:60)
         if resizing && !holding() {finishAdjustment()}
     }
     private func finishAdjustment() {
         guard let panel else {dismiss();return}
+        sweepStart=nil
         let placed=positioning
         resizing=false
         panel.holdPreview { [weak self] in
@@ -512,8 +693,9 @@ final class EggOne {
             // If the old animation ends between display ticks the queued
             // trigger still wins, even on the final frame of the old exit.
             if now>=replayAt {
+                let action=pending
                 dismiss()
-                play()
+                play(action)
             }
             return
         }
@@ -544,7 +726,9 @@ final class EggOne {
     private func dismiss() {
         let notify=premiere || positioning || panel?.canRegrab == true
         replayAt=nil
+        pending = .shared
         resizing=false
+        sweepStart=nil
         premiere=false
         timer?.invalidate()
         timer=nil
@@ -556,6 +740,7 @@ final class EggOne {
         if notify {onChange(false)}
     }
     func shutdown() {
+        editingKeys=false
         disconnect()
         dismiss()
         warming=nil
@@ -569,9 +754,24 @@ final class EggOne {
             case "enable":
                 if let next = body["value"] as? Bool, next != enabled {
                     setEnabled(next)
+                    // Only an explicit off-to-on action starts the welcome.
+                    // Reopening Lab or restoring a saved preference stays quiet.
+                    if next {play(fromSwitch:true)}
                 }
             case "status","permission":
                 if enabled { reconcile() }
+            case "editKeys" where revealed && !premiere && !positioning:
+                if let value=body["value"] as? Bool {
+                    if value {dismiss()}
+                    editingKeys=value && available
+                }
+            case "keys" where revealed && editingKeys && available && !premiere && !positioning:
+                // End capture in the same operation so the next key can play.
+                editingKeys=false
+                if let slots=body["slots"] as? [String:String],let validated=EggBindings(slots) {
+                    bindings=validated
+                    defaults.set(validated.slots,forKey:keysPreference)
+                }
             case "select" where revealed && !premiere && !positioning:
                 if let id=body["value"] as? String, let next=EggExpression(rawValue:id) {
                     choose(next,mode:.fixed)
@@ -581,22 +781,33 @@ final class EggOne {
                     choose(expression,mode:option)
                 }
             case "size" where revealed && !premiere && !positioning:
-                if let width=body["size"] as? Int,(112...448).contains(width) {
-                    if width != size {size=width;savePlacement()}
+                if let width=body["size"] as? Int,Self.sizeRange.contains(width) {
+                    if width != size || fullScreen {size=width;fullScreen=false;savePlacement()}
                     showAdjustment()
+                }
+            case "fullScreen" where revealed && !premiere && !positioning && !editingKeys:
+                if let value=body["value"] as? Bool {
+                    let previous=resizing ? nil : screen(at:pointer(),useSaved:true).map(playbackFrame)
+                    if value, let sweepStart {size=sweepStart}
+                    fullScreen=value
+                    savePlacement()
+                    showAdjustment(from:previous)
                 }
             case "sizeStart" where revealed && !premiere && !positioning:
                 showAdjustment()
+                if resizing {sweepStart=size}
             case "reset" where revealed && !premiere && !positioning:
                 dismiss()
                 anchor=EggAnchor()
                 size=224
+                fullScreen=false
                 defaults.removeObject(forKey:placementKey)
                 showAdjustment()
             case "move":
                 if revealed && !premiere {showAdjustment(move:true)}
-            case "cancel" where positioning || resizing || panel?.releasedAt != nil:
-                dismiss()
+            case "cancel":
+                editingKeys=false
+                if positioning || resizing || panel?.releasedAt != nil {dismiss()}
             case "preview" where revealed && !premiere && enabled && !positioning:
                 if mode == .fixed || clock==nil || panel?.releasedAt != nil {dismiss()}
                 play()
@@ -613,6 +824,10 @@ final class EggOne {
             status["placed"]=panel?.canRegrab == true
             status["custom"]=anchor != EggAnchor()
             status["size"]=size
+            status["fullScreen"]=fullScreen
+            status["maxPercent"]=maxPercent()
+            status["slots"]=bindings.slots
+            status["editingKeys"]=editingKeys
         }
         return status
     }
